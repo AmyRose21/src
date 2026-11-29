@@ -30,7 +30,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("..."),
                 mapImage = "rbxassetid://18334486157",
                 characterImage = "rbxassetid://17578594512",
-                disabled = false
+                disabled = true
         },
         [2] = {
                 name = "base",
@@ -39,7 +39,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("base"),
                 mapImage = "rbxassetid://18211245527",
                 characterImage = "rbxassetid://18163123074",
-                disabled = false
+                disabled = true
         },
         [3] = {
                 name = "hide and seek",
@@ -48,7 +48,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("hide and seek"),
                 mapImage = "rbxassetid://18334236626",
                 characterImage = "rbxassetid://107148736224695",
-                disabled = false
+                disabled = true
         },
         [4] = {
                 name = "hide and seek act 2",
@@ -57,7 +57,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("hide and seek act 2"),
                 mapImage = "rbxassetid://18334236181",
                 characterImage = "rbxassetid://17586570414",
-                disabled = false
+                disabled = true
         },
         [5] = {
                 name = "hill",
@@ -66,7 +66,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("hill"),
                 mapImage = "rbxassetid://18334453718",
                 characterImage = "rbxassetid://17577884486",
-                disabled = false
+                disabled = true
         },
         [6] = {
                 name = "kind and fair",
@@ -75,7 +75,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("kind and fair"),
                 mapImage = "rbxassetid://18334238118",
                 characterImage = "rbxassetid://17578308504",
-                disabled = false
+                disabled = true
         },
         [7] = {
                 name = "not perfect",
@@ -84,7 +84,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("not perfect"),
                 mapImage = "rbxassetid://79860993591828",
                 characterImage = "rbxassetid://17578234738",
-                disabled = false
+                disabled = true
         },
         [8] = {
                 name = "you can't run",
@@ -93,7 +93,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("you can't run"),
                 mapImage = "rbxassetid://81139068406608",
                 characterImage = "rbxassetid://17578056629",
-                disabled = false
+                disabled = true
         },
         [9] = {
                 name = "test zone",
@@ -102,7 +102,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("test zone"),
                 mapImage = "rbxassetid://0",
                 characterImage = "rbxassetid://0",
-                disabled = true
+                disabled = false
         },
         [10] = {
                 name = "hill extermination",
@@ -111,7 +111,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("hill extermination"),
                 mapImage = "rbxassetid://18334453718",
                 characterImage = "rbxassetid://17577884486",
-                disabled = false
+                disabled = true
         },
         [11] = {
                 name = "not perfect OM",
@@ -129,7 +129,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("mystic cave"),
                 mapImage = "rbxassetid://87222130345390",
                 characterImage = "rbxassetid://17379343137",
-                disabled = false
+                disabled = true
         },
         [13] = {
                 name = "GREEN HILL",
@@ -138,7 +138,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("GREEN HILL"),
                 mapImage = "rbxassetid://18334453718",
                 characterImage = "rbxassetid://17577884486",
-                disabled = false
+                disabled = true
         },
         [14] = {
                 name = "GlassHouses",
@@ -183,7 +183,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("act 9"),
                 mapImage = "rbxassetid://16651005802",
                 characterImage = "rbxassetid://95508289876169",
-                disabled = false
+                disabled = true
         },
         -- [X CASTLE] Nuevo mapa de la duena. El modelo "x's castle" debe estar
         -- dentro de ServerStorage > maps (archivo x_castle.rbxmx). Mientras no
@@ -197,7 +197,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("..."),
                 mapImage = "rbxassetid://18334486157",
                 characterImage = "rbxassetid://17578594512",
-                disabled = false
+                disabled = true
         },
         -- [SERIE 1.0] Versiones 1.0 de 5 mapas clasicos, adaptadas al kit de
         -- la version actual (los rbxmx ya traen default/spawns side1-side2/
@@ -213,7 +213,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("kind and fair"),
                 mapImage = "rbxassetid://18334238118",
                 characterImage = "rbxassetid://17578308504",
-                disabled = false
+                disabled = true
         },
         [21] = {
                 name = "hill 1.0",
@@ -222,7 +222,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("hill"),
                 mapImage = "rbxassetid://18334453718",
                 characterImage = "rbxassetid://17577884486",
-                disabled = false
+                disabled = true
         },
         [22] = {
                 name = "you can't run 1.0",
@@ -231,7 +231,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("you can't run"),
                 mapImage = "rbxassetid://81139068406608",
                 characterImage = "rbxassetid://17578056629",
-                disabled = false
+                disabled = true
         },
         [23] = {
                 name = "hide and seek 1.0",
@@ -240,7 +240,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("hide and seek"),
                 mapImage = "rbxassetid://18334236626",
                 characterImage = "rbxassetid://107148736224695",
-                disabled = false
+                disabled = true
         },
         [24] = {
                 name = "hide and seek act 2 1.0",
@@ -249,7 +249,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("hide and seek act 2"),
                 mapImage = "rbxassetid://18334236181",
                 characterImage = "rbxassetid://17586570414",
-                disabled = false
+                disabled = true
         },
         -- [MAPAS OM] Adaptados a TD con el kit de la version actual (default/
         -- spawns side1-side2/exits/rings/springs). Su musica y atmosferas son
@@ -266,7 +266,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("you can't run"),
                 mapImage = "rbxassetid://75233594745286",
                 characterImage = "rbxassetid://17578056629",
-                disabled = false
+                disabled = true
         },
         [26] = {
                 name = "Green HillV0.1",
@@ -275,7 +275,7 @@ local mapList = {
                 skybox = skyboxes:FindFirstChild("GREEN HILL"),
                 mapImage = "rbxassetid://86442225395572",
                 characterImage = "rbxassetid://17577884486",
-                disabled = false
+                disabled = true
         }
 }
 

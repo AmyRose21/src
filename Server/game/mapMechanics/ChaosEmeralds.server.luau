@@ -67,7 +67,7 @@ end
 -- ============================================================================
 local TEST_MODE = false             -- Si es true: Siempre salen y no hay mensajes
 local ENABLE_ROOM_MECHANIC = true   -- [V3 ACTIVADO] el sistema de esmeraldas vuelve a funcionar
-local SPAWN_CHANCE = 1            
+local SPAWN_CHANCE = 100            
 local EMERALD_COLLECT_SOUND = "rbxassetid://850177790" 
 local EMERALD_PROXIMITY_SOUND = "rbxassetid://106659650063895"
 local RING_RESPAWN_DELAY = 10          -- [V3 RING-SLOT] seg. tras recoger la esmeralda para reponer el ring del slot

@@ -55,9 +55,9 @@ local signal_SkipMap = signalsFolder:WaitForChild("skipMap")
 -- la camara de modo espectador en la que quedaba clavado el que escapó.
 local zoneChangedRemote = ReplicatedStorage:FindFirstChild("finalEscapeZone")
 if not zoneChangedRemote then
-        zoneChangedRemote = Instance.new("RemoteEvent")
-        zoneChangedRemote.Name = "finalEscapeZone"
-        zoneChangedRemote.Parent = ReplicatedStorage
+	zoneChangedRemote = Instance.new("RemoteEvent")
+	zoneChangedRemote.Name = "finalEscapeZone"
+	zoneChangedRemote.Parent = ReplicatedStorage
 end
 
 -- // CONFIGURACIÓN //
@@ -282,8 +282,7 @@ local function startRedRingSpawner()
                                 local secured = ringSpawns:FindFirstChild("secured")
                                 if secured then
                                         for _, spawnPoint in pairs(secured:GetChildren()) do
-                                                -- [ESMERALDAS RING-SLOT] no reponer rings en slots ocupados por una Chaos Emerald
-                                                if not spawnPoint:FindFirstChild("red ring") and not CollectionService:HasTag(spawnPoint, "EmeraldSlotOccupied") then
+                                                if not spawnPoint:FindFirstChild("red ring") and not spawnPoint:HasTag("EmeraldSlotOccupied") then
                                                         local ring = assetsFolder:FindFirstChild("red ring"):Clone()
                                                         ring.Parent = spawnPoint
                                                         ring:PivotTo(CFrame.new(spawnPoint.Position + Vector3.new(0, 1, 0)))
@@ -297,8 +296,7 @@ local function startRedRingSpawner()
                                         local children = randomized:GetChildren()
                                         if #children > 0 then
                                                 local randomSpot = children[math.random(1, #children)]
-                                                -- [ESMERALDAS RING-SLOT] no reponer rings en slots ocupados por una Chaos Emerald
-                                                if not randomSpot:FindFirstChild("red ring") and not CollectionService:HasTag(randomSpot, "EmeraldSlotOccupied") then
+                                                if not randomSpot:FindFirstChild("red ring") and not randomSpot:HasTag("EmeraldSlotOccupied") then
                                                         local ring = assetsFolder:FindFirstChild("red ring"):Clone()
                                                         ring.Parent = randomSpot
                                                         ring:PivotTo(CFrame.new(randomSpot.Position + Vector3.new(0, 5, 0)))

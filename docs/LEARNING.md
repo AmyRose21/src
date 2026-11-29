@@ -3,7 +3,8 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-11-30 (Session 4b — V4 hotfix after "game won't start" report)
+> Last updated: 2026-11-30 (Session 6 — repo now has V4 committed ("ok",
+> SPAWN_CHANCE=1); V5 re-verified against 91ab0ba and re-delivered)
 
 ---
 
@@ -12,173 +13,177 @@
 1. **Always fetch the repo on every query**, no matter what, to keep the
    internal map fresh. Never work from memory of a previous session's clone.
 2. **The delivery zip contains ONLY modified/created files** — never intact
-   files. (Cache + learning files are ALWAYS included: they are "created"
-   every session.)
+   files. (Cache + learning files are ALWAYS included as an exception: they
+   are "created" every session.)
 3. **Only re-analyze files that were really edited recently** (user side) or,
    in some cases, only the files I previously modified before pulling.
+   Do not waste effort re-reading untouched code.
 4. **Investigate completely and keep a registry file** of the work done.
 5. **Maintain CACHE.md** (in English) at all times — update obligatorily
    every session. Keep it in `docs/`.
 5b. **Write everything learned into LEARNING.md** — successes AND errors.
-6. **Verify 100%**: test until fully sure the code works; self-check every
-   modified file for syntax/logic errors (a broken file that errors on use
-   is worse than no change).
+6. **Verify 100%**: test and test again until fully sure the code works.
+   Be extremely careful with files I modified: check they open without
+   errors and don't break at runtime. Always self-check modified files.
 
 ## SESSION LOG
 
 ### Session 1 (2026-11-29) — DiagnosticoEscudo removal
-- Removed `StarterGui/client/DiagnosticoEscudo.client.luau` (self-contained
-  shield diagnostic). Patch delivered. **APPLIED BY USER** (commit "bn").
+- Removed `StarterGui/client/DiagnosticoEscudo.client.luau`. **APPLIED BY
+  USER** (commit "bn").
 
 ### Session 2 (2026-11-30) — Hitbox audit + golden rules
-- 7 findings (debugger double-hitReg, desyncMargin/LOS, Server/Main leftover,
-  .connect deprecated, Touched tunneling...). Created docs. **docs UPLOADED
-  BY USER** (commit "ewe", also deleted root zip/rar binaries).
+- 7 findings (see CACHE.md §4). Created docs. **Uploaded by user**
+  (commit "ewe", also deleted root zip/rar binaries).
 
 ### Session 3 (2026-11-30) — Chaos Emeralds deep-dive (analysis only)
-- Full read of ChaosEmeralds.server.luau (1261 lines): found E1 exploit
-  (remote accepted ANY instance → destroyed it + counter inflation),
-  E2 counter leak across rounds, E3 NO client-side collector in repo,
-  E4 dup fiona, E5 whisper/tangle missing in Stopped fallback, E6 deprecated
-  Velocity, E7 pulse polling, E8 pooled-counter design question, dormant
-  config (ENABLE_ROOM_MECHANIC=false).
+- Found E1 exploit, E2 counter leak, E3 no client collector, E4-E8,
+  dormant config (ENABLE_ROOM_MECHANIC=false).
 
-### Session 4 (2026-11-30) — Emeralds V3 RING-SLOT implementation
-- User confirmed: the client collector never existed (7 months of absence,
-  they forgot). Asked for: working system + ring-slot replacement mechanic
-  (emerald takes a ring slot; ring removed; no ring while emerald lives;
-  ring returns after a delay) + no same-spot repetition (except Test Zone)
-  + fix the old "net hitbox stuck where the emerald was" bug (that's why
-  they had disabled the system).
-- Implemented in `ChaosEmeralds.server.luau` (V3): server-side Touched
-  collection (fixes E3), hardened remote (E1), counter resets (E2),
-  fiona dedup (E4), whisper/tangle/fiona in Stopped fallback (E5),
-  AssemblyLinearVelocity (E6), REAL throw-back via fresh clones (E9),
-  whisper/tangle in canTransform (E10), ring-slot mechanic (occupiedSlots/
-  emeraldSlotOf/SLOT_TAG + releaseSlot with delayed "red ring" respawn),
-  anti-repeat pickSlot (SLOT_MEMORY_SIZE=3, Test Zone exempt),
-  hardenWorldEmerald (CanQuery=false everywhere = the net-hitbox fix;
-  CanTouch only primary+aura; anchored on spawn; collide only when thrown),
-  scatter when 7th taker can't transform, spawner retry/sleep logic.
-- `rounds.luau`: ring spawner skips `EmeraldSlotOccupied` slots (2 edits).
-- CONFIG ACTIVATED: ENABLE_ROOM_MECHANIC=true, SPAWN_CHANCE=1, TEST_MODE=false.
-- Verified: custom Luau block-balance checker (see below) OK on both files;
-  grep checks (no p.Velocity, fiona dedup confirmed at lines 1049/1092 in
-  DIFFERENT handlers, tryCollect×7, spawnThrownEmeralds×3, tag×2 in rounds).
+### Session 4/4b (2026-11-30) — Emeralds V3/V4 (ring-slot + hardening)
+- Delivered V3 then V4 (hardened boot, pcall shields, boot prints) as zips.
+- User applied V4 in Studio; "game won't start" report from V3 never
+  reproduced statically. Docs uploaded by user (commit ".").
 
-### Session 4b (2026-11-30) — HOTFIX V4: "the game won't start"
-- User applied V3 → game wouldn't start; suspected rounds, then emeralds.
-- **Full audit result**: BOTH V3 files parse clean with the OFFICIAL Luau
-  compiler (`luau-compile` exit 0). rounds diff vs repo = 2 nil-safe tag
-  checks inside the 30s ring spawner (+ tab→space noise). ChaosEmeralds
-  diff = audited line by line: header/requires identical to original,
-  nothing executes at server boot except the 3 event connects; definition
-  order of every new local verified; no non-yielding loops anywhere.
-- **False-corruption scare**: bash/IM output pipeline strips `[m` as an ANSI
-  escape, so `children[math.random(1, #children)]` DISPLAYS as
-  `childrenath.random(...)]`. Confirmed via Read tool + luau-compile on both
-  files. (Already logged in S4, re-confirmed under pressure.)
-- Could NOT reproduce the breakage statically → concluded most likely a
-  Studio-side application issue (swapped paste / wrong class / place-file
-  structure difference). Instead of a blind fix, built V4 = observability:
-  - Hardened boot: `waitFor(parent, name, timeout)` helper; missing
-    signals/modules/remote now produce explicit `[ChaosEmeralds] ARRANQUE:
-    falta 'X'` warns and the script goes DORMANT (legal top-level
-    `if ... then return end`) instead of nil-crashing.
-  - pcall shield on ALL 5 connection points (roundStarted, roundEnded,
-    actionsRemote.OnServerEvent, emerald Touched, orbit Heartbeat) and on
-    the spawner thread + ring-respawn task.delay bodies.
-  - Boot prints: `[ChaosEmeralds] V4 listo — handlers conectados...` and
-    `[rounds] módulo cargado OK — arrancando intermission loop` (one print
-    added to rounds.luau right before its self-start task.spawn).
-- Delivered `docs/APLICAR_V4.md` (Spanish): class/location checklist
-  (rounds MUST be ModuleScript under game folder; ChaosEmeralds MUST be
-  Script under mapMechanics), paste-swap warning, boot-print verification
-  steps, ENABLE_ROOM_MECHANIC kill-switch, and a request for the exact
-  first red Output error if it still fails.
+### Session 5 (2026-11-30) — Emeralds V5 + full integration suite
+- Fresh fetch: repo still on commit 5d8cc54; V4 game code never committed.
+- User report #1 (start of session): "no emeralds spam, not even in the
+  Test Zone". Root cause found in code semantics: **SPAWN_CHANCE is a
+  PERCENT (roll 1-100 <= chance); V3/V4 shipped SPAWN_CHANCE=1 believing it
+  meant "always" → 1% of rounds → user saw ~nothing.** User actually found
+  this themselves mid-session ("debía ponerla en 100%") and confirmed it.
+- User report #2: **"after grabbing ~3 emeralds, no more can be grabbed"**.
+  V4 source unavailable (never committed) so exact cause unprovable, but
+  V5 makes collection immune to every plausible cause:
+  1. pickSlot anti-repeat pool can empty → `math.random(1, #pool)` with
+     #pool==0 = "interval is empty" ERROR → spawner dies silently after N
+     spawns (N ≈ slot count!). **"3" matches SLOT_MEMORY_SIZE=3 / small
+     slot counts. V5: `if #pool == 0 then pool = slots end` fallback.**
+  2. Touched only armed on primary+aura → touching a decorative part did
+     nothing. V5: Touched armed on ALL parts, CanTouch=true everywhere.
+  3. Any physics/Touched edge case. V5: **PROXIMITY COLLECTOR** (0.3s loop,
+     collects within 6 studs) as an independent second route.
+  4. All failures now SURFACE as `[ChaosEmeralds] ERROR en ...` warns or
+     per-spawn prints — nothing silent anymore.
+- Built **V5** from the repo original (1261 lines → 1792): hardened boot,
+  server-side Touched on all parts, ring-slot replacement with ring
+  respawn (+10s, secured +1/randomized +5 offsets), Test-Zone TURBO (all 7
+  alive, 2s apart, placeholders for missing assets), zero-slot scatter
+  fallback, E1 registry validation, E2 double reset, E4 fiona dedup,
+  E5 whisper/tangle/fiona in Stopped fallback, E6 AssemblyLinearVelocity,
+  E9 fresh thrown emeralds, E10 whisper/tangle canTransform, SPAWN_CHANCE=100,
+  `typeof` for remote instance check, pcall shields on every connection
+  point, boot + per-event diagnostics. rounds.luau V5: EmeraldSlotOccupied
+  skip (secured+randomized) + `[rounds] módulo cargado OK` print.
+- **Built a full headless Roblox-API MOCK HARNESS** (docs/testing/) and ran
+  the REAL V5 script through 11 test groups with the official luau CLI —
+  ALL PASS, including "collect 7 consecutively" (the user's exact bug).
+  This is the strongest verification possible without Studio (Rule 6).
+- Delivered zip: 2 game files + docs (CACHE, LEARNING, APLICAR_V5) +
+  docs/testing/ harness. Awaiting user's Studio test.
+
+### Session 6 (2026-11-30) — Fetch + re-verify V5 vs committed V4
+- Fresh fetch: repo advanced 5d8cc54 → **91ab0ba "ok"** = user committed the
+  V4 game files (ChaosEmeralds 1679 lines, maps with only "test zone"
+  enabled, rounds). That V4 still has **SPAWN_CHANCE=1 (1% of rounds)** —
+  the "peso menor" the user cannot accept. V5 (100 + TURBO) is the fix.
+- Re-verified V5 against the CURRENT repo base (not just the original):
+  `luau-compile` exit 0 on both files, full 11-group integration suite
+  re-run ALL PASS, and a cross-module API audit (maps.get/getName,
+  rounds.inProgress, replication.handleReplication exist in the real
+  modules; soundEffects required but only used for the boot check).
+- v5/rounds.luau vs committed rounds: diff = only whitespace + `HasTag`
+  instance-method API + 2 comments → FUNCTIONALLY IDENTICAL, no regression
+  either way. (V5 zip keeps including it: continuity for the user's paste
+  workflow.)
+- **The `[m` display artifact struck AGAIN (S6)**: sed/python-repr/rg/git-diff
+  all showed `slots[math.random(` as `slotsath.random(` → I nearly
+  "repaired" a healthy file. Saved by COMPUTED checks (`data.find()` = -1
+  vs the "corrupted" line) and by the compile result (exit 0). RULE: when
+  output shows impossible bytes, verify with `data.find/ count` and the
+  compiler — never trust a DISPLAYED line for byte-level decisions, and
+  never copy-paste displayed code into a test file (it bakes the artifact
+  in and false-confirms it).
+- Persisted Luau toolchain at `/home/z/my-project/tools/` so future
+  sessions don't re-download.
+- Rebuilt the delivery zip from the re-verified files + refreshed docs.
 
 ## TECHNICAL KNOWLEDGE ACQUIRED
 
-- Luau block balance formula: **ends = count(function) + count(if) +
-  count(do)** — every `do` (including the one after for/while) opens the
-  block; for/while keywords themselves open nothing; repeat closes with
-  until. My first formula (subtracting for/while) was WRONG — calibrate any
-  checker against KNOWN-GOOD files before trusting it (Lesson of S4!).
-- Checker script saved at `/home/z/my-project/scripts/luau_check.py`
-  (strips long comments/strings, checks ends/then/repeat-until/brackets).
-- **The edit toolchain expands TABS to 8 SPACES** when writing files. Recovery
-  that worked: `unexpand -t 8 --first-only file` restores original tab style
-  and shrinks the diff (2387 → 542 changed lines). ALWAYS run this after
-  editing tab-indented files, then re-verify.
-- **MultiEdit applies edits SEQUENTIALLY and STOPS at first failure —
-  previous edits REMAIN APPLIED** (not atomic!). After any MultiEdit error:
-  `git diff --stat` to see what actually applied, re-read the file, and
-  re-apply only the missing edits against the CURRENT state.
-- Before editing a file, ALWAYS check its whitespace style with
-  `sed -n 'Xp' file | cat -A` (tabs = ^I). This repo is MIXED: most files
-  tabs, rounds.luau spaces, ChaosEmeralds had a 4/8-space remote section.
-  The Read tool renders tabs as 8 spaces — do not trust it for whitespace.
-- Ring system: spawner parents "red ring" models INTO spawn-point Parts;
-  client re-wires any re-parented ring via DescendantAdded → safe to
-  destroy + respawn rings from the `ServerStorage.assets["red ring"]` asset
-  (that's how releaseSlot restores them).
-- Touched works on CanQuery=false + CanCollide=false parts (CanQuery only
-  affects raycasts/spatial queries) — that's how emeralds stay touchable
-  while never interfering with other systems' queries.
-- Nested-model player resolution pattern (hazardWatchdog-style): walk
-  `FindFirstAncestorOfClass("Model")` chain up to a GetPlayerFromCharacter
-  hit — needed because morphs nest parts inside characters.
-- **OFFICIAL Luau toolchain now persisted at `scripts/bin/`** (luau,
-  luau-compile, luau-analyze, luau-ast) from
-  `https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip`.
-  Golden Rule 6 upgraded: verification = luau-compile exit 0 (the REAL
-  parser) + block checker + line-audit. The python checker alone once
-  passed a syntactically-broken line by lucky global bracket balance.
-- Luau forward declarations for circular locals: `local tryCollect: ((
-  player: Player, emerald: Instance) -> boolean)? = nil` early, assign
-  `tryCollect = function(...)` after the mutually-dependent function.
-- `--!strict` type errors NEVER block Roblox execution (squiggles only);
-  luau-compile validates SYNTAX, not runtime. `if cond then return end` IS
-  legal mid-file at top level in Lua/Luau (return must only be the LAST
-  statement of ITS block — being last inside the then-block satisfies it).
-- Game-start chain in this repo: any first `require(rounds)` → module body
-  runs → `task.spawn(rounds.startIntermissionLoop)` → intermission → rounds.
-  rounds.luau is a ModuleScript; init.server.luau pcall-requires ModuleScript
-  DESCENDANTS of itself only. GuardiaSoulHub.project.json maps just 5-6
-  files (HammerGuard+SoulLog+GUIHub); the game folder is synced manually.
+- **SPAWN_CHANCE semantics**: `roll = math.random(1,100); roll <= CHANCE` →
+  CHANCE is a percent. 1 ≠ 100%. Always read the roll math before assuming
+  "chance = 1 means always".
+- **Original triggerSuperForm structure**: unfreeze (WalkSpeed 36), the
+  death watcher, absorb-clone destroy and orbitCenter:Destroy() all live
+  INSIDE `track.Stopped:Connect` (they run when the transform ANIMATION
+  ENDS, not synchronously). The "Super" MARKER sets the Super tag/visuals.
+  → when testing, simulate markers + Stopped; when editing, respect the
+  indentation levels (original 919 `end)` closes the Stopped connect).
+- **Roblox Instance API details verified via harness**: GetChildren returns
+  a snapshot (safe to Destroy while iterating — a LIVE table makes ipairs
+  skip every other element); Clone() must re-point PrimaryPart to the copy;
+  `instance.Parent = nil` needs internal tracking or the old parent link is
+  lost; CollectionService methods are called BOTH colon-style (service, with
+  self) and Instance-method style — mocks must support both.
+- **Luau CLI specifics**: `_G` is READONLY (replace it: `_G = {}` works);
+  `print`/`warn`/`tick`/`task`/`game`/`Instance` etc. must be defined;
+  `typeof` is Roblox-only (define it in mocks); official binaries from
+  luau-lang releases run server scripts headless if the whole API is mocked.
+- **Lua self-reference gotcha**: a table constructor cannot reference the
+  local it is being assigned to (captures the GLOBAL = nil). Declare
+  `local X` first, then `X = { ... X.field ... }`.
+- Emerald system details: see CACHE.md §7 (V5). EMERALD_NAMES order,
+  SUPER_LMS_MUSIC per char, orbit rig (OrbitCenter + Motor6D + Weld,
+  radius 4.5, Heartbeat bobbing), pooled `_G.globalEmeraldsCollected`.
+- `docs/testing/` harness run pattern:
+  `cat harness_mocks.luau <script> driver_v5.luau | luau` — success signal
+  is the deliberate `error("SUITE COMPLETA: TODO OK")`.
 
 ## MISTAKES / ERRORS TO AVOID (accumulated)
 
-- Don't run broad ripgrep over repo root without excluding binaries (S2
-  timeout) — binaries now deleted by user anyway.
-- Don't confuse the three "diagnostic" systems (shield [removed], hitbox
-  [disabled], SoulLog [logging]).
-- Don't rely on GitHub API (rate limit) — clone instead.
-- Fresh clone WIPES sandbox docs — regenerate CACHE/LEARNING from context
-  + latest zip before delivering (remembered in S3/S4 ✓).
-- Huge Read outputs go to persisted .txt — read in chunks with offset.
-- Don't trust the Read tool for whitespace (tab/space ambiguity) — cat -A.
-- **The sandbox terminal EATS `[m` when DISPLAYING output** (e.g. a line
-  containing `children[math.random...]` renders as `childrenath.random`).
-  This is a DISPLAY artifact, NOT file corruption. Verify suspected
-  corruption with Python substring checks (`'x' in src`), never by looking
-  at terminal output. (S4 scare — file was perfect.)
-- Don't assume MultiEdit is atomic (see S4 lesson above).
-- Calibrate syntax checkers against known-good files BEFORE panicking.
-- Never suggest pushing with credentials; provide zip + GitHub-UI steps.
+- Don't run broad ripgrep over the repo root without excluding binary
+  archives (zip/rar) — 120s timeout hang (Session 2). (Binaries were
+  deleted from the repo by the user in commit "ewe".)
+- Don't confuse the three diagnostic systems: DiagnosticoEscudo (removed),
+  HitboxDebugger (disabled), SoulLog.
+- Don't rely on GitHub API from sandbox (rate limit) — clone instead.
+- A fresh clone WIPES previous session's docs/ — regenerate CACHE/LEARNING
+  from context + the latest zip before delivering (remembered S3, S5).
+- When reading huge files, use persisted-output reads with offset/limit.
+- Never suggest pushing with credentials; always provide files/zip +
+  GitHub-UI instructions.
+- The Read tool renders tabs as 8 spaces and CANNOT be trusted for
+  whitespace — use `sed -n 'Np' | cat -A` for ground truth before
+  string-anchored edits (S4/S5 lesson, hit again in S5: two patch batches
+  failed on anchors and silently wrote NOTHING — always check the tool
+  exit + re-verify after every patch batch).
+- The bash/IM pipeline eats `[m` as an ANSI escape: `children[math.random(`
+  DISPLAYS as `childrenath.random(`. It's a display artifact, not
+  corruption (confirmed S4b, again in S5). **S6 near-miss: verify with
+  `find()`/`count()` (computed values can't be mangled) and `luau-compile`
+  BEFORE treating displayed "corruption" as real; NEVER test-compile text
+  copied from a displayed line.**
+- Python patch scripts must be saved to scripts/ and asserted (count==1)
+  per anchor; on AssertionError NOTHING is written — re-apply missing
+  replacements against the CURRENT file.
+- In the harness, keep the test character's HRP FAR (>6 studs) except in
+  the instant of a deliberate touch: the V5 proximity collector otherwise
+  auto-collects everything (it once made T8's pacing assertions fail).
+- A test character with humanoid.Health=0 makes the super-form watcher
+  exit instantly → E9 throws 7 emeralds mid-test. Reset Health=100 at the
+  start of every section that collects emeralds.
 
 ## PENDING / NEXT POSSIBLE TASKS
 
-- [ ] User uploads Session 4 files: `ChaosEmeralds.server.luau`,
-      `rounds.luau`, `docs/CACHE.md`, `docs/LEARNING.md` (zip delivered).
-- [ ] User should TEST in Studio: emerald spawns on a ring slot, ring
-      disappears, collecting works by walking into it (no client script
-      needed), ring returns ~10s later, super form triggers at 7, emeralds
-      scatter back after super ends. Report any runtime errors verbatim.
-- [ ] Open design questions (§5 of CACHE.md): pooled counter + scatter on
-      ineligible 7th; amy/sally/fiona/vanilla still non-transformable.
-- [ ] Hitbox findings from Session 2 still open (debugger FireServer, LOS
-      check, Server/Main cleanup, Bomb.luau .connect).
-- [ ] EmeraldPulseEffect: verify in Studio that spawned emeralds' assets
-      actually contain `PulsingAura` + `ChaosEmerald` children (pulse + the
-      generous touch radius depend on it).
+- [ ] User applies V5 in Studio (2 files) and confirms: boot prints,
+      turbo in Test Zone, 7 consecutive collections, super form.
+      (S6 note: their GitHub "ok" commit still carries V4/SPAWN_CHANCE=1 —
+      until V5 is pasted AND pushed, the repo copy stays at 1%.)
+- [ ] If anything still fails: the Output now tells exactly which piece
+      (ARRANQUE / slots / assets / ERROR warns) — ask for that line.
+- [ ] E8 design question still open: emerald counter is SERVER-WIDE pooled
+      (whoever grabs the 7th transforms). Confirm intended.
+- [ ] Hitbox fixes from Session 2 still on the table (debugger FireServer,
+      LOS check, Server/Main cleanup, Bomb.luau .connect).
+- [ ] Production pass: once emeralds behave, set DEBUG_SPAWNS=false.
+- [ ] Keep CACHE.md §5 updated with every applied/unapplied change.

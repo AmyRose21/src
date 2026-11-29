@@ -1,11 +1,18 @@
 # GUÍA DE APLICACIÓN — V5 (Sistema de Esmeraldas)
 
-> Fecha: 2026-11-30 · Contexto: ya viste que el `SPAWN_CHANCE` debía ir en
-> 100 (¡bien encontrado! era un porcentaje: 1 = 1% de las rondas). Esta V5
-> trae eso de fábrica, arregla el bug nuevo que reportaste ("agarro 3 y ya
-> no se puede agarrar más") y además se **diagnostica sola en el Output**.
-> Verificada al 100%: compilador oficial de Luau (exit 0) + suite completa
-> de 11 pruebas de integración con el script real corriendo sin Studio.
+> Fecha: 2026-11-30 (re-entregada en la sesión 6) · Contexto: tu GitHub ya tiene
+> la V4 (commit "ok"), pero esa V4 lleva `SPAWN_CHANCE = 1` = **1% de las
+> rondas** (ese es el "peso menor" que no puedes aceptar: las esmeraldas casi
+> nunca salen). Esta V5 trae `SPAWN_CHANCE = 100` de fábrica, arregla el bug
+> "agarro 3 y ya no se puede agarrar más" y además se **diagnostica sola en el
+> Output**. Verificada al 100% DOS veces (sesión 5 y sesión 6 contra tu commit
+> "ok"): compilador oficial de Luau (exit 0) + suite completa de 11 pruebas de
+> integración con el script real corriendo sin Studio.
+
+> NOTA SOBRE EL "PESO" DEL ZIP: este zip NO incluye `maps.luau` porque ya lo
+> aplicaste con el commit "ok" (todos los mapas desactivados salvo test zone).
+> No falta nada: los 2 archivos de juego + la documentación son el cambio
+> completo sobre tu repo actual.
 
 ---
 

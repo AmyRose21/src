@@ -1,0 +1,124 @@
+════════════════════════════════════════════════════════════════════
+ ARSENAL V2 + TAILS DOLL EDITABLE + MODO CELULAR (para Argon)
+ Base: tu export del 18/10 (md5 f988a603 — trae el Pack Completo V2
+ instalado). Este paquete añade lo pedido hoy:
+   1) Tails Doll como personaje EDITABLE en el Arsenal.
+   2) Interfaz renovada: más fácil, más bonita y más descriptiva.
+   3) Medidor de ATURDIMIENTO + TIPO de habilidad (stun/daño/apoyo/
+      híbrida) + fortalezas y debilidades de cada personaje.
+   4) ADAPTADO A CELULAR (pantallas táctiles pequeñas).
+════════════════════════════════════════════════════════════════════
+
+QUÉ HAY EN ESTE PAQUETE (2 archivos de juego)
+──────────────────────────────────────────────
+
+  • StarterGui/client/CharacterLoadoutGUI.client.luau  →  ARSENAL V2
+    Rediseño completo del panel «Personalizar Habilidades» (el que se
+    abre con el menú 🔨 → 🎒 Arsenal o con la tecla L):
+
+       - SECCIÓN ☠ EXE: Tails Doll aparece PRIMERO en la lista, con
+         rojo maldito y su badge «EXE». Seleccionable como cualquier
+         otro personaje (la config se guarda en la nube por jugador;
+         aplica cuando seas el EXE de la ronda).
+       - RANURAS DEL DOLL: Ataque [F] y Vuelo [E] quedan como nativas
+         FIJAS (son su identidad). Tortura Mental [Q], Indicador de
+         Furia [R], Trampa Oculta [C] y Zarpazo Feroz [X] son EDITABLES:
+         toca la ranura y elige entre la nativa o una custom del pool.
+       - POOL DEL DOLL (9 habilidades, todas funcionan de verdad):
+         🚀 Movilidad:  Speed Boost · Slide · Peel Out · Gancho
+         💚 Apoyo:      Overheal (curación) · Block (bloqueo)
+         ⚔️ Daño:       Lanza Caos · Explosión Caos · Contraataque
+         (A propósito NO están: flashbang/sensores/C4/puñetazos/etc.,
+         porque en tu juego esas habilidades solo afectan a los EXE —
+         para el Doll serían inútiles o se volverían contra ella.)
+       - CADA HABILIDAD MUESTRA: badge de TIPO con color (DAÑO/STUN/
+         APOYO/HÍBRIDA/MOVILIDAD/DEFENSA/CONTROL), MEDIDOR DE
+         ATURDIMIENTO de 5 barritas (ej. Tortura Mental = 5/5),
+         cooldown en segundos y descripción de qué hace.
+       - FORTALEZAS ▲ Y DEBILIDADES ▼ de cada personaje + sus stats
+         reales (vida, caminar, correr, salto) al seleccionarlo.
+       - Selector renovado: ficha de la nativa actual arriba (para que
+         sepas qué pierdes al cambiarla), botón «↩ Restaurar nativa»,
+         habilidades en uso bloqueadas (sin duplicados) y nativas en
+         gris intocables, igual que siempre.
+       - 📱 MODO CELULAR: si el dispositivo es táctil y la pantalla es
+         angosta, el panel se vuelve grande (94% de la pantalla), la
+         lista de personajes pasa a ser una fila de chips con scroll
+         horizontal, los botones crecen para el dedo y el selector de
+         habilidades ocupa casi toda la pantalla. En PC no cambia nada
+         (sigue arrastrable, minimizable, con tecla L configurable).
+       - FIX EXTRA (trampas rotas preexistentes): «shield» estaba en la
+         lista de Tails y Eggman y «orb» en la de Tangle, pero el
+         servidor NO tiene handler para ellas como custom (solo
+         animaban y gastaban cooldown). Se quitaron para que nadie
+         equipe algo roto. (Sally sigue con su escudo NATIVO intacto;
+         solo se quitó como EQUIPABLE.)
+
+  • StarterGui/client/abilities/init.luau  →  DISPATCHER TD EDITABLE
+    La rama del Tails Doll pasa de habilidades fijas a ranuras:
+       - attack (F) y fly (E) siguen creados como siempre (nativos).
+       - torture/indicator/trap/slash ahora usan setupAbilitySlot: si
+         tienes una custom equipada, se crea su botón con la MISMA
+         tecla (Q/R/C/X) y la nativa pasa a dummy invisible (sin
+         cuelgues: el wiring del personaje la sigue encontrando).
+       - La TRAMPA conserva su rasgo especial de poder lanzarse incluso
+         estando aturdida (parámetro allowStunnedTag).
+       - MEJORA PARA TODOS: los cambios del Arsenal ahora aplican en el
+         PRÓXIMO MORPH sin reiniciar (se lee el atributo espejo fresco
+         del servidor en vez de la copia vieja de la sesión).
+       - Iconos nuevos en el mapa para Lanza Caos / Explosión Caos /
+         Contraataque.
+
+  ⚠️ NO SE TOCÓ NADA DEL SERVIDOR: el gate de seguridad ya aceptaba
+  loadouts de cualquier personaje vía atributos espejo (DevGUIConfig
+  Store), así que el EXE puede equipar customs con la MISMA seguridad
+  que los supervivientes. Cero cambios de balance en el servidor.
+
+CÓMO INSTALAR (Argon)
+─────────────────────
+  1. Abre Argon y conéctate a tu juego.
+  2. Sync la carpeta del zip tal cual (respeta las rutas):
+       StarterGui/client/CharacterLoadoutGUI.client.luau
+       StarterGui/client/abilities/init.luau
+  3. Dale Save/Play. Listo: no hay que tocar nada más.
+
+QA EN 8 PASOS (5 minutos)
+─────────────────────────
+  1. PC — Menú 🔨 → «🎒 Arsenal»: debe abrirse el panel NUEVO (título
+     «🎒 ARSENAL · HABILIDADES», tema oscuro renovado). Arriba de la
+     lista debe verse la sección «☠ EXE» con TAILS DOLL en rojo.
+  2. Toca TAILS DOLL: ficha con retrato, rol «☠ EXE · LA MUÑECA
+     MALDITA», ❤ 800, y sus ▲ fortalezas / ▼ debilidades. Debajo, 6
+     ranuras: F y E con 🔒, y Q/R/C/X editables con badge de tipo,
+     medidor de aturdimiento y CD (Tortura = STUN 5/5, CD 45s).
+  3. Toca «Tortura Mental [Q]»: se abre el selector con la ficha de la
+     nativa arriba, el botón dorado «↩ RESTAURAR HABILIDAD NATIVA» y
+     las 9 del pool con icono + tipo + medidor + CD + descripción.
+     Equipa p.ej. SPEED BOOST → la ranura pasa a «✏ SPEEDBOOST».
+  4. Repite en otra ranura e intenta equipar SPEED BOOST otra vez:
+     debe salir «[EN USO]» en gris y no dejarse (anti-duplicados).
+     Pulsa «↩ RESTAURAR» en la primera para volver a la nativa.
+  5. Sé el EXE (Tails Doll) y morfa: las teclas Q/R/C/X deben lanzar
+     exactamente lo equipado (custom o nativa). El botón del HUD debe
+     mostrar el icono correcto y su cooldown real. Prueba TAMBIÉN
+     poner una trampa estando aturdida (sigue funcionando).
+  6. Cambia una ranura EN PARTIDA desde el Arsenal y vuelve a morfar:
+     el cambio aplica al instante (no hace falta reiniciar sesión).
+  7. CELULAR — Entra desde el teléfono (o Device Simulator con
+     resolución angosta): panel a 94% de pantalla, personajes en chips
+     horizontales, ranuras más altas y selector a pantalla casi
+     completa. Todo debe poder tocarse sin dedos de cirujano.
+  8. REGRESIÓN — El Arsenal de los supervivientes sigue igual de
+     funcional: Knuckles/Rouge/Cream editan sus ranuras como siempre,
+     Sally con sus 3 escudos nativos, posiciones/tecla/minimizado
+     guardados en la nube, y el menú 🔨 abre/cierra el Arsenal igual.
+
+NOTAS DE ROLLBACK
+─────────────────
+  • Los 2 originales están respaldados en docs/ de este zip
+    (CharacterLoadoutGUI_ORIGINAL.luau.bak y abilities_init_ORIGINAL
+    .luau.bak). Para volver atrás: renombra y re-sincroniza.
+
+  • La config de loadout del Doll vive en la nube por jugador
+    (Loadout_tailsdoll_Slot1..4); si algún día quieres resetearla,
+    equipa «↩ Restaurar» en cada ranura y listo.

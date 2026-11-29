@@ -1,0 +1,95 @@
+==============================================================
+ TRAMPAS DOLL V2 + IFRAME EXE V1 — LEEME (Task 63)
+==============================================================
+
+QUÉ HAY EN ESTE PAQUETE (2 archivos, reemplazo directo):
+  1) Server/game/abilities/others.luau   -> Trampas del Tails Doll V2
+  2) Server/game/stunning.luau           -> Sistema de Iframe para EXEs
+
+Ambos están parcheados ENCIMA de tu último export (el src.zip del
+17/10). Instálalos reemplazando los archivos con el mismo nombre y
+ruta en Rojo/Argon (ServerScriptService.game.abilities / .game).
+
+--------------------------------------------------------------
+ A) TRAMPA DEL TAILS DOLL — SISTEMA DE CARGAS (estilo Eggman)
+--------------------------------------------------------------
+ * 3 CARGAS: puedes colocar hasta 3 trampas seguidas sin esperar.
+ * RECARGA INDIVIDUAL: cada carga gastada vuelve sola a los 10 s
+   (colocas 3 seguidas -> las 3 vuelven a la vez a los 10 s;
+   colocas 1, esperas 5 s y colocas otra -> la 1a vuelve 5 s antes).
+ * TOPE DE 3 VIVAS: nunca hay más de 3 trampas tuyas a la vez, ni
+   con las cargas recargadas (igual que las torretas de Eggman).
+ * OCULTA HASTA 30 s: la trampa invisible aguanta media ronda
+   esperando a alguien. Cuando un supervivente la pisa se revela y
+   desde ESE momento vive 7 s (la misma duración revelada de siempre).
+ * HUD: el botón solo muestra cuenta regresiva cuando te quedas a
+   0 cargas, y marca lo que falta para que vuelva la próxima. Con
+   cargas disponibles el botón se ve listo.
+ * Higiene: si mueres / sales / cambia la ronda, tus trampas caen
+   contigo (antes, con 30 s ocultas, podrían morder a los de la
+   ronda siguiente).
+ * NoCd del panel: las cargas no se gastan (recarga instantánea).
+
+--------------------------------------------------------------
+ B) IFRAME PARA EXEs (¡por fin!)
+--------------------------------------------------------------
+ Cuando el EXE es aturdido tiene DOS ventanas de inmunidad a NUEVOS
+ aturdimientos. EL DAÑO SIEMPRE ENTRA (no es invulnerabilidad, es
+ anti stun-lock). Lo que se bloquea es el stun/knockback/derribo.
+
+ 1) DE RODILLAS (todo el tiempo que dura el stun):
+    Inmune a casi todo. SOLO pasan:
+      - Homing attack de Shadow (cualquier Shadow/Shady/Lilac)
+      - Martillo de Amy PRIME o SPECTER: golpe, lanzamiento y giro
+      - Cualquier OTRA Amy (normal/frontier/legacy): SOLO el giro
+    Todo lo demás (puño de Knuckles, C4 de Rouge, láser de Tails,
+    tornado de Blaze, boost de Shadow, Requiem, etc.) NO re-stunea.
+
+ 2) DE PIE (2 segundos tras recuperarse):
+    Inmune a TODO salvo ataques que vengan de AMY FRONTIER o SPECTER
+    (cualquier ataque de ellas).
+
+ Notas de diseño (así lo pediste, documentado por si quieres ajustar):
+  - La CONTRA de martillo (AmyCounter) NO está en la lista de
+    excepciones de rodillas: no re-stunea al EXE arrodillado aunque
+    venga de Prime (sí pasa si viene de Frontier/Specter estando él
+    de pie). Si quieres que la contra también atraviese, es 1 línea.
+  - El ragdoll (derribo físico de las contras) también se bloquea
+    durante el iframe.
+  - Los stuns de admin/panel (el toggle de 9999 s) SIEMPRE pasan.
+
+--------------------------------------------------------------
+ C) EXTRA: GRACIAS DEL ANTICHEAT (acTpGrace)
+--------------------------------------------------------------
+ Tu juego ya tiene el movementGuard V1.1 (anticheat), que usa la
+ etiqueta "acTpGrace" para no castigar teleports legítimos. Este
+ paquete completa esas 4 líneas que faltaban en TU export:
+   - Teleport del exe (truco de dios) en others.luau
+   - Entrada y retorno de la dimensión de tortura en others.luau
+   - Reposicionamiento del sistema de stuns en stunning.luau
+ Sin esto, el guardián podía tirar para atrás (rubber-band) al EXE
+ en esos teleports legítimos. No toca NADA más del anticheat.
+
+--------------------------------------------------------------
+ QA — 6 PASOS (5 min en Studio con 2 jugadores de prueba)
+--------------------------------------------------------------
+ 1. CARGAS: siendo Tails Doll, coloca 3 trampas seguidas (X).
+    El botón debería echar cuenta de ~10 s solo tras la 3ra.
+    A los 10 s vuelve 1 carga (botón listo) y así cada 10 s.
+ 2. TOPE VIVAS: con las 3 trampas aún vivas y 1 carga recargada,
+    intentar colocar una 4ta: NO pasa nada (tope de 3 vivas).
+ 3. OCULTA 30 s: coloca una trampa donde nadie pise y espera:
+    se esfuma sola a los 30 s. Si alguien la pisa al segundo 29,
+    se revela y aguanta 7 s MÁS (no la mata el timer de los 30).
+ 4. IFRAME RODILLAS: stunear al EXE y mientras está arrodillado
+    tirarle puño de Knuckles / C4 / láser: le baja vida PERO no
+    se reinicia el arrodillado. Tirarle homing de Shadow o giro
+    de martillo de Amy normal: SÍ lo re-stunea.
+ 5. IFRAME DE PIE: justo al levantarse, tirarle cualquier stun:
+    no lo stunea. Probar con Amy Frontier: SÍ lo stunea.
+ 6. HIGIENE: colocar trampas y matar al Tails Doll (o terminar
+    la ronda): las trampas desaparecen al instante con él.
+
+ Si algo falla, F9 y mandarme lo que salga en rojo con "trap",
+ "trapPosition", "ExeIframe" o "TD-V2" en el texto.
+==============================================================

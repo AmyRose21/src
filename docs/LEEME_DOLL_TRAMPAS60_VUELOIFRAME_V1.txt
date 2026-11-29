@@ -1,0 +1,147 @@
+════════════════════════════════════════════════════════════════════
+ TRAMPAS DOLL 60 s + IFRAME DE DESPEGUE DEL VUELO + RECUPERACIÓN V1
+ (para Argon · base: tu export del 17/10 tarde, que ya trae Trampas V2,
+  Iframe EXE V2 anti-toque y Clon V30.1)
+════════════════════════════════════════════════════════════════════
+
+QUÉ HAY EN ESTE PAQUETE
+──────────────────────
+PARTE 1 — LO NUEVO DE HOY (2 archivos parcheados):
+
+  • others.luau  (trampas + vuelo del Tails Doll)
+  • stunning.luau (función nueva: ventana de iframe del despegue)
+
+  1) TRAMPA OCULTA 60 s
+     La trampa fantasma ahora aguanta hasta 60 s escondida esperando a
+     alguien (antes 30 s). Al REVELARSE sigue viviendo exactamente 7 s
+     como siempre: nada cambió ahí. Si nadie la pisa en 60 s, muere sola.
+
+  2) SLOW 18% EN EL CÍRCULO
+     Todos los que pasen por el círculo quedan ralentizados un 18%
+     (antes 15%) MIENTRAS estén dentro; al salir se les restaura la
+     velocidad (con el mismo cuidado de siempre: si el desangre u otro
+     sistema les cambió las stats mientras tanto, no las pisamos).
+     Referencia: correr típico 45 → 37, caminar 16 → 13.
+
+  3) FIX HITBOX DEL CÍRCULO (tu reporte: "hay partes donde el círculo
+     no afecta y otras donde sí")
+     Tres causas cubiertas de raíz:
+       a) La detección ahora se mide desde el CENTRO REAL de la trampa
+          (si el asset trae el pivot descentrado respecto al dibujo,
+          antes quedaba media trampa "muerta").
+       b) Margen de 2 studs en la orilla: la detección va por el
+          HumanoidRootPart, pero el CUERPO entra al círculo antes que
+          el root — sin margen, la orilla exterior del círculo visual
+          no activaba. Ahora sí.
+       c) Radios más generosos: mínimo 5→7 y máximo 10→12 studs.
+     Resultado: el círculo que se VE es el círculo que AFECTA, completo.
+
+  4) IFRAME DE DESPEGUE DEL VUELO (1.5 s)
+     Al activar el vuelo, el Doll gana 1.5 s de anti-toque: nadie puede
+     cortarle el arranque con un stun en el primer segundo (antes perdía
+     el vuelo entero + su cooldown en vano). Es la misma ventana del
+     iframe "de pie": los golpes pasan de largo (sin daño, sin stun, sin
+     sonidos de impacto, solo el "miss"), y Amy Frontier o Specter la
+     atraviesan (el contrajuego del iframe queda intacto). A los 1.5 s
+     vuelve a la normalidad total.
+
+PARTE 2 — RECUPERACIÓN: LO QUE FALTABA DE TAREAS VIEJAS (14 archivos).
+Tu juego tenía el AC (guardián V1.1) y el GUIHub v4, pero estos parches
+vivían en zips que nunca se instalaron. Van MERGEADOS aquí para que una
+sola instalación te deje al día:
+
+  • Buff del VUELO del Doll (lo más importante que faltaba):
+       - Duración 5 s → 7 s.
+       - Velocidad 70 → 78.
+       - Hover vertical real para subir/bajar controlando.
+       - Liberación suave al soltar (conserva el impulso; solo un stun
+         real te frena en seco).
+       - FIX del doble cooldown de 15 s: antes, cancelar a mano y
+         dejar que el tag "flying" caducara solo REINICIABA el cooldown
+         desde cero (te tardaba el doble volver a volar).
+     → fly.luau (cliente) + la mitad de others.luau.
+
+  • Acompañantes del AC (sin estos, el guardián podía deshacer
+    mecánicas legítimas con un tirón hacia atrás):
+       - StandShareSystem: gracia para el rebobinado compartido y el
+         Portal del Caos + su cooldown a 10 Hz (rendimiento).
+       - RequiemSystem: gracia para el rebobinado de Requiem.
+       - player.luau: gracia en los spawns del servidor (×3 sitios).
+       - springHandler_HILLTOP: gracia para el impulso del spring.
+       - movement.server: remote endurecido (Vector3 + throttle 0.05 s
+         + distancia máx. 50 studs + limpieza al salir).
+       - gui.luau: FISCAL de velocidad (cura el boost no restaurado
+         tras morir a mitad de impulso y lo delata en F9).
+       - setRunningSpeed ×2 + setWalkspeed: :setRunningSpeed 200 ya no
+         hace que el guardián frene al objetivo (atributo acMaxSpeed).
+
+  • FIX RENDIMIENTO: cooldowns del HUD a 10 Hz (antes 60 escrituras/s
+    replicadas a todos), beingChased se salta el lobby/intermisión.
+
+  • FIX MEMORIA: rounds ya no retiene a los jugadores que se van
+    (ringEscapeCooldowns).
+
+  • FIX RED (abilityCooldowns): el eco de cooldowns ahora va solo al
+    dueño — antes la UI de cooldown de OTROS jugadores parpadeaba con
+    tus colores. + claves por UserId (memoria).
+
+INSTALACIÓN
+───────────
+Copia el árbol tal cual sobre tu juego en Argon (reemplaza los 16
+archivos .luau):
+  Server/game/abilities/others.luau
+  Server/game/stunning.luau
+  Server/game/misc/movement.server.luau
+  Server/game/misc/StandShareSystem.server.luau
+  Server/game/misc/RequiemSystem.server.luau
+  Server/game/misc/beingChased.server.luau
+  Server/game/player.luau
+  Server/game/springHandler_HILLTOP.server.luau
+  Server/game/gui.luau
+  Server/game/rounds.luau
+  Server/game/abilityCooldowns.luau
+  Server/modules/cooldowns.luau
+  Server/admin/moderationGui/setRunningSpeed.luau
+  Server/global/adminCommands/setRunningSpeed.luau
+  Server/global/adminCommands/setWalkspeed.luau
+  StarterGui/client/abilities/abilityBasics/tailsdoll/fly.luau
+
+QA SUGERIDA (10 pasos)
+──────────────────────
+ 1. Trampa oculta: colócala, espera ~45 s sin tocarla y que un
+    sobreviviente pase → se revela y vive 7 s más (con 30 s viejos
+    ya habría muerto).
+ 2. Slow: dentro del círculo el sobreviviente corre visiblemente más
+    lento (18%); al salir se le restaura. Que entre/sal varias veces.
+ 3. Hitbox: pararse justo en la ORILLA del círculo visible → ahora
+    activa (antes la orilla exterior estaba muerta). Da la vuelta al
+    borde completo: todos los puntos pican.
+ 4. Cargas intactas: 3 trampas seguidas, recarga individual de 10 s,
+    HUD con cuenta solo a 0 cargas (nada de esto cambió).
+ 5. Iframe de despegue: Doll vuela y un sobreviviente intenta stunearlo
+    en el primer segundo → el golpe pasa de largo (solo suena el "miss").
+    Espera 2 s y vuelve a intentar → ya conecta normal.
+ 6. Contrajuego: Amy Frontier o Specter SÍ pueden cortarle el arranque
+    (así está diseñado el iframe de pie).
+ 7. Vuelo 7 s / velocidad 78 / hover: cronometra y siente el control
+    vertical. Cancela a mano y re-vuela enseguida → el cooldown corre
+    UNA sola vez (antes se reiniciaba solo: bug del doble CD).
+ 8. AC sin tirones: rebobinado compartido, Portal del Caos, Requiem,
+    tortura y springs de HILLTOP → nadie debe volar hacia atrás. F9
+    sin [AC-V1] en mecánicas legítimas.
+ 9. Admin: :setRunningSpeed 200 a un jugador → corre fluido, sin
+    rubber-band.
+10. F9 limpio en una ronda normal: sin [SPEED-FISCAL] espontáneo.
+
+NOTAS DE VERSIÓN
+────────────────
+ • NO va incluido (a propósito): la "limpieza conservadora" que
+   descartaste ("olvida eso"), y las reescrituras documentadas del
+   mechanics/shortcuts del cliente (innecesarias: Peligros V1 ya
+   vigila la sierra/láser/ahogo desde el servidor).
+ • La limpieza de trampas al final de ronda sigue igual: si el Doll
+   muere o sale, sus trampas caen con él (ahora más importante aún
+   con 60 s ocultas — ya estaba cubierto desde la V2).
+ • El espejo del señuelo (clon) sigue sangrando la barra del dueño
+   durante el iframe de despegue, igual que en las demás ventanas
+   (contrajuego documentado del sistema, no un bug).

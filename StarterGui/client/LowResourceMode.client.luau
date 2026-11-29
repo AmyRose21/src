@@ -1,0 +1,11 @@
+-- [RETIRADO · PACK V2] La píldora suelta «⚡ BAJOS RECURSOS» ya no existe.
+-- El modo completo (motor V1.1: sombras, posprocesado, atmósfera, agua,
+-- partículas y luces dinámicas OFF, 100 % reversible) ahora vive DENTRO del
+-- GUIHub (Client/GUIHub.client.luau): menú 🔨 → «⚡ Bajos Recursos»,
+-- disponible para TODOS los jugadores, con estado ON/OFF visible y la misma
+-- persistencia de siempre (clave LowResourceMode_Active en la nube, la misma
+-- que lee el GlobalAudioPreloader para saltarse la precarga de música).
+-- Este stub reemplaza al script viejo para que no queden dos motores ni una
+-- píldora que nunca se dejaba ver. El original V1.1 queda respaldado en
+-- docs/LowResourceMode_V1_1_ORIGINAL.luau.bak del paquete.
+script:Destroy()

@@ -1,0 +1,384 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+
+local ALLOWED_USERS = {
+	["AmyRose_Dm0"] = true,
+	["SophiaTH_Dm0"] = true
+}
+
+if not ALLOWED_USERS[LocalPlayer.Name] and not RunService:IsStudio() then
+	script:Destroy()
+	return
+end
+
+local Camera = Workspace.CurrentCamera
+local PARTICLE_MULTIPLIER = 4.5
+local LIGHT_EMISSION_ADJUST = 0.3
+
+local remotes = ReplicatedStorage:WaitForChild("remotes")
+local saveConfigEvent = remotes:WaitForChild("SaveGUIConfig")
+local getConfigFunc = remotes:WaitForChild("GetGUIConfigs")
+
+local ATTR_POS_X = "VisGui_X"
+local ATTR_POS_Y = "VisGui_Y"
+local ATTR_MINIMIZED = "VisGui_Minimized"
+
+local cloudData = getConfigFunc:InvokeServer() or {}
+
+local function getSavedValue(key, default)
+	if cloudData[key] ~= nil then
+		return cloudData[key]
+	end
+	return default
+end
+
+local toggles = {
+	NoShadows = getSavedValue("VisState_NoShadows", true),
+	CustomBloom = getSavedValue("VisState_CustomBloom", true),
+	NoAtmosphere = getSavedValue("VisState_NoAtmosphere", true),
+	NeutralColors = getSavedValue("VisState_NeutralColors", false),
+	NoScreenVFX = getSavedValue("VisState_NoScreenVFX", true),
+	BoostParticles = getSavedValue("VisState_BoostParticles", true)
+}
+
+local startPosition = UDim2.new(0.8, 0, 0.4, 0)
+if cloudData[ATTR_POS_X] and cloudData[ATTR_POS_Y] then
+	local sx = cloudData[ATTR_POS_X]
+	local ox = cloudData[ATTR_POS_X .. "_Off"] or 0
+	local sy = cloudData[ATTR_POS_Y]
+	local oy = cloudData[ATTR_POS_Y .. "_Off"] or 0
+	startPosition = UDim2.new(sx, ox, sy, oy)
+end
+
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+local existingGui = playerGui:FindFirstChild("VisualSettingsGUI")
+if existingGui then existingGui:Destroy() end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "VisualSettingsGUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 240, 0, 310)
+mainFrame.Position = startPosition
+mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 8)
+
+local uiStroke = Instance.new("UIStroke", mainFrame)
+uiStroke.Color = Color3.fromRGB(0, 200, 255)
+uiStroke.Thickness = 2
+
+local titleBar = Instance.new("TextLabel")
+titleBar.Size = UDim2.new(1, 0, 0, 30)
+titleBar.BackgroundColor3 = Color3.fromRGB(0, 150, 200)
+titleBar.Text = " ⚙️ VISUALES & RENDIMIENTO"
+titleBar.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleBar.Font = Enum.Font.FredokaOne
+titleBar.TextSize = 14
+titleBar.TextXAlignment = Enum.TextXAlignment.Left
+titleBar.Parent = mainFrame
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 8)
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 30, 0, 30)
+toggleBtn.Position = UDim2.new(1, -30, 0, 0)
+toggleBtn.BackgroundTransparency = 1
+toggleBtn.Text = "-"
+toggleBtn.TextColor3 = Color3.new(1,1,1)
+toggleBtn.Font = Enum.Font.FredokaOne
+toggleBtn.TextSize = 20
+toggleBtn.Parent = titleBar
+
+local contentFrame = Instance.new("ScrollingFrame")
+contentFrame.Size = UDim2.new(1, -10, 1, -40)
+contentFrame.Position = UDim2.new(0, 5, 0, 35)
+contentFrame.BackgroundTransparency = 1
+contentFrame.BorderSizePixel = 0
+contentFrame.ScrollBarThickness = 4
+contentFrame.Parent = mainFrame
+
+local uiListLayout = Instance.new("UIListLayout")
+uiListLayout.Padding = UDim.new(0, 6)
+uiListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+uiListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+uiListLayout.Parent = contentFrame
+
+local dragging, dragInput, dragStart, lastPos
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		lastPos = mainFrame.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+				saveConfigEvent:FireServer(ATTR_POS_X, mainFrame.Position.X.Scale)
+				saveConfigEvent:FireServer(ATTR_POS_Y, mainFrame.Position.Y.Scale)
+				saveConfigEvent:FireServer(ATTR_POS_X .. "_Off", mainFrame.Position.X.Offset)
+				saveConfigEvent:FireServer(ATTR_POS_Y .. "_Off", mainFrame.Position.Y.Offset)
+			end
+		end)
+	end
+end)
+
+titleBar.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging then
+		local delta = input.Position - dragStart
+		mainFrame.Position = UDim2.new(lastPos.X.Scale, lastPos.X.Offset + delta.X, lastPos.Y.Scale, lastPos.Y.Offset + delta.Y)
+	end
+end)
+
+local minimized = cloudData[ATTR_MINIMIZED] or false
+local function updateVisualState()
+	contentFrame.Visible = not minimized
+	toggleBtn.Text = minimized and "+" or "-"
+	mainFrame.Size = minimized and UDim2.new(0, 240, 0, 30) or UDim2.new(0, 240, 0, 310)
+end
+updateVisualState()
+
+toggleBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	saveConfigEvent:FireServer(ATTR_MINIMIZED, minimized)
+	contentFrame.Visible = not minimized
+	toggleBtn.Text = minimized and "+" or "-"
+	mainFrame:TweenSize(minimized and UDim2.new(0, 240, 0, 30) or UDim2.new(0, 240, 0, 310), "Out", "Quad", 0.3, true)
+end)
+
+local function ApplyParticleState(instance)
+	-- [OPTIMIZACIÓN EXTREMA]: Ignorar por completo cualquier efecto local dentro de la cámara (fantasmas, clones, etc.)
+	if instance:FindFirstAncestorOfClass("Camera") then
+		return
+	end
+
+	local state = toggles.BoostParticles
+	if instance:IsA("ParticleEmitter") then
+		if not instance:GetAttribute("OrigRate") then
+			instance:SetAttribute("OrigRate", instance.Rate)
+			instance:SetAttribute("OrigLightE", instance.LightEmission)
+			instance:SetAttribute("OrigLightI", instance.LightInfluence)
+		end
+		if state then
+			instance.Rate = instance:GetAttribute("OrigRate") * PARTICLE_MULTIPLIER
+
+			-- [FIX]: Respetar la fusión aditiva original si ya era un efecto brillante/transparente
+			local originalLightE = instance:GetAttribute("OrigLightE") or 0
+			if originalLightE > 0.1 then
+				instance.LightEmission = originalLightE
+			else
+				instance.LightEmission = LIGHT_EMISSION_ADJUST
+			end
+			instance.LightInfluence = 0.2
+		else
+			instance.Rate = instance:GetAttribute("OrigRate")
+			instance.LightEmission = instance:GetAttribute("OrigLightE")
+			instance.LightInfluence = instance:GetAttribute("OrigLightI")
+		end
+	elseif instance:IsA("Beam") or instance:IsA("Trail") then
+		if not instance:GetAttribute("OrigLightE") then
+			instance:SetAttribute("OrigLightE", instance.LightEmission)
+		end
+		if state then
+			-- [FIX]: Respetar la estela/viga si ya era aditiva de origen
+			local originalLightE = instance:GetAttribute("OrigLightE") or 0
+			if originalLightE > 0.1 then
+				instance.LightEmission = originalLightE
+			else
+				instance.LightEmission = LIGHT_EMISSION_ADJUST
+			end
+		else
+			instance.LightEmission = instance:GetAttribute("OrigLightE")
+		end
+	end
+end
+
+local function UpdateAllParticles()
+	for _, desc in pairs(Workspace:GetDescendants()) do
+		ApplyParticleState(desc)
+	end
+	if LocalPlayer.Character then
+		for _, desc in pairs(LocalPlayer.Character:GetDescendants()) do
+			ApplyParticleState(desc)
+		end
+	end
+end
+
+-- [OPTIMIZACIÓN]: Ignoramos llamadas pesadas del task scheduler para objetos de cámara
+Workspace.DescendantAdded:Connect(function(desc) 
+	if desc:FindFirstAncestorOfClass("Camera") then return end
+	task.wait() 
+	ApplyParticleState(desc) 
+end)
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+	char.DescendantAdded:Connect(function(desc) 
+		if desc:FindFirstAncestorOfClass("Camera") then return end
+		task.wait() 
+		ApplyParticleState(desc) 
+	end)
+end)
+
+local function createToggle(key, labelText)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 35)
+	row.BackgroundTransparency = 1
+	row.Parent = contentFrame
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(0.65, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Text = labelText
+	label.TextColor3 = Color3.new(1,1,1)
+	label.Font = Enum.Font.SourceSansBold
+	label.TextSize = 14
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = row
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.35, -5, 0.8, 0)
+	btn.Position = UDim2.new(0.65, 0, 0.1, 0)
+	btn.Font = Enum.Font.FredokaOne
+	btn.TextSize = 14
+	btn.Parent = row
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+	local function updateBtnUI()
+		local state = toggles[key]
+		btn.Text = state and "ON" or "OFF"
+		btn.BackgroundColor3 = state and Color3.fromRGB(0, 180, 100) or Color3.fromRGB(200, 50, 50)
+		btn.TextColor3 = Color3.new(1,1,1)
+	end
+
+	btn.MouseButton1Click:Connect(function()
+		local newState = not toggles[key]
+		toggles[key] = newState
+		saveConfigEvent:FireServer("VisState_" .. key, newState)
+		updateBtnUI()
+		if key == "BoostParticles" then UpdateAllParticles() end
+	end)
+
+	updateBtnUI()
+end
+
+createToggle("NoShadows", " Quitar Sombras")
+createToggle("CustomBloom", " Bloom Mejorado")
+createToggle("NoAtmosphere", " Quitar Niebla")
+createToggle("NeutralColors", " Colores Neutros")
+createToggle("NoScreenVFX", " Quitar Clima/Cenizas")
+createToggle("BoostParticles", " Potenciar Partículas")
+
+UpdateAllParticles()
+
+RunService.RenderStepped:Connect(function()
+	if toggles.NoShadows then
+		Lighting.Brightness = 1.8
+		Lighting.GlobalShadows = false
+		Lighting.Ambient = Color3.new(0.35, 0.35, 0.35)
+		Lighting.OutdoorAmbient = Color3.new(0.35, 0.35, 0.35)
+		Lighting.ClockTime = 14
+	end
+
+	local bloom = Lighting:FindFirstChild("PrimeBloom") or Lighting:FindFirstChildOfClass("BloomEffect")
+	if not bloom and toggles.CustomBloom then
+		bloom = Instance.new("BloomEffect")
+		bloom.Name = "PrimeBloom"
+		bloom.Parent = Lighting
+	end
+
+	if bloom and bloom:IsA("BloomEffect") then
+		if toggles.CustomBloom then
+			bloom.Enabled = true
+			bloom.Intensity = 0.4
+			bloom.Size = 16
+			bloom.Threshold = 0.85
+		else
+			bloom.Enabled = false
+		end
+	end
+
+	if toggles.NoAtmosphere then
+		Lighting.FogEnd = 100000
+		for _, effect in pairs(Lighting:GetChildren()) do
+			if effect:IsA("Atmosphere") then
+				effect.Density = 0
+				effect.Haze = 0
+			end
+		end
+	end
+
+	if toggles.NeutralColors then
+		for _, effect in pairs(Lighting:GetChildren()) do
+			if effect:IsA("ColorCorrectionEffect") then
+				if effect.Name ~= "ZaWarudoCC" and effect.Name ~= "TimeEraseCC" and effect.Name ~= "EpitaphCC" then
+					effect.Brightness = 0.02
+					effect.Contrast = 0.02
+					effect.Saturation = 0.05
+					effect.TintColor = Color3.new(1, 1, 1)
+				end
+			elseif effect:IsA("BlurEffect") or effect:IsA("DepthOfFieldEffect") then
+				effect.Enabled = false
+			end
+		end
+	end
+
+	if toggles.NoScreenVFX and Camera then
+		local unwanted = {"ashes", "rain", "snow", "ScreenWater", "BloodOverlay"}
+		for _, name in ipairs(unwanted) do
+			local effect = Camera:FindFirstChild(name)
+			if effect then effect:Destroy() end
+		end
+	end
+
+	local pChar = LocalPlayer.Character
+	if pChar and pChar:GetAttribute("IsAmyPrime") then
+		local scrHudFear = playerGui:FindFirstChild("FearHUD")
+		if scrHudFear and scrHudFear:FindFirstChild("MireHUD") and not scrHudFear.MireHUD:FindFirstChild("DetBar") then
+			scrHudFear:Destroy(); scrHudFear = nil
+		end
+		if not scrHudFear then
+			scrHudFear = Instance.new("ScreenGui", playerGui)
+			scrHudFear.Name = "FearHUD"
+			scrHudFear.ResetOnSpawn = false
+			local holdHud = Instance.new("Frame", scrHudFear)
+			holdHud.Name = "MireHUD"
+			holdHud.BackgroundColor3 = Color3.fromRGB(15,10,15)
+			holdHud.Size = UDim2.new(0, 80, 0, 200)
+			holdHud.Position = UDim2.new(0.015, 0, 0.45, 0)
+			holdHud.BorderSizePixel = 2
+			holdHud.BorderColor3 = Color3.new(0.3, 0.3, 0.3)
+			local sadBar = Instance.new("Frame", holdHud); sadBar.Name = "SadBar"; sadBar.BackgroundColor3 = Color3.new(1, 1, 1); sadBar.BorderSizePixel = 0; sadBar.AnchorPoint = Vector2.new(0, 1); sadBar.Size = UDim2.new(0.5, 0, 1, 0); sadBar.Position = UDim2.new(0, 0, 1, 0)
+			local UIG3 = Instance.new("UIGradient", sadBar); UIG3.Color = ColorSequence.new(Color3.fromRGB(20,30,50), Color3.fromRGB(0,0,0)); UIG3.Rotation = 90
+			local detBar = Instance.new("Frame", holdHud); detBar.Name = "DetBar"; detBar.BackgroundColor3 = Color3.new(1, 1, 1); detBar.BorderSizePixel = 0; detBar.AnchorPoint = Vector2.new(0, 1); detBar.Size = UDim2.new(0.5, 0, 1, 0); detBar.Position = UDim2.new(0.5, 0, 1, 0)
+			local UIG4 = Instance.new("UIGradient", detBar); UIG4.Color = ColorSequence.new(Color3.fromRGB(255,215,0), Color3.fromRGB(60,40,0)); UIG4.Rotation = 90
+		end
+		local sLevel = pChar:GetAttribute("SadnessMeter") or 0
+		local dLevel = pChar:GetAttribute("DeterminationMeter") or 0
+		local frameBase = scrHudFear.MireHUD
+		frameBase.Visible = (sLevel > 0 or dLevel > 0) and not pChar:GetAttribute("IsSuperForm")
+		frameBase.SadBar.Size = UDim2.new(0.5, 0, sLevel/100, 0)
+		frameBase.DetBar.Size = UDim2.new(0.5, 0, dLevel/100, 0)
+		if dLevel >= 100 then
+			frameBase.Position = UDim2.new(0.015, math.random(-3,3), 0.45, math.random(-3,3))
+		else
+			frameBase.Position = UDim2.new(0.015, 0, 0.45, 0)
+		end
+	end
+end)
+
+print("[Prime Visuals]: Menú de Rendimiento Cargado.")

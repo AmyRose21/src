@@ -1,0 +1,478 @@
+--!strict
+-- LowResourceMode.client.luau
+-- Modo Bajos Recursos para dispositivos de gama baja (móviles/PC modestos).
+--
+-- Qué hace al activarse (todo reversible al desactivar):
+--   · Sombras globales OFF (Lighting.GlobalShadows).
+--   · Efectos de posprocesado decorativos OFF (Bloom, SunRays, DepthOfField,
+--     Blur). El ColorCorrection se CONSERVA porque comunica estados de juego
+--     (derribado, muerte, zonas del reactor).
+--   · Atmósfera neutralizada (Density/Haze/Glare = 0).
+--   · Agua sin ondas ni reflejos (Terrain). [V1.1] WaterRefraction ya no
+--     existe en la API (nuevo agua de Roblox): eliminado del modo.
+--   · Partículas y estelas OFF en todo el mapa (ParticleEmitter, Trail y los
+--     legados Fire/Smoke/Sparkles), con guardián para las nuevas.
+--   · Luces dinámicas OFF (PointLight, SpotLight, SurfaceLight).
+--   · En conjunto con el preloader: la música NO se precarga (ahorro grande
+--     de RAM), solo los efectos de sonido críticos.
+--
+-- Persistencia por jugador en la nube (mismo canal que el resto de GUIs):
+--   LowResourceMode_Active / LowResourceMode_Prompted / posición del botón.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Lighting = game:GetService("Lighting")
+local Terrain = workspace:FindFirstChildOfClass("Terrain")
+
+-- =====================================================================
+-- CONFIGURACIÓN EN LA NUBE (canal universal del proyecto)
+-- =====================================================================
+local remotes = ReplicatedStorage:WaitForChild("remotes")
+local saveConfigEvent = remotes:WaitForChild("SaveGUIConfig")
+local getConfigFunc = remotes:WaitForChild("GetGUIConfigs")
+
+local cloudData = {}
+pcall(function()
+        cloudData = getConfigFunc:InvokeServer() or {}
+end)
+
+local CFG_KEY_ACTIVE = "LowResourceMode_Active"
+local CFG_KEY_PROMPTED = "LowResourceMode_Prompted"
+
+local savedX = cloudData["LowResourceMode_PosX"]
+local savedY = cloudData["LowResourceMode_PosY"]
+local savedActive = cloudData[CFG_KEY_ACTIVE] == true
+local alreadyPrompted = cloudData[CFG_KEY_PROMPTED] == true
+
+-- =====================================================================
+-- ESTADO DEL MODO
+-- =====================================================================
+local modeActive = false
+
+-- Instantáneas para restaurar el estado original del cliente.
+local snapshot = {
+        globalShadows = nil,
+        waterWaveSize = nil,
+        waterReflectance = nil,
+        atmosphere = nil,      -- {inst, density, haze, glare}
+        postFX = {},           -- [inst] = enabledOriginal
+        disabledVFX = {},      -- [inst] = true (partículas y estelas)
+        disabledLights = {},   -- [inst] = true (luces dinámicas)
+}
+
+local guardConn = nil            -- workspace.DescendantAdded
+local lightingGuardConn = nil    -- Lighting.ChildAdded
+local refresherThread = nil      -- bucle de refuerzo cada 2 s
+local cleanupAccum = 0
+
+local function trackPostFX(inst: Instance, wasEnabled: boolean)
+        snapshot.postFX[inst] = wasEnabled
+end
+
+-- =====================================================================
+-- BARRIDO Y GUARDIÁN DE PARTÍCULAS / LUCES
+-- =====================================================================
+local VFX_CLASSES = {
+        ParticleEmitter = true,
+        Trail = true,
+        Fire = true,
+        Smoke = true,
+        Sparkles = true,
+}
+
+local LIGHT_CLASSES = {
+        PointLight = true,
+        SpotLight = true,
+        SurfaceLight = true,
+}
+
+local POSTFX_CLASSES = {
+        BloomEffect = true,
+        SunRaysEffect = true,
+        DepthOfFieldEffect = true,
+        BlurEffect = true,
+}
+
+local function sweepOnce(): ()
+        for _, inst in ipairs(workspace:GetDescendants()) do
+                local cn = inst.ClassName
+                if VFX_CLASSES[cn] then
+                        local emitter = inst :: any
+                        if emitter.Enabled then
+                                emitter.Enabled = false
+                                snapshot.disabledVFX[inst] = true
+                        end
+                elseif LIGHT_CLASSES[cn] then
+                        local light = inst :: any
+                        if light.Enabled then
+                                light.Enabled = false
+                                snapshot.disabledLights[inst] = true
+                        end
+                end
+        end
+end
+
+local function neutralizePostFX(inst: Instance): ()
+        if POSTFX_CLASSES[inst.ClassName] then
+                local effect = inst :: any
+                if snapshot.postFX[inst] == nil then
+                        trackPostFX(inst, effect.Enabled)
+                end
+                effect.Enabled = false
+        end
+end
+
+-- =====================================================================
+-- APLICAR / REVERTIR
+-- =====================================================================
+local function applyLowMode(): ()
+        if modeActive then return end
+        modeActive = true
+
+        -- Iluminación base --------------------------------------------------
+        snapshot.globalShadows = Lighting.GlobalShadows
+        Lighting.GlobalShadows = false
+
+        -- Agua [V1.1] WaterRefraction ya no existe en Terrain (nuevo agua de Roblox).
+        if Terrain then
+                snapshot.waterWaveSize = Terrain.WaterWaveSize
+                snapshot.waterReflectance = Terrain.WaterReflectance
+                Terrain.WaterWaveSize = 0
+                Terrain.WaterReflectance = 0
+        end
+
+        -- Efectos de iluminación ya existentes -------------------------------
+        for _, inst in ipairs(Lighting:GetChildren()) do
+                neutralizePostFX(inst)
+        end
+
+        -- Atmósfera ------------------------------------------------------------
+        local atmos = Lighting:FindFirstChildOfClass("Atmosphere")
+        if atmos then
+                snapshot.atmosphere = {
+                        inst = atmos,
+                        density = atmos.Density,
+                        haze = atmos.Haze,
+                        glare = atmos.Glare,
+                }
+                atmos.Density = 0
+                atmos.Haze = 0
+                atmos.Glare = 0
+        end
+
+        -- Partículas y luces del mapa ------------------------------------------
+        sweepOnce()
+
+        -- Guardián: efectos nuevos que cree el juego (habilidades, rondas...) --
+        guardConn = workspace.DescendantAdded:Connect(function(inst)
+                local cn = inst.ClassName
+                if VFX_CLASSES[cn] then
+                        local emitter = inst :: any
+                        if emitter.Enabled then
+                                emitter.Enabled = false
+                                snapshot.disabledVFX[inst] = true
+                        end
+                elseif LIGHT_CLASSES[cn] then
+                        local light = inst :: any
+                        if light.Enabled then
+                                light.Enabled = false
+                                snapshot.disabledLights[inst] = true
+                        end
+                end
+        end)
+
+        lightingGuardConn = Lighting.ChildAdded:Connect(function(inst)
+                if POSTFX_CLASSES[inst.ClassName] then
+                        task.defer(function()
+                                if modeActive and inst.Parent then
+                                        neutralizePostFX(inst)
+                                end
+                        end)
+                end
+        end)
+
+        -- Refuerzo periódico: el sistema de entornos del juego reconfigura
+        -- atmósfera y efectos de forma continua; los volvemos a neutralizar.
+        refresherThread = task.spawn(function()
+                while modeActive do
+                        task.wait(2)
+
+                        Lighting.GlobalShadows = false
+                        for _, inst in ipairs(Lighting:GetChildren()) do
+                                neutralizePostFX(inst)
+                        end
+                        local atmosNow = Lighting:FindFirstChildOfClass("Atmosphere")
+                        if atmosNow then
+                                atmosNow.Density = 0
+                                atmosNow.Haze = 0
+                                atmosNow.Glare = 0
+                        end
+                        if Terrain then
+                                Terrain.WaterWaveSize = 0
+                                Terrain.WaterReflectance = 0
+                        end
+
+                        -- Limpieza de memoria: soltar referencias de instancias destruidas.
+                        cleanupAccum += 2
+                        if cleanupAccum >= 30 then
+                                cleanupAccum = 0
+                                for inst in pairs(snapshot.disabledVFX) do
+                                        if not inst.Parent then
+                                                snapshot.disabledVFX[inst] = nil
+                                        end
+                                end
+                                for inst in pairs(snapshot.disabledLights) do
+                                        if not inst.Parent then
+                                                snapshot.disabledLights[inst] = nil
+                                        end
+                                end
+                                for inst in pairs(snapshot.postFX) do
+                                        if not inst.Parent then
+                                                snapshot.postFX[inst] = nil
+                                        end
+                                end
+                        end
+                end
+        end)
+
+        LocalPlayer:SetAttribute("LowResourceMode", true)
+        print("[BAJOS RECURSOS] Modo ACTIVADO: sombras, posprocesado, partículas, luces y agua reducidos.")
+end
+
+local function revertLowMode(): ()
+        if not modeActive then return end
+        modeActive = false
+
+        if guardConn then guardConn:Disconnect() guardConn = nil end
+        if lightingGuardConn then lightingGuardConn:Disconnect() lightingGuardConn = nil end
+        if refresherThread then
+                task.cancel(refresherThread)
+                refresherThread = nil
+        end
+
+        if snapshot.globalShadows ~= nil then
+                Lighting.GlobalShadows = snapshot.globalShadows
+                snapshot.globalShadows = nil
+        end
+
+        if Terrain and snapshot.waterWaveSize ~= nil then
+                Terrain.WaterWaveSize = snapshot.waterWaveSize
+                Terrain.WaterReflectance = snapshot.waterReflectance
+                snapshot.waterWaveSize = nil
+                snapshot.waterReflectance = nil
+        end
+
+        for inst, wasEnabled in pairs(snapshot.postFX) do
+                if inst.Parent and inst:IsA("PostEffect") then
+                        (inst :: any).Enabled = wasEnabled
+                end
+        end
+        table.clear(snapshot.postFX)
+
+        if snapshot.atmosphere and snapshot.atmosphere.inst.Parent then
+                local atmos = snapshot.atmosphere.inst :: any
+                atmos.Density = snapshot.atmosphere.density
+                atmos.Haze = snapshot.atmosphere.haze
+                atmos.Glare = snapshot.atmosphere.glare
+        end
+        snapshot.atmosphere = nil
+
+        for inst in pairs(snapshot.disabledVFX) do
+                if inst.Parent then
+                        (inst :: any).Enabled = true
+                end
+        end
+        table.clear(snapshot.disabledVFX)
+
+        for inst in pairs(snapshot.disabledLights) do
+                if inst.Parent then
+                        (inst :: any).Enabled = true
+                end
+        end
+        table.clear(snapshot.disabledLights)
+
+        LocalPlayer:SetAttribute("LowResourceMode", nil)
+        print("[BAJOS RECURSOS] Modo DESACTIVADO: gráficos restaurados.")
+end
+
+-- =====================================================================
+-- INTERFAZ: píldora arrastrable
+-- =====================================================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "LowResourceModeGUI"
+screenGui.ResetOnSpawn = false
+screenGui.DisplayOrder = 100
+screenGui.Parent = playerGui
+
+local pill = Instance.new("TextButton")
+pill.Name = "lowResPill"
+pill.Size = UDim2.new(0, 168, 0, 38)
+pill.Position = UDim2.new(0.02, 0, 0.9, 0)
+pill.BackgroundColor3 = Color3.fromRGB(25, 20, 35)
+pill.TextColor3 = Color3.fromRGB(180, 180, 190)
+pill.Font = Enum.Font.FredokaOne
+pill.TextSize = 14
+pill.Text = "⚡ BAJOS RECURSOS: OFF"
+pill.AutoButtonColor = true
+pill.Parent = screenGui
+
+Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+local pillStroke = Instance.new("UIStroke", pill)
+pillStroke.Color = Color3.fromRGB(90, 90, 110)
+pillStroke.Thickness = 2
+
+if savedX and savedY then
+        pill.Position = UDim2.new(savedX, cloudData["LowResourceMode_PosX_Off"] or 0, savedY, cloudData["LowResourceMode_PosY_Off"] or 0)
+end
+
+local hintFrame = Instance.new("TextLabel")
+hintFrame.Name = "lowFpsHint"
+hintFrame.Size = UDim2.new(0, 220, 0, 54)
+hintFrame.Position = UDim2.new(0.5, -110, 0, -60)
+hintFrame.AnchorPoint = Vector2.new(0, 1)
+hintFrame.BackgroundColor3 = Color3.fromRGB(20, 15, 30)
+hintFrame.TextColor3 = Color3.fromRGB(255, 215, 0)
+hintFrame.Font = Enum.Font.FredokaOne
+hintFrame.TextSize = 13
+hintFrame.TextWrapped = true
+hintFrame.Text = "¿TU EQUIPO VA LENTO?\nACTIVA AQUÍ EL MODO BAJOS RECURSOS"
+hintFrame.Visible = false
+hintFrame.Parent = pill
+Instance.new("UICorner", hintFrame).CornerRadius = UDim.new(0, 8)
+local hintStroke = Instance.new("UIStroke", hintFrame)
+hintStroke.Color = Color3.fromRGB(255, 215, 0)
+hintStroke.Thickness = 1.5
+
+local function refreshPillVisual(): ()
+        if modeActive then
+                pill.Text = "⚡ BAJOS RECURSOS: ON"
+                pill.BackgroundColor3 = Color3.fromRGB(15, 70, 35)
+                pill.TextColor3 = Color3.fromRGB(0, 255, 150)
+                pillStroke.Color = Color3.fromRGB(0, 255, 150)
+        else
+                pill.Text = "⚡ BAJOS RECURSOS: OFF"
+                pill.BackgroundColor3 = Color3.fromRGB(25, 20, 35)
+                pill.TextColor3 = Color3.fromRGB(180, 180, 190)
+                pillStroke.Color = Color3.fromRGB(90, 90, 110)
+        end
+end
+
+local pulseTween = nil
+local function stopPulse(): ()
+        if pulseTween then
+                pulseTween:Cancel()
+                pulseTween = nil
+        end
+        pillStroke.Thickness = 2
+end
+
+local function startPulse(): ()
+        if pulseTween then return end
+        pulseTween = TweenService:Create(pillStroke, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+                Thickness = 5,
+        })
+        pulseTween:Play()
+end
+
+local function setMode(active: boolean): ()
+        if active then
+                applyLowMode()
+        else
+                revertLowMode()
+        end
+        refreshPillVisual()
+        saveConfigEvent:FireServer(CFG_KEY_ACTIVE, active)
+        hintFrame.Visible = false
+        stopPulse()
+end
+
+local movedPixels = 0
+
+pill.MouseButton1Click:Connect(function()
+        -- Un arrastre real no debe alternar el modo: exigimos clic limpio.
+        if movedPixels > 8 then return end
+        setMode(not modeActive)
+end)
+
+-- Arrastre (patrón del proyecto: barra de título / botón) ------------------
+local dragging = false
+local dragStart: Vector3? = nil
+local lastPos: UDim2? = nil
+
+pill.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                movedPixels = 0
+                dragStart = input.Position
+                lastPos = pill.Position
+                input.Changed:Connect(function()
+                        if input.UserInputState == Enum.UserInputState.End then
+                                dragging = false
+                                if lastPos then
+                                        saveConfigEvent:FireServer("LowResourceMode_PosX", lastPos.X.Scale)
+                                        saveConfigEvent:FireServer("LowResourceMode_PosY", lastPos.Y.Scale)
+                                        saveConfigEvent:FireServer("LowResourceMode_PosX_Off", lastPos.X.Offset)
+                                        saveConfigEvent:FireServer("LowResourceMode_PosY_Off", lastPos.Y.Offset)
+                                end
+                        end
+                end)
+        end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+        if dragging and dragStart and lastPos then
+                if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                        local delta = input.Position - dragStart
+                        movedPixels = math.abs(delta.X) + math.abs(delta.Y)
+                        lastPos = UDim2.new(lastPos.X.Scale, lastPos.X.Offset + delta.X, lastPos.Y.Scale, lastPos.Y.Offset + delta.Y)
+                        pill.Position = lastPos
+                end
+        end
+end)
+
+-- =====================================================================
+-- AVISO AUTOMÁTICO POR FPS BAJO (solo la primera vez)
+-- =====================================================================
+if not alreadyPrompted and not savedActive then
+        task.delay(12, function()
+                local frames = 0
+                local t0 = os.clock()
+                local conn
+                conn = RunService.RenderStepped:Connect(function()
+                        if modeActive then
+                                conn:Disconnect()
+                                return
+                        end
+                        frames += 1
+                        local elapsed = os.clock() - t0
+                        if elapsed >= 8 then
+                                conn:Disconnect()
+                                local avgFps = frames / elapsed
+                                if avgFps < 25 then
+                                        alreadyPrompted = true
+                                        saveConfigEvent:FireServer(CFG_KEY_PROMPTED, true)
+                                        hintFrame.Visible = true
+                                        startPulse()
+                                        print(string.format("[BAJOS RECURSOS] FPS promedio %.1f detectado: mostrando sugerencia.", avgFps))
+                                end
+                        end
+                end)
+        end)
+end
+
+-- =====================================================================
+-- ARRANQUE
+-- =====================================================================
+refreshPillVisual()
+if savedActive then
+        -- Aplicar el modo guardado por el jugador en sesiones anteriores.
+        task.defer(function()
+                setMode(true)
+        end)
+end

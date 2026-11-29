@@ -1,0 +1,162 @@
+════════════════════════════════════════════════════════════════════
+ ARSENAL V3 · MENÚ INTELIGENTE + PROHIBICIÓN EXE (para Argon)
+ Base: tu juego con el Arsenal V2 instalado. Este paquete:
+   1) Las descripciones ahora RECONOCEN tu combinación: el menú lee
+      tu build (nativas + equipadas) y te dice qué estilo llevas
+      (mucho stun + poca movilidad, kiteo puro, bruto de melee...).
+   2) Tails Doll YA NO PUEDE equipar habilidades de superviviente.
+      Tenías razón: sería muy roto (speedBoost da 6s de IFRAMES,
+      overheal cura 800 de vida, block lo vuelve intocable). Su kit
+      queda FIJO y el SERVIDOR lo prohíbe de verdad.
+   3) Menú renovado: filtros por tipo, fichas completas, diálogos de
+      confirmación, tamaño ajustable (A- / A+), avisos de guardado,
+      contador de ranuras, sugerencia automática y mil detalles.
+════════════════════════════════════════════════════════════════════
+
+QUÉ HAY EN ESTE PAQUETE (3 archivos de juego)
+──────────────────────────────────────────────
+
+  • StarterGui/client/CharacterLoadoutGUI.client.luau  →  ARSENAL V3
+    Rediseño total del panel (menú 🔨 → 🎒 Arsenal o tecla L):
+
+       - 🧠 ANALIZADOR DE BUILD (lo que pediste): al seleccionar un
+         personaje, el menú suma TODAS sus habilidades activas y
+         reconoce la combinación:
+           · ⚡ ATURDE + 💨 MOVILIDAD + ⚔ DAÑO + 🛡 DEFENSA + 💚 APOYO
+             en 5 barras de un vistazo.
+           · VEREDICTO con nombre y explicación: «CONTROL ANCLA»
+             (muchísimo aturdimiento pero CERO escape — te lo avisa
+             y te sugiere qué cambiar), «KITEO PURO» (escapas que
+             das rabia pero no frenas al EXE), «BUILD ÉLITE»,
+             «BUILD EQUILIBRADA», «BRUTO DE MELEE», «BUILD PASIVA»...
+           · CONSEJOS ➤ que miran TUS stats reales: si corres poco
+             (sprint 10-26) te lo dice; si no tienes defensa con 100
+             de vida, si tus CDs son largos, si te sobra movilidad...
+           · Cada habilidad del selector ahora te dice SI le queda
+             a TU build: «✓ CORRIGE TU BUILD: casi no aturdes»,
+             «⚠ Redundante: ya llevas 2 de movilidad», «✓ Tu primer
+             escape»... y encima habla con la voz de tu ROL (tanque,
+             velocista, apoyo, espía, psíquico... cada uno recibe un
+             consejo distinto para la misma habilidad).
+           · Botón (i) en cada habilidad → FICHA COMPLETA con todo
+             el análisis y la proyección («al equiparla tu
+             aturdimiento pasaría de 2 a 6»).
+
+       - ☠ PROHIBICIÓN EXE (también lo que pediste): Tails Doll ya
+         NO tiene pool de supervivientes. Sus 6 ranuras quedan FIJAS
+         (F ataque, E vuelo, Q tortura, R furia, C trampa, X zarpazo).
+         Si tocas una ranura del EXE se abre un PANEL EDUCATIVO con
+         las 9 habilidades que se le quitaron y la razón REAL de cada
+         una (ej: speedBoost «da 6s de IFRAMES + INVENCIBILIDAD»).
+         Arriba queda su «LECTURA DEL EXE»: análisis de caza (su kit
+         tiene 9 de aturdimiento y cero daño a distancia).
+
+       - 🎨 MENÚ RENOVADO:
+           · Filtros por tipo en el selector: TODAS / DAÑO / STUN /
+             MOVILIDAD / APOYO / DEFENSA / CONTROL (chips horizontales).
+           · 🎲 SORPRÉNDEME: el analizador elige la mejor habilidad
+             para TU build en esa ranura y te explica por qué (con
+             confirmación antes de aplicar).
+           · Diálogos de confirmación bonitos para restaurar nativa,
+             restaurar TODO y devolver ranura (nada se borra por accidente).
+           · Tamaño ajustable: botones A- / A+ en la barra de título
+             (80% a 140%), se guarda en la nube por jugador.
+           · Toast «☁ ¡Guardado en la nube!» cada vez que algo se guarda.
+           · Contador «2/4 personalizadas» por personaje.
+           · Chip de TECLA en cada ranura (F/E/Q/C/X) — se ve de un
+             vistazo qué tecla dispara cada habilidad.
+           · Botón ✕ inline para quitar una custom sin abrir el selector.
+           · El menú recuerda el último personaje que miraste (nube).
+           · Hover brillante en la lista de personajes (PC), tip
+             inicial de uso, pie con versión, contador del filtro,
+             estado vacío con mensaje... cada detallito cubierto.
+           · 📱 Móvil intacto y mejorado: chips horizontales, todo
+             grande, y ahora los filtros también se deslizan con el dedo.
+
+  • Server/game/misc/DevGUIConfigStore.server.luau  →  PROHIBICIÓN (1/2)
+    El guardado en la nube SANEA las ranuras del EXE: solo acepta
+    «Nativa» para Loadout_tailsdoll_Slot*. Aunque un cliente
+    modificado intente guardar otra cosa, el servidor la convierte en
+    «Nativa». Los datos viejos del Arsenal V2 (si equipaste algo en el
+    Doll) se auto-corrijen al entrar. El resto de llaves ni se toca.
+
+  • Server/game/abilities/spellThief.luau  →  PROHIBICIÓN (2/2)
+    Gate nuevo en el casteo: si el personaje que castea tiene el tag
+    «exe» (Tails Doll, cualquier EXE), el remote de hechizos del
+    ladronzuelo NO responde. Esto tapa también el agujero cruzado
+    (tener overheal equipada en Cream y morfarse de EXE para curarse).
+    Las ladronas reales (Amy Prime / DivaDoll / SallyTrue / Frontier)
+    y TODOS los supervivientes siguen funcionando exactamente igual.
+
+CÓMO INSTALAR (Roblox Studio)
+─────────────────────────────
+  1) Abre tu juego en Studio.
+  2) En el Explorador ve a StarterGui → client y reemplaza
+     «CharacterLoadoutGUI» (click derecho → Replace/pegar contenido)
+     con el archivo CharacterLoadoutGUI.client.luau de este paquete.
+     (Si usas el plugin Argon: importa el archivo y muévelo a esa ruta.)
+  3) Ve a ServerScriptService (o donde vive tu carpeta «game») →
+     game → misc y reemplaza «DevGUIConfigStore» con el .server.luau
+     del paquete (misma ruta que tu archivo actual).
+  4) En game → abilities reemplaza «spellThief» con el spellThief.luau
+     del paquete.
+  5) Publica. Listo.
+
+QA EN EL JUEGO (10 pasos, 5 minutos)
+────────────────────────────────────
+  1) Entra a la partida y abre 🎒 Arsenal (tecla L o menú 🔨).
+     Debe decir «🎒 ARSENAL V3 · HABILIDADES» en la barra.
+  2) Tails Doll (primero en la lista, rojo): su panel muestra
+     «🧠 LECTURA DEL EXE» con veredicto CAZADOR DE CONTROL y las 6
+     ranuras con candado. Toca cualquier ranura → se abre el panel
+     «☠ KIT DEL EXE · PROHIBIDO EDITAR» con las 9 prohibidas y sus
+     razones. Ciérralo con ENTENDIDO.
+  3) Selecciona KNUCKLES: el diagnóstico debe leer «BUILD PASIVA»
+     (punch + block no dan escape ni control) con consejos ➤.
+     Las 5 barras se ven y suman 1/1/1/1/0 aprox.
+  4) Toca la ranura Q de Knuckles → el selector abre con los FILTROS
+     arriba. Toca «STUN»: solo aparecen habilidades de control.
+     Cada carta tiene su línea verde ⚠/✓ de sinergia con tu build.
+  5) Toca el botón «i» de cualquier habilidad → FICHA COMPLETA con
+     análisis y proyección («al equiparla...»). Ciérrala.
+  6) Toca «🎲 SORPRÉNDEME»: te propone la mejor para tu build con su
+     motivo. Confirma con SÍ, EQUIPAR → toast de guardado ☁.
+     El diagnóstico y las barras cambian AL INSTANTE.
+  7) En la ranura que editaste aparece el botón ✕ (devolver a nativa)
+     con su diálogo de confirmación. Pruébalo.
+  8) «↩ RESTAURAR TODAS LAS RANURAS» → confirmación → todo vuelve
+     a nativa y el contador marca 0/4.
+  9) Botones A- y A+ de la barra de título: el menú crece/encoge
+     (80%-140%) y se guarda. Cierra sesión y vuelve: sigue tu tamaño,
+     tu último personaje y tus ranuras (nube).
+ 10) EL TEST DEL SERVIDOR: equípate algo en un SUPERVIVIENTE (ej:
+     Cream → granada o lo que sea), sé el EXE (Tails Doll) y prueba
+     que el panel del EXE no deja editar. Si en tu nube quedó algo
+     del V2 en el Doll, se limpia solo al abrir el Arsenal.
+     Extra (opcional): en Studio, ServerStorage → ponle el tag «exe»
+     a un dummy de prueba y dispara un hechizo thief con él — el
+     servidor no responde. Sin el tag, responde como siempre.
+
+ROLLBACK (si algo se ve raro)
+─────────────────────────────
+  En la carpeta docs/ de este paquete están los 3 archivos ORIGINALES
+  de tu juego (los de antes de instalar V3). Vuelve a ponerlos y todo
+  queda como estaba, sin pasos extra.
+
+NOTAS TÉCNICAS PARA LA DUEÑA
+────────────────────────────
+  • ¿Por qué se quitaron TODAS las customs del Doll? Se revisó el
+    código del servidor habilidad por habilidad: las de superviviente
+    (curación/bloqueo/iframes/escapes) en un EXE de 800 de vida serían
+    muy rotas (tu palabra, y es correcta), y las de daño del pool
+    (Lanza Caos / Explosión Caos / Contraataque) solo afectan a
+    modelos del bando EXE — en manos del Doll no hacían NADA (eran
+    botones muertos). No quedaba nada sano que dejarle: kit fijo.
+  • La prohibición es DOBLE: el menú no las ofrece, y aunque alguien
+    manipule su cliente, el servidor convierte cualquier guardado en
+    «Nativa» y bloquea el casteo desde personajes exe. Balance real.
+  • Los supervivientes no pierden NADA: mismos pools, mismas llaves
+    de nube, misma tecla L, mismo arrastre/minimizado, GUIHub igual.
+  • El dispatcher (abilities/init.luau) NO se toca en esta versión:
+    con las ranuras del Doll en «Nativa» se comporta idéntico a como
+    lo hacía el juego original.

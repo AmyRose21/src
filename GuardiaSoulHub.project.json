@@ -1,0 +1,38 @@
+{
+	"name": "GuardiaSoulHub",
+	"tree": {
+		"$className": "DataModel",
+		"ServerScriptService": {
+			"HammerGuardServer": {
+				"$path": "Server/HammerGuardServer.server.luau"
+			},
+			"modules": {
+				"HammerGuardService": {
+					"$path": "Server/modules/HammerGuardService.luau"
+				}
+			},
+			"game": {
+				"SoulLog": {
+					"$path": "Server/game/SoulLog.server.luau"
+				}
+			}
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"HammerGuardClient": {
+					"$path": "Client/HammerGuardClient.client.luau"
+				},
+				"GUIHub_v3": {
+					"$path": "Client/GUIHub_v3.client.luau"
+				}
+			}
+		},
+		"StarterGui": {
+			"client": {
+				"SoulLogClient": {
+					"$path": "StarterGui/client/SoulLogClient.client.luau"
+				}
+			}
+		}
+	}
+}

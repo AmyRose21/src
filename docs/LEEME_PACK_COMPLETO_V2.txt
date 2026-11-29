@@ -1,0 +1,114 @@
+════════════════════════════════════════════════════════════════════
+ PACK COMPLETO V2 — TODO EN UNO (para Argon)
+ Base: tu export del 17/10 (que ya trae Trampas V2, Iframe EXE V2,
+ Clon V30.1, AC Guardián V1.1, GUIHub v4 y el anti-lag base instalados).
+ ESTE ZIP REEMPLAZA AL ANTERIOR (TrampasDoll60_IframeVuelo_V1):
+ trae TODO lo de ese pack + lo nuevo de hoy + lo que faltaba.
+════════════════════════════════════════════════════════════════════
+
+QUÉ HAY EN ESTE PAQUETE (24 archivos de juego)
+──────────────────────────────────────────────
+
+PARTE 1 — LO NUEVO DE HOY (4 archivos):
+
+  • Client/GUIHub.client.luau  →  ⚡ BAJOS RECURSOS DENTRO DEL MENÚ 🔨
+    El anti-lag ya no es una píldora suelta que nunca se dejaba ver:
+    ahora es una opción MÁS del menú del GUIHub, junto a Arsenal y
+    Cámara, visible para TODOS los jugadores (no solo la dueña).
+       - Botón «⚡ Bajos Recursos» con estado ON/OFF a la derecha.
+       - Al activarlo: sombras, posprocesado decorativo, atmósfera,
+         agua sin ondas, partículas y luces dinámicas OFF (reversible).
+       - Persiste en la nube como siempre (quien lo tenía ON sigue en
+         ON) y el preloader de música sigue saltándose la precarga.
+       - Aviso automático UNA sola vez para equipos lentos (< 25 FPS):
+         toast amarillo + la píldora 🔨 parpadea 3 veces para que se
+         entere hasta el más despistado.
+       - El menú sigue siendo tuyo: Martillo/Arsenal/Cámara/Bajos para
+         todos; Música/Skins de Amy/Control de cara/Diagnóstico solo
+         para la dueña (como siempre).
+
+  • StarterGui/client/LowResourceMode.client.luau  →  STUB
+    La píldora vieja se retira de raíz (nunca se veía y su motor ya
+    vive en el GUIHub). El original queda en docs/ por si quieres
+    revivirla algún día.
+
+  • StarterGui/client/AmyPrimeVisuals.client.luau  →  STUB
+    El menú «⚙️ VISUALES & RENDIMIENTO» se retira PARA TODOS: ni para
+    jugadores normales ni para la dueña. (Te seguía apareciendo a ti
+    porque tu cuenta estaba en su lista de permitidos; en pruebas de
+    Studio se les mostraba a todos.) Su función de rendimiento quedó
+    cubierta por el ⚡ Bajos Recursos del menú. El original queda en
+    docs/ por si algún día lo quieres de vuelta.
+
+  • Server/game/abilities/decoyAI.luau  →  V30.2: CLON SIN PARPADEO
+    Cuando el CLON hace el truco de dios ya NO parpadea la pantalla de
+    nadie (lo hace constantemente y mareaba). El teletransporte sigue
+    funcionando igual (fade, sonido de llegada, rescate de atascos).
+    El EXE REAL conserva su flash de siempre, intacto.
+
+PARTE 2 — LO QUE FALTABA DE TAREAS VIEJAS, AHORA SÍ INCLUIDO (4):
+  • Server/game/corpses.server.luau      — hilos zombis fuera: los
+    cadáveres animados ya no giran cada 0.1 s para siempre si la ronda
+    terminó antes, y no se pierden si el timer salta valores (LMS).
+  • Server/game/misc/GlobalRanking.server.luau — 4× menos llamadas
+    DataStore (60 s reales, salta con server vacío) y solo retransmite
+    el top a los clientes cuando cambió de verdad (antes: la misma
+    tabla a todos en cada refresco).
+  • Server/global/RigConverter.server.luau — estabilizador de rigs a
+    5 Hz con acumulador (antes ~40 búsquedas recursivas POR FRAME por
+    rig convertido).
+  • Server/other/GarbageCollector.server.luau — set de búsqueda O(1)
+    (antes cada descendiente pasaba por table.find lineal cada 1 s).
+
+PARTE 3 — LO QUE YA VENÍA DEL PACK V1 (16 archivos, sin cambios):
+  Trampas Doll 60 s ocultas + slow 18 % + hitbox del círculo fixeada,
+  iframe de despegue del vuelo (others.luau + stunning.luau), buff del
+  vuelo (fly.luau 7 s / 78 / hover), compañeros del AC (movement,
+  StandShare, Requiem, player, spring, gui fiscal, setRunningSpeed ×2,
+  setWalkspeed), fix rendimiento (cooldowns, beingChased) y fix
+  memoria/red (rounds, abilityCooldowns).
+
+INSTALACIÓN
+───────────
+ 1) Extrae el zip SOBRE tu carpeta del proyecto Argon (reemplaza todo
+    lo que pregunte). Son 24 archivos + docs/.
+ 2) Haz sync con Argon hacia Roblox Studio.
+ 3) IMPORTANTE: si en Studio ves algún script NUEVO deshabilitado
+    (gris), actívalo con click derecho → Enable. En especial revisa
+    Client/GUIHub (el menú 🔨 tiene que seguir abriéndose) y los dos
+    stubs (dan igual habilitados o no, pero mejor habilitados).
+ 4) NADA QUE BORRAR: los archivos que se "retiran" (píldora vieja y
+    VISUALES & RENDIMIENTO) se reemplazan por stubs que se apagan
+    solos al arrancar.
+
+QA RÁPIDA (5 pasos, 3 minutos)
+──────────────────────────────
+ 1) MENÚ: abre el 🔨 → debe aparecer «⚡ Bajos Recursos» entre Cámara
+    y las opciones tuyas. Tócalo: el botón pasa a ON verde y sale el
+    toast. Las sombras/partículas se apagan AL INSTANTE. Toca otra
+    vez: OFF gris y todo vuelve. Sal del juego y reentra: recuerda tu
+    elección.
+ 2) PILDA VIEJA: ya NO existe ninguna píldora «⚡ BAJOS RECURSOS»
+    suelta por la pantalla, y el menú «⚙️ VISUALES & RENDIMIENTO» ya
+    no aparece NI en tu cuenta NI en Studio.
+ 3) CLON: suelta un clon y déjalo cazar a alguien con el truco de
+    dios: la pantalla de los supervivientes NO parpadea (ni negro ni
+    temblor), pero el clon sí hace su fade y aparece detrás. Luego
+    usa el teletransporte del EXE REAL: ese SÍ mantiene su flash.
+ 4) RENDIMIENTO: con 2+ jugadores, mira el output del servidor: no
+    debe haber errores nuevos de GlobalRanking/corpses/RigConverter/
+    GarbageCollector (los prints de ranking solo cada 60 s).
+ 5) REGRESIÓN VUELO/TRAMPAS: trampa oculta sigue viva a los 40-50 s
+    (antes moría a los 30), el círculo ralentiza y pica en toda su
+    orilla, y el Doll despega sin que lo corten en el primer segundo.
+
+NOTAS
+─────
+ • La «limpieza de nombres» (3 archivos cliente renombrados) SIGUE
+   EXCLUIDA a propósito: tú misma dijiste «olvida eso», y es cosmética
+   (cero función). Si algún día la quieres, me dices.
+ • Si lo que querías con «VISUALES & RENDIMIENTO» era que SOLO tú lo
+   vieras (y no retirarlo del todo), dímelo: lo revivo con el candado
+   arreglado en un minuto — el original está a salvo en docs/.
+ • El preloader de música sigue leyendo la misma clave de nube
+   (LowResourceMode_Active): no toques nada ahí.

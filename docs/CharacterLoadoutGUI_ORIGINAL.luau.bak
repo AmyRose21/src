@@ -1,0 +1,718 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local existingGui = playerGui:FindFirstChild("CharacterLoadoutGUI")
+if existingGui then existingGui:Destroy() end
+
+local dataStorage = require(playerGui:WaitForChild("client"):WaitForChild("dataStorage"))
+local remotes = ReplicatedStorage:WaitForChild("remotes", 30)
+local saveConfigEvent = remotes:WaitForChild("SaveGUIConfig")
+local getConfigFunc = remotes:WaitForChild("GetGUIConfigs")
+
+local KEY_MENU = Enum.KeyCode.L -- Tecla 'L' para abrir el menú de Loadout
+local cloudData = {}
+
+pcall(function()
+	cloudData = getConfigFunc:InvokeServer() or {}
+end)
+
+-- [FIX SALLY] Purga de ranuras muertas: el panel viejo dejaba equipar
+-- personalizadas en Slot1/Slot2/Slot5 de Sally, donde hoy viven sus 3
+-- habilidades nativas (Escudo, Cambio y Compartir). Una configuración
+-- vieja guardada en la nube hacia que el dispatcher creara un dummy en
+-- lugar de la nativa y las 3 se rompieran. Se limpian una sola vez.
+for _, deadKey in ipairs({
+	"Loadout_sally_Slot1",
+	"Loadout_sally_Slot2",
+	"Loadout_sally_Slot5",
+}) do
+	if cloudData[deadKey] ~= nil then
+		cloudData[deadKey] = nil
+		saveConfigEvent:FireServer(deadKey, nil)
+	end
+end
+
+local savedX = cloudData["LoadoutGui_PosX"]
+local savedY = cloudData["LoadoutGui_PosY"]
+local isMinimized = cloudData["LoadoutGui_Minimized"] or false
+local toggleHotkey = cloudData["LoadoutGui_Hotkey"] or "L"
+
+local startPosition = UDim2.new(0.5, -225, 0.5, -190)
+if savedX and savedY then
+	startPosition = UDim2.new(savedX, cloudData["LoadoutGui_PosX_Off"] or 0, savedY, cloudData["LoadoutGui_PosY_Off"] or 0)
+end
+
+-- [NUEVO] Lista de Habilidades Permitidas por Personaje (Canon/Lore Accurate)
+local ALLOWED_SKILLS_PER_CHARACTER = {
+	tails = {"speedBoost", "slide", "armCannon", "shield", "sensors", "remoteTrap", "flashbang"},
+	knuckles = {"punch", "block", "speedBoost"},
+	eggman = {"armCannon", "sensors", "remoteTrap", "flashbang", "shield"},
+	amy = {"speedBoost", "overheal", "slide", "dropDash", "peelOut", "homingAttack", "punch", "block"},
+	cream = {"speedBoost", "overheal", "speedRadius", "homingAttack"},
+	sally = {"punch", "slashCounter", "dropDash", "ringBlade"},
+	shadow = {"homingAttack", "speedBoost", "slide", "punch", "block", "dropDash", "peelOut"},
+	rouge = {"sensors", "slide", "flashbang", "remoteTrap", "punch", "fly"},
+
+	-- Metal Sonic: SIN Peel Out ni Drop Dash (Sí puede Homing Attack)
+	metalsonic = {"grapple", "push", "homingAttack"},
+
+	sonic = {"dropDash", "peelOut", "speedBoost", "homingAttack", "punch", "block", "spinSlash", "grandSlam"},
+	
+	silver = {"speedRadius", "orb", "barrier", "overheal", "fly"},
+	blaze = {"fireTornado", "heatWave", "speedBoost", "homingAttack", "slide"},
+	vanilla = {"punch", "block", "overheal", "push", "speedBoost", "homingAttack"},
+	fiona = {"punch", "block", "slide"}, -- Placeholder: Sin habilidades permitidas (sistema personalizado)
+	maria = {"armCannon", "sensors", "flashbang", "speedRadius"}, -- Placeholder: Sin habilidades permitidas (sistema personalizado)
+	whisper = {"speedRadius", "armCannon", "barrier", "overheal", "slide"}, -- Placeholder: Usa habilidades de Silver (sistema personalizado)
+	tangle = {"grapple", "orb", "barrier", "overheal", "fly"}, -- Placeholder: Usa habilidades de Silver (sistema personalizado)
+	amyspectr = {"speedBoost", "overheal", "slide", "dropDash", "peelOut", "homingAttack", "punch", "block"},
+	sallyspect = {"slashCounter", "dropDash", "ringBlade"},
+	lilac = {"speedBoost", "punch", "block", "dropDash", "caosSpear", "caosBlast"}
+}
+
+-- Mapeo de Habilidades Nativas de los Personajes
+local NATIVE_SKILLS_MAP = {
+	tails = {"armCannon", "fly", "glide"},
+	knuckles = {"punch", "block"},
+	eggman = {"zapper", "jetpack", "turret"},
+	amy = {"hammerAttack", "hammerSpin", "hammerThrow", "amyBoost"},
+	cream = {"speedBoost", "overheal"},
+	sally = {"shield", "shieldShare", "switchShields"},
+	shadow = {"boost", "homingAttack"},
+	rouge = {"sensors", "slide", "flashbang", "remoteTrap"},
+	metalsonic = {"grapple", "push", "selfDestruct"},
+	sonic = {"dropDash", "peelOut"},
+	silver = {"speedRadius", "orb", "barrier"},
+	blaze = {"fireTornado", "heatWave"},
+	vanilla = {}, -- Sin nativas
+	fiona = {}, -- Placeholder: Sin habilidades nativas (sistema personalizado)
+	maria = {}, -- Placeholder: Sin habilidades nativas (sistema personalizado)
+	whisper = {}, -- Placeholder: Sin habilidades nativas (sistema personalizado)
+	tangle = {}, -- Placeholder: Sin habilidades nativas (sistema personalizado)
+	amyspectr = {"hammerAttack", "hammerSpin", "hammerThrow", "amyBoost"}, 
+	sallyspect = {"shield", "shieldShare", "switchShields"},
+    lilac = {"boost", "homingAttack"}
+}
+
+local CHARACTER_SLOTS_CONFIG = {
+	tails = {
+		{ name = "Cañón de Brazo [Nativo]", default = "Nativa", locked = true },
+		{ name = "Vuelo/Planeo [Nativo]", default = "Nativa", locked = true },
+		{ name = "Ranura de Tecnología [Q]", slotKey = "Slot3" },
+		{ name = "Ranura de Tecnología [C]", slotKey = "Slot4" }
+	},
+	knuckles = {
+		{ name = "Habilidad 1 [Golpe]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Bloqueo]", slotKey = "Slot2" },
+		{ name = "Ranura de Combate 3 [Q]", slotKey = "Slot3" },
+		{ name = "Ranura de Combate 4 [C]", slotKey = "Slot4" }
+	},
+	eggman = {
+		{ name = "Habilidad 1 [Láser]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Jetpack]", slotKey = "Slot2" },
+		{ name = "Torreta [Nativa]", default = "Nativa", locked = true },
+		{ name = "Cinturón Técnico [C]", slotKey = "Slot4" }
+	},
+	amy = {
+		{ name = "--- CON MARTILLO ---", isHeader = true },
+		{ name = "Ataque Principal [Nativo]", default = "Nativa", locked = true },
+		{ name = "Giro con Martillo [Nativo]", default = "Nativa", locked = true },
+		{ name = "Lanzamiento [Nativo]", default = "Nativa", locked = true },
+		{ name = "Super Boost [Nativo]", default = "Nativa", locked = true },
+		{ name = "Ranura Extra [No Disponible Aún]", default = "Nativa", locked = true },
+
+		{ name = "--- SIN MARTILLO (DESARMADA) ---", isHeader = true },
+		{ name = "Recoger Martillo [F]", default = "Nativa", locked = true }, 
+		{ name = "Esquive / Roll [E]", slotKey = "Slot2" },
+		{ name = "Ranura Agilidad [Q]", slotKey = "Slot3" },
+		{ name = "Ranura Agilidad [C]", slotKey = "Slot4" }
+	},
+	cream = {
+		{ name = "Speed Boost [Nativo]", default = "Nativa", locked = true },
+		{ name = "Curación [Nativo]", default = "Nativa", locked = true },
+		{ name = "Ranura Apoyo [Q]", slotKey = "Slot3" },
+		{ name = "Ranura Apoyo [C]", slotKey = "Slot4" }
+	},
+	sally = {
+		{ name = "Escudo de Sally [Nativo]", default = "Nativa", locked = true },
+		{ name = "Cambio Escudo [Nativo]", default = "Nativa", locked = true },
+		{ name = "Compartir Escudo [Nativo]", default = "Nativa", locked = true },
+		{ name = "Slot Táctico [C]", slotKey = "Slot3" },
+		{ name = "Slot Táctico [X]", slotKey = "Slot4" }
+	},
+	sallyspect = {
+		{ name = "--- FORMA ESPECTRAL ---", isHeader = true },
+		{ name = "Escudo Espectral [Nativo]", default = "Nativa", locked = true },
+		{ name = "Cambio Escudo [Nativo]", default = "Nativa", locked = true },
+		{ name = "Compartir Escudo [Nativo]", default = "Nativa", locked = true },
+		{ name = "Slot Táctico [C]", slotKey = "Slot3" },
+		{ name = "Slot Táctico [X]", slotKey = "Slot4" }
+	},
+	shadow = {
+		{ name = "Habilidad 1 [Boost]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Homing]", slotKey = "Slot2" },
+		{ name = "Poder Caos [Q]", slotKey = "Slot3" },
+		{ name = "Poder Caos [C]", slotKey = "Slot4" }
+	},
+	rouge = {
+		{ name = "Habilidad 1 [Sensores]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Deslizar]", slotKey = "Slot2" },
+		{ name = "Habilidad 3 [Granada]", slotKey = "Slot3" },
+		{ name = "Habilidad 4 [Mina C4]", slotKey = "Slot4" }
+	},
+	metalsonic = {
+		{ name = "Habilidad 1 [Gancho]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Empuje]", slotKey = "Slot2" },
+		{ name = "Autodestrucción [Nativo]", default = "Nativa", locked = true },
+		{ name = "Módulo de Expansión [C]", slotKey = "Slot3" },
+		{ name = "Módulo de Expansión [X]", slotKey = "Slot4" }
+	},
+	sonic = {
+		{ name = "Habilidad 1 [Drop Dash]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Peel Out]", slotKey = "Slot2" },
+		{ name = "Habilidad Velocidad [Q]", slotKey = "Slot3" },
+		{ name = "Habilidad Velocidad [C]", slotKey = "Slot4" }
+	},
+	silver = {
+		{ name = "Habilidad 1 [Radio]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Psicoquinesis]", slotKey = "Slot2" },
+		{ name = "Barrera [Nativa]", default = "Nativa", locked = true },
+		{ name = "Poder Mental [C]", slotKey = "Slot4" }
+	},
+	blaze = {
+		{ name = "Habilidad 1 [Tornado]", slotKey = "Slot1" },
+		{ name = "Habilidad 2 [Ola de Calor]", slotKey = "Slot2" },
+		{ name = "Poder Piroquinético [Q]", slotKey = "Slot3" },
+		{ name = "Poder Piroquinético [C]", slotKey = "Slot4" }
+	},
+	vanilla = {
+		{ name = "Ranura Libre [F]", slotKey = "Slot1" },
+		{ name = "Ranura Libre [E]", slotKey = "Slot2" },
+		{ name = "Ranura Libre [Q]", slotKey = "Slot3" }
+	},
+	fiona = {
+		{ name = "Ranura Libre [F]", slotKey = "Slot1" },
+		{ name = "Ranura Libre [E]", slotKey = "Slot2" },
+		{ name = "Ranura Libre [Q]", slotKey = "Slot3" },
+		{ name = "Ranura Libre [X]", slotKey = "Slot4" }
+	},
+	maria = {
+		{ name = "Habilidad Personalizada [F]", slotKey = "Slot1" },
+		{ name = "Habilidad Personalizada [E]", slotKey = "Slot2" },
+		{ name = "Habilidad Personalizada [Q]", slotKey = "Slot3" },
+		{ name = "Habilidad Personalizada [C]", slotKey = "Slot4" }
+	},
+	whisper = {
+		{ name = "Habilidad Personalizada 1 [F]", slotKey = "Slot1" },
+		{ name = "Habilidad Personalizada 2 [E]", slotKey = "Slot2" },
+		{ name = "Habilidad Personalizada 3 [Q]", slotKey = "Slot3" },
+		{ name = "Habilidad Personalizada 4 [C]", slotKey = "Slot4" } },
+	tangle = {
+		{ name = "Habilidad Personalizada 1 [F]", slotKey = "Slot1" },
+		{ name = "Habilidad Personalizada 2 [E]", slotKey = "Slot2" },
+		{ name = "Habilidad Personalizada 3 [Q]", slotKey = "Slot3" },
+		{ name = "Habilidad Personalizada 4 [C]", slotKey = "Slot4" } },
+	
+	lilac = { 
+	{ name = "Habilidad 1 [Boost]", slotKey = "Slot1" },
+	{ name = "Habilidad 2 [Homing]", slotKey = "Slot2" },
+	{ name = "Poder Caos [Q]", slotKey = "Slot3" },
+	{ name = "Poder Caos [C]", slotKey = "Slot4" }
+	},
+	amyspectr = {
+		{ name = "--- CON MARTILLO ---", isHeader = true },
+		{ name = "Ataque Espectral [Nativo]", default = "Nativa", locked = true },
+		{ name = "Giro Espectral [Nativo]", default = "Nativa", locked = true },
+		{ name = "Lanzamiento Espectral [Nativo]", default = "Nativa", locked = true },
+		{ name = "Super Boost [Nativo]", default = "Nativa", locked = true },
+		{ name = "Ranura Extra [No Disponible Aún]", default = "Nativa", locked = true },
+		{ name = "--- SIN MARTILLO (DESARMADA) ---", isHeader = true },
+		{ name = "Recoger Martillo [F]", default = "Nativa", locked = true },
+		{ name = "Esquive / Roll [E]", slotKey = "Slot2" },
+		{ name = "Ranura Agilidad [Q]", slotKey = "Slot3" },
+		{ name = "Ranura Agilidad [C]", slotKey = "Slot4" }
+	}
+}
+
+local THEME_MAIN = Color3.fromRGB(25, 20, 35)      -- Violeta oscuro
+local THEME_BORDER = Color3.fromRGB(0, 255, 200)    -- Cyan neón
+local THEME_HEADER = Color3.fromRGB(100, 20, 150)   -- Violeta brillante
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "CharacterLoadoutGUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = isMinimized and UDim2.new(0, 450, 0, 35) or UDim2.new(0, 450, 0, 380)
+mainFrame.Position = startPosition
+mainFrame.BackgroundColor3 = THEME_MAIN
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Color = THEME_BORDER
+mainStroke.Thickness = 2.5
+
+local titleBar = Instance.new("TextLabel")
+titleBar.Size = UDim2.new(1, 0, 0, 35)
+titleBar.BackgroundColor3 = THEME_HEADER
+titleBar.Text = "  ★ PERSONALIZAR HABILIDADES ★"
+titleBar.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleBar.Font = Enum.Font.FredokaOne
+titleBar.TextSize = 15
+titleBar.TextXAlignment = Enum.TextXAlignment.Left
+titleBar.Active = true
+titleBar.Parent = mainFrame
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 10)
+
+local bottomCover = Instance.new("Frame", titleBar)
+bottomCover.Size = UDim2.new(1, 0, 0, 10)
+bottomCover.Position = UDim2.new(0, 0, 1, -10)
+bottomCover.BackgroundColor3 = titleBar.BackgroundColor3
+bottomCover.BorderSizePixel = 0
+
+local hotkeyBtn = Instance.new("TextButton", titleBar)
+hotkeyBtn.Size = UDim2.new(0, 35, 0, 35)
+hotkeyBtn.Position = UDim2.new(1, -70, 0, 0)
+hotkeyBtn.Text = "["..toggleHotkey.."]"
+hotkeyBtn.BackgroundTransparency = 1
+hotkeyBtn.TextColor3 = Color3.new(1,1,1)
+hotkeyBtn.Font = Enum.Font.FredokaOne
+hotkeyBtn.TextSize = 13
+
+local toggleBtn = Instance.new("TextButton", titleBar)
+toggleBtn.Size = UDim2.new(0, 35, 0, 35)
+toggleBtn.Position = UDim2.new(1, -35, 0, 0)
+toggleBtn.BackgroundTransparency = 1
+toggleBtn.Text = isMinimized and "+" or "-"
+toggleBtn.TextColor3 = Color3.new(1,1,1)
+toggleBtn.Font = Enum.Font.FredokaOne
+toggleBtn.TextSize = 22
+
+local charScroll = Instance.new("ScrollingFrame", mainFrame)
+charScroll.Size = UDim2.new(0.4, 0, 1, -45)
+charScroll.Position = UDim2.new(0.02, 0, 0, 40)
+charScroll.BackgroundTransparency = 1
+charScroll.BorderSizePixel = 0
+charScroll.ScrollBarThickness = 4
+charScroll.ScrollBarImageColor3 = THEME_BORDER
+
+local charLayout = Instance.new("UIListLayout", charScroll)
+charLayout.Padding = UDim.new(0, 5)
+charLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local detailFrame = Instance.new("Frame", mainFrame)
+detailFrame.Size = UDim2.new(0.54, 0, 1, -45)
+detailFrame.Position = UDim2.new(0.44, 0, 0, 40)
+detailFrame.BackgroundTransparency = 1
+
+local selectedCharLabel = Instance.new("TextLabel", detailFrame)
+selectedCharLabel.Size = UDim2.new(1, 0, 0, 30)
+selectedCharLabel.BackgroundTransparency = 1
+selectedCharLabel.Text = "SELECCIONA UN PERSONAJE"
+selectedCharLabel.TextColor3 = THEME_BORDER
+selectedCharLabel.Font = Enum.Font.FredokaOne
+selectedCharLabel.TextSize = 16
+
+local detailPortrait = Instance.new("ImageLabel", detailFrame)
+detailPortrait.Size = UDim2.new(0, 100, 0, 100)
+detailPortrait.Position = UDim2.new(0.5, -50, 0, 35)
+detailPortrait.BackgroundTransparency = 1
+detailPortrait.Visible = false
+
+local slotContainer = Instance.new("ScrollingFrame", detailFrame)
+slotContainer.Size = UDim2.new(1, 0, 0, 180)
+slotContainer.Position = UDim2.new(0, 0, 0, 145)
+slotContainer.BackgroundTransparency = 1
+slotContainer.BorderSizePixel = 0
+slotContainer.ScrollBarThickness = 3
+slotContainer.ScrollBarImageColor3 = THEME_BORDER
+slotContainer.Visible = false
+
+local slotListLayout = Instance.new("UIListLayout", slotContainer)
+slotListLayout.Padding = UDim.new(0, 6)
+slotListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+slotListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	slotContainer.CanvasSize = UDim2.new(0, 0, 0, slotListLayout.AbsoluteContentSize.Y + 5)
+end)
+
+local pickerOverlay = Instance.new("Frame", screenGui)
+pickerOverlay.Size = UDim2.new(1, 0, 1, 0)
+pickerOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+pickerOverlay.BackgroundTransparency = 0.4
+pickerOverlay.ZIndex = 50
+pickerOverlay.Visible = false
+
+local pickerWindow = Instance.new("Frame", pickerOverlay)
+pickerWindow.Size = UDim2.new(0, 320, 0, 350)
+pickerWindow.AnchorPoint = Vector2.new(0.5, 0.5)
+pickerWindow.Position = UDim2.new(0.5, 0, 0.5, 0)
+pickerWindow.BackgroundColor3 = Color3.fromRGB(25, 20, 35)
+pickerWindow.ZIndex = 51
+Instance.new("UICorner", pickerWindow).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", pickerWindow).Color = THEME_BORDER
+
+local pickerTitle = Instance.new("TextLabel", pickerWindow)
+pickerTitle.Size = UDim2.new(1, -40, 0, 35)
+pickerTitle.Position = UDim2.new(0, 10, 0, 0)
+pickerTitle.BackgroundTransparency = 1
+pickerTitle.Text = "ELEGIR HABILIDAD"
+pickerTitle.TextColor3 = Color3.new(1, 1, 1)
+pickerTitle.Font = Enum.Font.FredokaOne
+pickerTitle.TextSize = 16
+pickerTitle.TextXAlignment = Enum.TextXAlignment.Left
+pickerTitle.ZIndex = 52
+
+local closePickerBtn = Instance.new("TextButton", pickerWindow)
+closePickerBtn.Size = UDim2.new(0, 30, 0, 30)
+closePickerBtn.Position = UDim2.new(1, -35, 0, 2)
+closePickerBtn.BackgroundTransparency = 1
+closePickerBtn.Text = "X"
+closePickerBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
+closePickerBtn.Font = Enum.Font.FredokaOne
+closePickerBtn.TextSize = 20
+closePickerBtn.ZIndex = 52
+
+local pickerScroll = Instance.new("ScrollingFrame", pickerWindow)
+pickerScroll.Size = UDim2.new(1, -20, 1, -45)
+pickerScroll.Position = UDim2.new(0, 10, 0, 40)
+pickerScroll.BackgroundTransparency = 1
+pickerScroll.BorderSizePixel = 0
+pickerScroll.ScrollBarThickness = 4
+pickerScroll.ZIndex = 52
+
+local pickerLayout = Instance.new("UIListLayout", pickerScroll)
+pickerLayout.Padding = UDim.new(0, 5)
+pickerLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	pickerScroll.CanvasSize = UDim2.new(0, 0, 0, pickerLayout.AbsoluteContentSize.Y + 10)
+end)
+
+local dragging, dragStart, lastPos
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		lastPos = mainFrame.Position
+
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+				saveConfigEvent:FireServer("LoadoutGui_PosX", mainFrame.Position.X.Scale)
+				saveConfigEvent:FireServer("LoadoutGui_PosY", mainFrame.Position.Y.Scale)
+				saveConfigEvent:FireServer("LoadoutGui_PosX_Off", mainFrame.Position.X.Offset)
+				saveConfigEvent:FireServer("LoadoutGui_PosY_Off", mainFrame.Position.Y.Offset)
+			end
+		end)
+	end
+end)
+
+titleBar.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if dragging then
+			local delta = input.Position - dragStart
+			mainFrame.Position = UDim2.new(lastPos.X.Scale, lastPos.X.Offset + delta.X, lastPos.Y.Scale, lastPos.Y.Offset + delta.Y)
+		end
+	end
+end)
+
+toggleBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	saveConfigEvent:FireServer("LoadoutGui_Minimized", isMinimized)
+	charScroll.Visible = not isMinimized
+	detailFrame.Visible = not isMinimized
+	mainFrame:TweenSize(isMinimized and UDim2.new(0, 450, 0, 35) or UDim2.new(0, 450, 0, 380), "Out", "Quad", 0.3, true)
+	toggleBtn.Text = isMinimized and "+" or "-"
+end)
+
+closePickerBtn.MouseButton1Click:Connect(function()
+	pickerOverlay.Visible = false
+end)
+
+local assigningKey = false
+hotkeyBtn.MouseButton1Click:Connect(function()
+	assigningKey = true
+	hotkeyBtn.Text = "..."
+end)
+
+UserInputService.InputBegan:Connect(function(input, gpe)
+	if assigningKey and input.UserInputType == Enum.UserInputType.Keyboard then
+		toggleHotkey = input.KeyCode.Name
+		hotkeyBtn.Text = "["..toggleHotkey.."]"
+		assigningKey = false
+		saveConfigEvent:FireServer("LoadoutGui_Hotkey", toggleHotkey)
+	elseif not gpe and input.KeyCode.Name == toggleHotkey then
+		mainFrame.Visible = not mainFrame.Visible
+	end
+end)
+
+local currentSelectedCharacter = nil
+local loadCharacterConfig = nil
+local openAbilityPicker = nil
+
+openAbilityPicker = function(slotKey)
+	for _, child in ipairs(pickerScroll:GetChildren()) do
+		if child:IsA("TextButton") then child:Destroy() end
+	end
+
+	local defBtn = Instance.new("TextButton", pickerScroll)
+	defBtn.Size = UDim2.new(1, -10, 0, 35)
+	defBtn.BackgroundColor3 = Color3.fromRGB(40, 20, 50)
+	defBtn.Text = "  [RESTAURAR HABILIDAD NATIVA]"
+	defBtn.TextColor3 = Color3.fromRGB(255, 215, 0)
+	defBtn.Font = Enum.Font.FredokaOne
+	defBtn.TextSize = 13
+	defBtn.TextXAlignment = Enum.TextXAlignment.Left
+	defBtn.ZIndex = 53
+	Instance.new("UICorner", defBtn).CornerRadius = UDim.new(0, 6)
+
+	defBtn.MouseButton1Click:Connect(function()
+		cloudData["Loadout_" .. currentSelectedCharacter .. "_" .. slotKey] = "Nativa"
+		saveConfigEvent:FireServer("Loadout_" .. currentSelectedCharacter .. "_" .. slotKey, "Nativa")
+		loadCharacterConfig(currentSelectedCharacter)
+		pickerOverlay.Visible = false
+	end)
+
+	-- Comprobamos qué tiene equipado para bloquear duplicados
+	local equippedSkills = {}
+	local slotsConfig = CHARACTER_SLOTS_CONFIG[currentSelectedCharacter] or {}
+	for _, slotData in ipairs(slotsConfig) do
+		if not slotData.isHeader and not slotData.locked and slotData.slotKey ~= slotKey then
+			local eqName = cloudData["Loadout_" .. currentSelectedCharacter .. "_" .. slotData.slotKey]
+			if eqName and eqName ~= "Nativa" then
+				equippedSkills[eqName] = true
+			end
+		end
+	end
+
+	-- Extraemos nativas del mapa oficial y permitidas por el CANON/LORE
+	local nativeSkills = NATIVE_SKILLS_MAP[currentSelectedCharacter] or {}
+	local allowedSkills = ALLOWED_SKILLS_PER_CHARACTER[currentSelectedCharacter] or {}
+
+	local function isNativeSkill(skill)
+		for _, nSkill in ipairs(nativeSkills) do
+			if nSkill == skill then return true end
+		end
+		return false
+	end
+
+	-- Solo iteramos las que el personaje TIENE PERMITIDAS CANÓNICAMENTE
+	for _, skillName in ipairs(allowedSkills) do
+		local isNative = isNativeSkill(skillName)
+		local isEquipped = equippedSkills[skillName]
+
+		local btn = Instance.new("TextButton", pickerScroll)
+		btn.Size = UDim2.new(1, -10, 0, 35)
+
+		if isNative or isEquipped then
+			btn.BackgroundColor3 = Color3.fromRGB(25, 20, 30)
+			if isNative then
+				btn.Text = "     " .. string.upper(skillName) .. " [NATIVA]"
+			else
+				btn.Text = "     " .. string.upper(skillName) .. " [EN USO]"
+			end
+			btn.TextColor3 = Color3.fromRGB(100, 100, 100)
+			btn.AutoButtonColor = false
+		else
+			btn.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+			btn.Text = "     " .. string.upper(skillName)
+			btn.TextColor3 = Color3.new(1, 1, 1)
+		end
+
+		btn.Font = Enum.Font.SourceSansBold
+		btn.TextSize = 14
+		btn.TextXAlignment = Enum.TextXAlignment.Left
+		btn.ZIndex = 53
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+		local sIcon = dataStorage.requestAsset("abilityIcons", skillName)
+		if sIcon then
+			local icon = Instance.new("ImageLabel", btn)
+			icon.Size = UDim2.new(0, 25, 0, 25)
+			icon.Position = UDim2.new(0, 5, 0.5, -12.5)
+			icon.BackgroundTransparency = 1
+			icon.Image = "rbxassetid://" .. tostring(sIcon)
+			icon.ZIndex = 54
+
+			if isNative or isEquipped then
+				icon.ImageColor3 = Color3.fromRGB(100, 100, 100)
+			end
+		end
+
+		-- Si NO la tiene de base, ni en otra ranura, permite equiparla
+		if not isNative and not isEquipped then
+			btn.MouseButton1Click:Connect(function()
+				cloudData["Loadout_" .. currentSelectedCharacter .. "_" .. slotKey] = skillName
+				saveConfigEvent:FireServer("Loadout_" .. currentSelectedCharacter .. "_" .. slotKey, skillName)
+				loadCharacterConfig(currentSelectedCharacter)
+				pickerOverlay.Visible = false
+			end)
+		end
+	end
+
+	pickerOverlay.Visible = true
+end
+
+loadCharacterConfig = function(charName)
+	currentSelectedCharacter = charName
+	selectedCharLabel.Text = string.upper(charName)
+
+	local iconId = dataStorage.requestAsset("characterIcons", charName, 1)
+	if iconId then
+		detailPortrait.Image = "rbxassetid://" .. tostring(iconId)
+		detailPortrait.Visible = true
+	else
+		detailPortrait.Visible = false
+	end
+
+	for _, child in ipairs(slotContainer:GetChildren()) do
+		if child:IsA("GuiObject") then child:Destroy() end
+	end
+
+	local slotsConfig = CHARACTER_SLOTS_CONFIG[charName] or {}
+	for i, slotData in ipairs(slotsConfig) do
+		if slotData.isHeader then
+			local headerLabel = Instance.new("TextLabel", slotContainer)
+			headerLabel.Size = UDim2.new(0.95, 0, 0, 22)
+			headerLabel.BackgroundTransparency = 1
+			headerLabel.Text = slotData.name
+			headerLabel.TextColor3 = Color3.fromRGB(255, 180, 220)
+			headerLabel.Font = Enum.Font.FredokaOne
+			headerLabel.TextSize = 12
+			headerLabel.LayoutOrder = i
+			continue
+		end
+
+		local btn = Instance.new("ImageButton", slotContainer)
+		btn.Size = UDim2.new(0.95, 0, 0, 45)
+		btn.BackgroundColor3 = Color3.fromRGB(20, 15, 30)
+		btn.BorderSizePixel = 0
+		btn.LayoutOrder = i
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+		local stroke = Instance.new("UIStroke", btn)
+		stroke.Color = slotData.locked and Color3.fromRGB(45, 35, 55) or Color3.fromRGB(80, 50, 100)
+		stroke.Thickness = 1.2
+
+		local icon = Instance.new("ImageLabel", btn)
+		icon.Size = UDim2.new(0, 32, 0, 32)
+		icon.Position = UDim2.new(0, 5, 0.5, -16)
+		icon.BackgroundTransparency = 1
+
+		local title = Instance.new("TextLabel", btn)
+		title.Size = UDim2.new(1, -50, 0, 15)
+		title.Position = UDim2.new(0, 48, 0, 4)
+		title.BackgroundTransparency = 1
+		title.Text = slotData.name
+		title.TextColor3 = slotData.locked and Color3.fromRGB(120, 120, 120) or Color3.fromRGB(200, 200, 200)
+		title.Font = Enum.Font.FredokaOne
+		title.TextSize = 11
+		title.TextXAlignment = Enum.TextXAlignment.Left
+
+		local skillName = Instance.new("TextLabel", btn)
+		skillName.Size = UDim2.new(1, -50, 0, 15)
+		skillName.Position = UDim2.new(0, 48, 0, 20)
+		skillName.BackgroundTransparency = 1
+		skillName.Font = Enum.Font.SourceSansBold
+		skillName.TextSize = 13
+		skillName.TextXAlignment = Enum.TextXAlignment.Left
+
+		local equipName = "Nativa"
+		if not slotData.locked then
+			equipName = cloudData["Loadout_" .. charName .. "_" .. slotData.slotKey] or "Nativa"
+		end
+
+		if equipName == "Nativa" then
+			skillName.Text = slotData.locked and "[Bloqueada/Nativa]" or "Habilidad Nativa"
+			skillName.TextColor3 = Color3.fromRGB(130, 130, 130)
+			icon.Image = "rbxassetid://" .. tostring(iconId or "")
+		else
+			skillName.Text = string.upper(equipName)
+			skillName.TextColor3 = THEME_BORDER
+
+			local sIcon = dataStorage.requestAsset("abilityIcons", equipName)
+			icon.Image = sIcon and ("rbxassetid://" .. tostring(sIcon)) or ""
+		end
+
+		if not slotData.locked then
+			btn.MouseButton1Click:Connect(function()
+				openAbilityPicker(slotData.slotKey)
+			end)
+		else
+			btn.AutoButtonColor = false
+			btn.Active = false
+		end
+	end
+	slotContainer.Visible = true
+end
+
+local function buildCharacterList()
+	for _, child in ipairs(charScroll:GetChildren()) do
+		if child:IsA("TextButton") then child:Destroy() end
+	end
+
+	local survivors = dataStorage.requestAsset("characters", "survivors") or {"tails", "knuckles", "amy", "cream", "sally", "shadow", "rouge", "metalsonic", "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac"}
+
+	for i, charName in ipairs(survivors) do
+		local btn = Instance.new("TextButton", charScroll)
+		btn.Size = UDim2.new(1, -10, 0, 40)
+		btn.BackgroundColor3 = Color3.fromRGB(40, 30, 50)
+		btn.Text = "" 
+		btn.LayoutOrder = i
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+		local stroke = Instance.new("UIStroke", btn)
+		stroke.Color = Color3.fromRGB(80, 50, 100)
+		stroke.Thickness = 1.5
+
+		local iconId = dataStorage.requestAsset("characterIcons", charName, 1)
+		if iconId then
+			local icon = Instance.new("ImageLabel", btn)
+			icon.Size = UDim2.new(0, 30, 0, 30)
+			icon.Position = UDim2.new(0, 5, 0.5, -15)
+			icon.BackgroundTransparency = 1
+			icon.Image = "rbxassetid://" .. tostring(iconId)
+		end
+
+		local nameLabel = Instance.new("TextLabel", btn)
+		nameLabel.Size = UDim2.new(1, -45, 1, 0)
+		nameLabel.Position = UDim2.new(0, 42, 0, 0)
+		nameLabel.BackgroundTransparency = 1
+		nameLabel.Text = string.upper(charName)
+		nameLabel.TextColor3 = Color3.new(1, 1, 1)
+		nameLabel.Font = Enum.Font.FredokaOne
+		nameLabel.TextSize = 13
+		nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+		btn.MouseButton1Click:Connect(function()
+			for _, child in ipairs(charScroll:GetChildren()) do
+				if child:IsA("TextButton") then
+					child.BackgroundColor3 = Color3.fromRGB(40, 30, 50)
+					child:FindFirstChildOfClass("UIStroke").Color = Color3.fromRGB(80, 50, 100)
+				end
+			end
+			btn.BackgroundColor3 = THEME_HEADER
+			stroke.Color = THEME_BORDER
+			loadCharacterConfig(charName)
+		end)
+	end
+
+	charScroll.CanvasSize = UDim2.new(0, 0, 0, charLayout.AbsoluteContentSize.Y + 10)
+end
+
+buildCharacterList()
+
+if isMinimized then
+	charScroll.Visible = false
+	detailFrame.Visible = false
+end
+
+print("✅ [LOADOUT SYSTEM] Panel actualizado con restricciones de CANON/LORE para cada personaje.")

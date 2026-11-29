@@ -1,0 +1,124 @@
+════════════════════════════════════════════════════════════════════
+ EXE-IFRAME V2 — ANTI-TOQUE (corrección de la dueña sobre la V1)
+ Paquete: ExeIframeV2_AntiToque_ARGON
+════════════════════════════════════════════════════════════════════
+
+QUÉ CAMBIÓ RESPECTO A LA V1
+────────────────────────────
+En la V1 el EXE en iframe recibía el daño igual (solo se bloqueaba el
+stun). Corrección de la dueña: la gracia del anti-stun es que los
+movimientos NO PUEDEN TOCARLO. En la V2, durante el iframe los golpes
+pasan DE LARGO:
+
+  • NI daño, NI stun, NI knockback, NI ragdoll.
+  • SIN sonidos de impacto (no suena el "hit"/"stun" del atacante).
+  • SIN partículas de golpe.
+  • Lo único que suena: un "miss" suave en la posición del EXE (el
+    mismo lenguaje sonoro de la evasión), con anti-spam de 0.75 s para
+    que el zapper/gyro/láser no lo spamee.
+
+LAS DOS VENTANAS (igual que V1, ahora con daño bloqueado)
+──────────────────────────────────────────────────────────
+  1) DE RODILLAS (mientras viva el stun actual). Nada lo toca SALVO:
+       - Homing attack de SHADOW (siempre atraviesa).
+       - Martillo de AMY PRIME o SPECTER: golpe, lanzamiento y giro.
+       - El GIRO de martillo de cualquier otra Amy.
+  2) DE PIE (2 s tras recuperarse). Nada lo toca SALVO cualquier
+     ataque de AMY FRONTIER o SPECTER.
+
+  Todo lo demás (melee básico, puño de Knuckles, drop dash, láser de
+  Tails, escudos de Sally, heat wave de Blaze, boost de Shadow, drop
+  dash, dark flash, torretas de Eggman, zapper, dash de Metal, robos
+  del thief, counters, Requiem, etc.) pasa de largo en ambas ventanas.
+
+  Siguen atravesando SIEMPRE:
+       - Los stuns del panel/admin (sistema, sin atacante).
+       - El arma admin Sticky Chaos (clave "AdminChaos": golpea con 10
+         de daño aunque haya iframe — para que puedas probar y punir).
+
+CÓMO FUNCIONA POR DENTRO (3 puertas centrales + guards)
+───────────────────────────────────────────────────────
+  • stunning.luau → ApplyStun: la puerta del iframe ahora va ANTES del
+    bloque de daño (antes iba después). Daño, evasión, escudo, partícu-
+    las, stun y knockback se cortan en un solo sitio para TODAS las
+    habilidades del juego (82 puntos de golpe).
+  • stunning.luau → ApplyDamage (daño puro: torretas, zapper, dash de
+    Metal): puerta nueva con el mismo criterio.
+  • hitReg.server.luau → executeHit (melee básico, grabs de
+    Vanilla/Kolossos, slash del Tails Doll): puerta nueva justo tras el
+    chequeo de equipos. Ni consume el "blocking" del EXE.
+  • SONIDOS: eso sí era por habilidad (cada una reproduce su propio
+    "hit" después de llamar a ApplyStun, ignorando el resultado).
+    ApplyStun/ApplyDamage ahora devuelven `false, "iframe"` al bloquear
+    y ~14 sitios (amy, shadow, knuckles, sonic, tails, sally, blaze,
+    thief, darkflash) silencian su feedback con ese segundo valor.
+    Además, las habilidades con efectos propios ANTES del golpe (blo-
+    queo consumido, weld del heat wave, ragdoll del counter) consultan
+    la puerta pública `stunning.ExeIframeBlocks(objetivo, atacante,
+    clave)` y se saltan el intercambio entero.
+
+NOTAS DE DISEÑO (por si quieres ajustar)
+────────────────────────────────────────
+  • El ESPEJO DEL SEÑUELO (decoy) sigue funcionando: si el EXE está de
+    rodillas con su clon afuera, golpear al clon SIGUE bajando la barra
+    del dueño. Es el contrajuego natural al iframe (si no, rodillas +
+    clon = invencibilidad total). Si lo quieres bloquear también, avísame.
+  • La EVASIÓN no se gasta en golpes que ni llegan (la puerta va antes).
+  • El homing ROBADO por el thief usa la misma clave "ShadowHoming" y
+    por lo tanto también atraviesa el iframe de rodillas (criterio por
+    clave, no por dueño). Si quieres que solo el Shadow real lo atraviese, avísame.
+  • Los peligros del mapa (hazardChain) y el bleedout del downed son
+    "sistema": siguen funcionando sobre el EXE.
+  • Silencio total (sin "miss"): en stunning.luau, borra las 2 líneas
+    de sonido dentro de playExeWhiffCue (están marcadas).
+  • Si algún día una fuente de daño puro necesita ser excepción, ya
+    existe el parámetro: ApplyDamage(objetivo, clave, knockback, fuente).
+
+ARCHIVOS DEL PAQUETE (13 + este LEEME)
+──────────────────────────────────────
+  Server/game/stunning.luau            ← corazón del sistema (V2)
+  Server/game/misc/hitReg.server.luau  ← puerta del melee/grabs/slash
+  Server/game/misc/DarkFlash.server.luau
+  Server/game/misc/AdminStickyChaos.server.luau  ← clave "AdminChaos"
+  Server/game/abilities/amy.luau       ← martillo: golpe/lanzamiento/
+                                         giro/counter/rebote (5 sitios)
+  Server/game/abilities/shadow.luau    ← homing (pasa) + boost push
+  Server/game/abilities/knuckles.luau  ← puño (silencio de impacto)
+  Server/game/abilities/sonic.luau     ← drop dash
+  Server/game/abilities/tails.luau     ← láser del brazo
+  Server/game/abilities/sally.luau     ← escudos fuego y agua
+  Server/game/abilities/blaze.luau     ← heat wave (ni el weld lo toca)
+  Server/game/abilities/thiefAbilities.luau  ← 6 robos con impacto propio
+  Server/game/abilities/others.luau    ← SIN CAMBIOS en la V2: son las
+      TRAMPAS DEL TAILS DOLL (Task anterior). Va incluido para que este
+      paquete sea autocontenido: si ya instalaste el paquete de trampas,
+      este archivo es idéntico y puedes saltarlo.
+
+INSTALACIÓN
+───────────
+  1) (Solo si NO instalaste el paquete de trampas) others.luau va en
+     ServerScriptService.game.abilities.
+  2) stunning.luau → ServerScriptService.game
+  3) hitReg, DarkFlash, AdminStickyChaos → ServerScriptService.game.misc
+  4) amy, shadow, knuckles, sonic, tails, sally, blaze, thiefAbilities
+     → ServerScriptService.game.abilities
+  5) Si tenías la V1 instalada, este paquete LA REEMPLAZA COMPLETA
+     (trae todo lo de la V1 + el anti-toque). No hacen falta los dos.
+
+QA RÁPIDO (5 minutos en Studio)
+──────────────────────────────
+  1) Stunea al EXE con cualquier sobreviviente → cae de rodillas.
+  2) Mientras está de rodillas, dale melee/puño/láser/torreta: la barra
+     NO baja y NO suenan impactos (solo un "miss" sutil). ✓ anti-toque
+  3) Con Shadow: homing attack → SÍ lo golpea y lo re-stunea. ✓
+  4) Con Amy Prime: martillo (golpe/lanzamiento/giro) → SÍ golpea.
+     Con Amy normal: SOLO el giro golpea; el golpe/lanzamiento pasan de largo.
+  5) Espera a que se recupere (2 s de pie): nada lo toca salvo Amy
+     Frontier o Specter.
+  6) Con el arma admin Sticky Chaos: golpéalo aunque esté en iframe →
+     atraviesa y aplica stun + 10 de daño. ✓
+  7) Golpea al SEÑUELO (clon) con el dueño de rodillas → la barra del
+     dueño baja (espejo intacto). ✓
+
+Si algo no calza con lo que esperabas, dime exactamente qué habilidad y
+en qué ventana (rodillas/de pie) y lo ajusto.

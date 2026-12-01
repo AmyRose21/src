@@ -3,8 +3,11 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-11-30 (Session 6 — fetched: user committed V4 as "ok"
-> 91ab0ba with SPAWN_CHANCE=1; V5 re-verified against that base, re-delivered)
+> Last updated: 2026-11-30 (Session 7 — fetched: user committed V5 as "ewe"
+df3fd31 + "j" fb68d18; user reported "only 1 emerald appears, no more".
+Root cause found & fixed in V6: nonexistent global 'emerald' in spawnEmerald
+killed the spawner thread right after the 1st spawn when the asset has no
+PrimaryPart. V6 delivered + full suite re-verified 5x)
 
 ---
 
@@ -34,15 +37,15 @@
   (line ~1263 `task.spawn(rounds.startIntermissionLoop)`; V4+ adds a boot
   print right before it). Required by MANY scripts — if its body fails at
   require time, the whole game stops starting.
-- **Git history (Session 6 fetch)**: 66a6781 (initial) → 6547801 "bn"
+- **Git history (Session 7 fetch)**: 66a6781 (initial) → 6547801 "bn"
   (DiagnosticoEscudo removed, S1 applied) → de1a7d2 "ewe" (root CACHE.md +
-  LEARNING.md uploaded, zip/rar binaries deleted) → 5d8cc54 "." (docs/
-  CACHE.md + LEARNING.md + APLICAR_V4.md uploaded = Session 4b docs) →
-  **91ab0ba "ok" (NEW in S6): user committed the V4 GAME CODE —
-  ChaosEmeralds V4 (1679 lines, V3 ring-slot + hardened boot,
-  SPAWN_CHANCE=1!), maps.luau (all maps disabled except "test zone"),
-  rounds.luau (EmeraldSlotOccupied skip + boot print). The committed V4
-  still has the 1%-chance bug — V5 replaces it.**
+  LEARNING.md uploaded) → 5d8cc54 "." (docs/ uploaded) → 91ab0ba "ok" (V4
+  game code, SPAWN_CHANCE=1) → **df3fd31 "ewe" + fb68d18 "j" (NEW in S7):
+  USER COMMITTED V5 — ChaosEmeralds V5 (1792 lines, SPAWN_CHANCE=100,
+  TEST_ZONE_TURBO, proximity collector, E1-E10), rounds.luau V5 (12 lines,
+  HasTag API), docs/ updated (CACHE/LEARNING/APLICAR_V5) + docs/testing/
+  (harness_mocks + driver_v5) all pushed. The V5 game code was correct
+  EXCEPT for one latent bug that V6 fixes (see §7a).**
 
 ## 2. DIRECTORY MAP (quick locator)
 
@@ -109,40 +112,42 @@
 ## 5. CURRENT STATE / PENDING
 
 - **APPLIED BY USER**: DiagnosticoEscudo removed (commit "bn"); docs
-  uploaded + binaries deleted ("ewe", ".").
-- **APPLIED BY USER (Session 6 fetch — commit "ok" 91ab0ba)**: the V4 game
-  code IS on GitHub now (ChaosEmeralds V4 + maps + rounds, see §1). That
-  committed V4 still ships **SPAWN_CHANCE=1 → 1% of rounds → "el peso es
-  menor": emeralds effectively never spawn. This is exactly what the user
-  rejects.** In Studio the user had manually set 100 and saw emeralds
-  spawn, then hit **"after grabbing ~3 emeralds, no more can be grabbed"**
-  (fixed by V5: slot-pool fallback + Touched on all parts + proximity
-  collector).
-- **DELIVERED SESSIONS 5+6 (awaiting user test)**: Emeralds **V5** (full
-  rebuild of the collection pipeline + all fixes E1-E10 + turbo + proximity
-  + diagnostics) + rounds.luau V5 (functionally identical to the committed
-  V4 rounds; only the modern `Instance:HasTag` API + comments — safe to
-  paste or safe to SKIP, repo version already works with V5). Verified
-  TWICE (S5 and S6 against the 91ab0ba base): `luau-compile` exit 0 on
-  both files, full headless integration suite (11 test groups ALL PASS,
-  see §8), and a cross-module API audit (maps.get/getName,
-  rounds.inProgress, replication.handleReplication all exist in the real
-  repo modules).
+  uploaded + binaries deleted ("ewe", "."); V4 game code ("ok" 91ab0ba);
+  **V5 game code ("ewe" df3fd31 + "j" fb68d18) — CONFIRMED WORKING
+  PARTIALLY: user sees the 1st emerald spawn (V5 mechanics live) but
+  "solo vi que apareció 1, no aparecieron más esmeraldas".**
+- **ROOT CAUSE (Session 7, FIXED in V6)**: in spawnEmerald() the line
+  `local primary = emeraldClone.PrimaryPart or
+  emerald:FindFirstChildWhichIsA("BasePart")` referenced a NONEXISTENT
+  global `emerald` (the real local is `emeraldClone`; `emerald` is only a
+  parameter name in OTHER functions). With assets that HAVE PrimaryPart
+  the `or` short-circuits and nothing fails; with assets WITHOUT
+  PrimaryPart (the user's real ServerStorage assets) it throws
+  "attempt to index nil" — the outer pcall of the spawner thread catches
+  it, the thread DIES, and only the 1st emerald (already parented before
+  the error) ever appears. Reproduced in the harness (1/7 emeralds + the
+  exact captured warn), fixed, and re-verified.
+- **DELIVERED SESSION 7 (awaiting user test)**: Emeralds **V6** — same file
+  as the committed V5 + 37 lines: (a) root-cause line fixed, (b) PrimaryPart
+  auto-assigned to cloned emeralds (spawn + thrown relaunches), (c) spawner
+  loop armored (each spawnEmerald in its own pcall + 10-consecutive-
+  failure cap), (d) missing-asset names now removed from the queue in
+  normal maps (no more infinite retry), (e) boot print says "V6 listo".
+  Verified: luau-analyze 0 unknown-globals (was 1), repro test 7/7 (was
+  1/7), full V6 suite ×5 runs ALL PASS.
 - **VERIFICATION TOOLCHAIN**: official Luau binaries now PERSISTED at
   `/home/z/my-project/tools/` (luau, luau-analyze, luau-compile). If the
   sandbox wipes them: re-download
   `curl -sL -o luau.zip https://github.com/luau-lang/luau/releases/download/0.639/luau-ubuntu.zip && unzip luau.zip`.
   Syntax = `./tools/luau-compile --binary <file> > /dev/null; echo $?`
   (0 = clean). `luau-analyze` reports Roblox globals (game/warn/Color3) as
-  "Unknown global" — EXPECTED outside Studio, not real errors. The python
+  "Unknown global" — EXPECTED outside Studio, not real errors. **S7
+  lesson: ALWAYS also read the non-Roblox unknown-global + LocalShadow
+  lines — the V6 bug was visible there all along.** The python
   block-checker alone is NOT enough.
-- **V5 zip "weight" (S6 user concern)**: the zip does NOT include maps.luau
-  because the user already applied it via commit "ok" — per Golden Rule 2
-  (only modified files). Nothing is missing; the 2 game files + 5 docs
-  files are the complete delta over 91ab0ba.
 - **Session 4b "game won't start" report**: never reproduced statically;
   V3 and V4 both compiled clean. Most likely a paste/class issue in Studio.
-  V5 keeps all the V4 observability (boot prints + ARRANQUE warns).
+  V5/V6 keep all the V4 observability (boot prints + ARRANQUE warns).
 
 ## 6. HOW TO REPO-FETCH (Golden Rule 1)
 
@@ -156,7 +161,33 @@ git log --oneline   # compare with §1 history to detect user-side changes
 Golden Rule 3: only re-analyze files that actually changed since the last
 session (or files I previously modified). Diff vs `git show <commit>:<path>`.
 
-## 7. CHAOS EMERALDS SYSTEM — V5 (Session 5, current)
+## 7. CHAOS EMERALDS SYSTEM — V6 (Session 7, current; V5 + 37-line patch)
+
+> V6 = the committed V5 plus: root-cause fix in spawnEmerald (see §5),
+> auto-PrimaryPart on clones (spawn + thrown), armored spawner loop
+> (per-spawn pcall, 10-consecutive-failure cap), missing-asset queue
+> removal in normal maps, boot print "V6 listo". Everything else in this
+> section describes the V5 mechanics that remain unchanged.
+
+### 7a. THE "ONLY 1 EMERALD" BUG (V6 root cause — keep for future debug)
+
+- Symptom: exactly ONE emerald spawns, no more ever appear (both turbo and
+  normal pacing). Output shows (if warned):
+  `[ChaosEmeralds] ERROR en el spawner (ignorado): ... attempt to index nil
+  with 'FindFirstChildWhichIsA'`.
+- Cause: `spawnEmerald()` line used global `emerald` (only a PARAMETER name
+  in hardenWorldEmerald/armEmeraldTouch/tryCollect/collectEmerald — NOT a
+  variable in spawnEmerald's scope). Assets WITH PrimaryPart → `or`
+  short-circuit hides the bug; assets WITHOUT PrimaryPart (the real ones
+  in ServerStorage) → runtime error → outer pcall eats it → spawner thread
+  dead → 1st emerald (parented before the error line) is the ONLY one.
+- Why the V5 suite missed it: harness_mocks.luau sets `m.PrimaryPart =
+  primary` on ALL mock assets. The V6 suite now strips PrimaryPart from
+  every mock asset BEFORE any test ("realistic mode") and asserts the
+  auto-assignment (T1.11).
+- Detection tool: `tools/luau-analyze` flagged it as `Unknown global
+  'emerald'` + `LocalShadow: Variable 'emerald' shadows a global variable
+  used at line 1509` — ALWAYS read those lines, not just Roblox globals.
 
 ### Config (lines ~32-36)
 ```
@@ -252,7 +283,7 @@ RING_RESPAWN_DELAY=10, PROXIMITY_DISTANCE=6.
 - Remote `emeraldCollected` kept as hardened fallback (validates type via
   `typeof`, name, registry; warns on foreign instances).
 
-## 8. TEST HARNESS (NEW Session 5 — docs/testing/)
+## 8. TEST HARNESS (Sessions 5-7 — docs/testing/)
 
 - **Files**: `harness_mocks.luau` (full Roblox API mock: Instance tree with
   _parent tracking, Clone with re-pointed PrimaryPart, signals, virtual
@@ -261,10 +292,20 @@ RING_RESPAWN_DELAY=10, PROXIMITY_DISTANCE=6.
   ColorSequence/NumberSequence/NumberRange/Vector2 mocks, track:Play()
   simulating the transform animation markers + Stopped, Players/maps/rounds/
   replication/AmyMusicManager module mocks, ServerStorage assets) +
-  `driver_v5.luau` (11 test groups).
-- **Run**: `cat docs/testing/harness_mocks.luau <ChaosEmeralds V5>
-  docs/testing/driver_v5.luau > /tmp/v5_test.luau && /tmp/luau /tmp/v5_test.luau`
-  → success = `error("SUITE COMPLETA: TODO OK (...)")`.
+  `driver_v6.luau` (12 test groups; supersedes driver_v5.luau, which stays
+  in the repo for reference).
+- **Run**: `cat docs/testing/harness_mocks.luau Server/game/mapMechanics/
+  ChaosEmeralds.server.luau docs/testing/driver_v6.luau > /tmp/v6_test.luau
+  && /home/z/my-project/tools/luau /tmp/v6_test.luau`
+  → success = `error("SUITE COMPLETA: TODO OK (162 prints, 12 warns)")`.
+  **S7 gotcha: concatenated harness+script+driver is ONE chunk and Luau caps
+  locals at 200 registers — driver_v6 is wrapped in `local function
+  runV6Suite() ... end` to get its own register budget.**
+- **V6 additions over V5's 11 groups**: realistic mode (all 7 mock assets
+  stripped of PrimaryPart BEFORE any test — reproduces the user's actual
+  Studio state and the reported bug), T1.11 PrimaryPart auto-assignment,
+  TEST 11 (normal map + ONE missing asset → exactly the other 6 spawn &
+  collect, no infinite retry), old TEST 11 renumbered to TEST 12.
 - **Covered**: boot print; turbo 7-at-once; slot tagging/ring destroy;
   part hardening; Touched collect (counter/destroy/orbit clone/slot
   release/ring respawn +10s); **7 consecutive collections mixing Touched and

@@ -1474,10 +1474,21 @@ local function spawnEmerald()
 			emeraldClone = makePlaceholderEmerald(emeraldName)
 		else
 			warn("[ChaosEmeralds] ASSET NO ENCONTRADO: '" .. emeraldName .. "' (buscado en ServerStorage.assets y en ServerStorage). Esa esmeralda no spawnea.")
+			-- [V6] La sacamos de la cola para que las DEMÁS sí salgan (antes el
+			-- hilo quedaba reintentándola para siempre y el resto no salía)
+			table.remove(unspawnedEmeralds, emeraldIndex)
 			return
 		end
 	end
 	if not emeraldClone then return end
+
+	-- [V6][FIX RAÍZ] Los assets reales de ServerStorage suelen NO tener
+	-- PrimaryPart definido. Lo asignamos aquí para que el PivotTo coloque
+	-- el modelo con exactitud y TODO el sistema (anclaje, Touched,
+	-- proximidad, recolección y órbita) funcione igual que con placeholders.
+	if emeraldClone:IsA("Model") and not emeraldClone.PrimaryPart then
+		emeraldClone.PrimaryPart = emeraldClone:FindFirstChildWhichIsA("BasePart")
+	end
 
 	table.remove(unspawnedEmeralds, emeraldIndex)
 
@@ -1506,7 +1517,12 @@ local function spawnEmerald()
 	armEmeraldTouch(emeraldClone)
 
 	-- Sonido de proximidad (loop)
-	local primary = emeraldClone.PrimaryPart or emerald:FindFirstChildWhichIsA("BasePart")
+	-- [V6][FIX RAÍZ — bug "solo sale 1 esmeralda"] Esta línea decía
+	-- 'emerald:...' (variable INEXISTENTE en este scope; la local es
+	-- 'emeraldClone'). Con assets sin PrimaryPart, el error "attempt to
+	-- index nil" mataba el hilo spawner justo DESPUÉS de spawnear la
+	-- primera esmeralda → nunca salían las demás.
+	local primary = emeraldClone.PrimaryPart or emeraldClone:FindFirstChildWhichIsA("BasePart")
 	if primary then
 		local proxSound = Instance.new("Sound")
 		proxSound.Name = "ProximitySound"
@@ -1548,6 +1564,10 @@ spawnThrownEmeralds = function(centerPos)
 			warn("[ChaosEmeralds] ASSET NO ENCONTRADO al relanzar: " .. emName)
 		end
 		if clone then
+			-- [V6] PrimaryPart garantizado también en las esmeraldas relanzadas
+			if clone:IsA("Model") and not clone.PrimaryPart then
+				clone.PrimaryPart = clone:FindFirstChildWhichIsA("BasePart")
+			end
 			clone:PivotTo(CFrame.new(centerPos + Vector3.new(0, 3, 0)))
 			hardenWorldEmerald(clone, false, true)
 			clone.Parent = workspace
@@ -1709,8 +1729,22 @@ local function onRoundStarted()
 			local initialDelay = (TEST_ZONE_TURBO and isTestZoneMap) and 1 or 5
 			task.wait(initialDelay)
 
+			-- [V6][BLINDAJE] Cada spawnEmerald() va en SU PROPIO pcall con
+			-- contador de fallos consecutivos: un error puntual ya NO puede
+			-- matar el hilo entero y dejar la ronda con una sola esmeralda.
+			local consecutiveFailures = 0
 			while #unspawnedEmeralds > 0 do
-				spawnEmerald()
+				local spawnOk, spawnErr = pcall(spawnEmerald)
+				if not spawnOk then
+					consecutiveFailures += 1
+					warn("[ChaosEmeralds] ERROR en spawnEmerald (fallo " .. consecutiveFailures .. "/10, el spam continúa): " .. tostring(spawnErr))
+					if consecutiveFailures >= 10 then
+						warn("[ChaosEmeralds] 10 fallos consecutivos de spawn — se detiene el hilo por seguridad")
+						break
+					end
+				else
+					consecutiveFailures = 0
+				end
 
 				if TEST_ZONE_TURBO and isTestZoneMap then
 					task.wait(2)
@@ -1789,4 +1823,4 @@ end)
 
 -- [V5] Print de arranque: si NO ves esta línea en el Output tras dar Play,
 -- el script ni siquiera cargó (revisa clase/ubicación en Studio).
-print("[ChaosEmeralds] V5 listo — handlers conectados, esperando roundStarted. ENABLE_ROOM_MECHANIC=" .. tostring(ENABLE_ROOM_MECHANIC) .. " | TEST_ZONE_TURBO=" .. tostring(TEST_ZONE_TURBO) .. " | DEBUG_SPAWNS=" .. tostring(DEBUG_SPAWNS))
+print("[ChaosEmeralds] V6 listo — handlers conectados, esperando roundStarted. FIX 'solo 1 esmeralda' aplicado. ENABLE_ROOM_MECHANIC=" .. tostring(ENABLE_ROOM_MECHANIC) .. " | TEST_ZONE_TURBO=" .. tostring(TEST_ZONE_TURBO) .. " | DEBUG_SPAWNS=" .. tostring(DEBUG_SPAWNS))

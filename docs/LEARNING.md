@@ -3,8 +3,11 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-11-30 (Session 6 — repo now has V4 committed ("ok",
-> SPAWN_CHANCE=1); V5 re-verified against 91ab0ba and re-delivered)
+> Last updated: 2026-11-30 (Session 7 — user committed V5 ("ewe"+"j") and
+> reported "only 1 emerald appears"; root cause = nonexistent global
+> 'emerald' in spawnEmerald killed the spawner thread after spawn #1 when
+> assets have no PrimaryPart. V6 fix built, harness repro 1/7 → 7/7, suite
+> ×5 ALL PASS; V6 zip delivered)
 
 ---
 
@@ -108,6 +111,46 @@
   sessions don't re-download.
 - Rebuilt the delivery zip from the re-verified files + refreshed docs.
 
+### Session 7 (2026-11-30) — V6: the "only 1 emerald" root cause
+- Fresh fetch: repo advanced 91ab0ba → **df3fd31 "ewe" + fb68d18 "j"** = user
+  committed the full V5 (ChaosEmeralds 1792 lines + rounds V5 + docs +
+  testing/). V5 is LIVE in their game — and the report changed: emeralds now
+  START spawning (die rolls fine, turbo fires) but **exactly 1 appears, then
+  nothing**.
+- ROOT CAUSE (single word): in `spawnEmerald()` the primary lookup said
+  `emeraldClone.PrimaryPart or emerald:FindFirstChildWhichIsA("BasePart")`
+  where **`emerald` does not exist in that scope** (it is only a PARAMETER
+  name in other functions: hardenWorldEmerald/armEmeraldTouch/tryCollect/
+  collectEmerald). The sound-loop line runs AFTER the clone is already
+  parented to workspace, so:
+  - assets WITH PrimaryPart → `or` short-circuits, `emerald` never indexed,
+    everything looks fine (why the harness and Test Zone placeholders passed);
+  - assets WITHOUT PrimaryPart (the user's REAL ServerStorage emeralds) →
+    "attempt to index nil with 'FindFirstChildWhichIsA'" → the spawner
+    thread's outer pcall eats the error → thread DEAD → the 1st emerald
+    stays visible forever, the other 6 never spawn. Matches the report 1:1.
+- **WHY THE ENTIRE V5 SUITE MISSED IT**: harness_mocks set `PrimaryPart` on
+  every mock asset, so the buggy line never executed its second operand.
+  Lesson baked into the suite: **V6 driver strips PrimaryPart from all mock
+  assets BEFORE any test ("realistic mode")** — the mock should mimic the
+  user's REAL data (assets usually lack PrimaryPart), not ideal data.
+- **DETECTION LESSON**: `tools/luau-analyze` had flagged `Unknown global
+  'emerald'` + `LocalShadow` all along, but it drowns in ~60 expected
+  Roblox-global warnings (game/warn/Color3...). RULE: after luau-analyze,
+  ALWAYS grep the report for non-Roblox unknown-globals and LocalShadow lines
+  before calling a file clean. The python block-checker alone is NOT enough.
+- **V6 = V5 + 37 lines**: (a) root-cause line uses `emeraldClone`;
+  (b) auto-PrimaryPart on clones at spawn AND at super-form throw-back;
+  (c) spawner loop armored — each spawnEmerald() in its own pcall with a
+  10-consecutive-failure circuit breaker (per-emerald, turbo keeps going);
+  (d) missing-asset names are REMOVED from the spawn queue on normal maps
+  (was: infinite retry starved the other 6);
+  (e) boot print "V6 listo" so the user can see which version is live.
+- Verification: repro harness reproduced the bug EXACTLY (1/7 emeralds +
+  the captured warn text), post-fix 7/7; luau-analyze 0 unknown-globals
+  (was 1); full V6 12-group suite ×5 consecutive runs ALL PASS.
+- Session cut off mid-delivery ("se corte"); this session finished the zip.
+
 ## TECHNICAL KNOWLEDGE ACQUIRED
 
 - **SPAWN_CHANCE semantics**: `roll = math.random(1,100); roll <= CHANCE` →
@@ -132,7 +175,11 @@
 - **Lua self-reference gotcha**: a table constructor cannot reference the
   local it is being assigned to (captures the GLOBAL = nil). Declare
   `local X` first, then `X = { ... X.field ... }`.
-- Emerald system details: see CACHE.md §7 (V5). EMERALD_NAMES order,
+- **`x or y:f()` traps**: if `y` is a typo/nil, the bug only fires when `x`
+  is falsy — tests must cover BOTH branches (asset WITH and WITHOUT
+  PrimaryPart). One more reason to always run luau-analyze and read its
+  non-Roblox lines (see Session 7).
+- Emerald system details: see CACHE.md §7 (V6). EMERALD_NAMES order,
   SUPER_LMS_MUSIC per char, orbit rig (OrbitCenter + Motor6D + Weld,
   radius 4.5, Heartbeat bobbing), pooled `_G.globalEmeraldsCollected`.
 - `docs/testing/` harness run pattern:
@@ -175,10 +222,12 @@
 
 ## PENDING / NEXT POSSIBLE TASKS
 
-- [ ] User applies V5 in Studio (2 files) and confirms: boot prints,
-      turbo in Test Zone, 7 consecutive collections, super form.
-      (S6 note: their GitHub "ok" commit still carries V4/SPAWN_CHANCE=1 —
-      until V5 is pasted AND pushed, the repo copy stays at 1%.)
+- [ ] User applies V6 in Studio (1 file: ChaosEmeralds, replaces the V5
+      paste in place — same class/Script, same location) and confirms 7/7
+      emeralds in Test Zone. Their GitHub already carries V5 ("ewe"+"j");
+      after V6 works they can commit it (suggested message: "V6 fix 1 esmeralda").
+- [ ] If Output shows any `[ChaosEmeralds] ERROR ...` line: copy it verbatim —
+      with the V6 armor every failure is now loud and pinpointed.
 - [ ] If anything still fails: the Output now tells exactly which piece
       (ARRANQUE / slots / assets / ERROR warns) — ask for that line.
 - [ ] E8 design question still open: emerald counter is SERVER-WIDE pooled

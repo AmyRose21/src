@@ -43,7 +43,7 @@ local characterNames = {
 	"sonicexe", "kolossos", "tailsdoll",
 	"tails", "knuckles", "eggman", "amy",
 	"cream", "sally", "shadow", "rouge",
-	"metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac"
+	"metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac", "dante"
 }
 
 local partsToHide = { "Head", "Torso", "HumanoidRootPart", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
@@ -124,6 +124,8 @@ local function createDisplayFolder(player: any, characterName: string): ()
 		health.Value = 150
 	elseif characterName == "sallytrue" then
 		health.Value = 250
+	elseif characterName == "dante" then
+		health.Value = 100 -- [NUEVO: PURSUIT EN TD] superviviente estandar del TD
 	else
 		health.Value = 100
 	end
@@ -529,7 +531,8 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		["tangle"] = {
 			HipHeight = -0.15
 		},
-		["lilac"] = { HipHeight = -0.15 }, 
+		["lilac"] = { HipHeight = -0.15 },
+		["dante"] = { HipHeight = 0 }, -- [NUEVO: PURSUIT EN TD] R15 rig: altura nativa del Humanoid
 		["amyspectr"] = {
 			HipHeight = 1.90
 		},

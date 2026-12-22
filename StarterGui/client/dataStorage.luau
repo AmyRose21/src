@@ -10,20 +10,20 @@ local LocalPlayer = Players.LocalPlayer
 local dataStorage = {}
 local dataTable = {
         characters = {
-                names = { 
-                        "sonicexe", "kolossos", "tailsdoll", 
-                        "tails", "knuckles", "eggman", 
-                        "amy", "cream", "sally", 
+                names = {
+                        "sonicexe", "kolossos", "tailsdoll",
+                        "tails", "knuckles", "eggman",
+                        "amy", "cream", "sally",
                         "shadow", "rouge", "metalsonic",
-                        "silver", "blaze", "sonic", "amylegacy", "amyrosefrontier", "vanilla", "fiona", "maria", "whisper",     
-                        "tangle", "amyspectr", "sallyspect", "lilac"
-                }, 
+                        "silver", "blaze", "sonic", "amylegacy", "amyrosefrontier", "vanilla", "fiona", "maria", "whisper",
+                        "tangle", "amyspectr", "sallyspect", "lilac", "dante"
+                },
 
                 survivors = {
                         "tails", "knuckles", "eggman",
                         "amy", "cream", "sally",
                         "shadow", "rouge", "metalsonic",
-                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy"
+                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy", "dante"
                 }, 
 
                 exes = {
@@ -77,6 +77,7 @@ local dataTable = {
                 sallyspect = { -0.2, 25, 20, 25 },
                 
         lilac = { -0.2, 19, 6, 10 }, -- [Offset, WalkSpeed, Jump, RunSpeed] < Usa stats de Shadow
+        dante = { -0.2, 22, 6, 30 }, -- [NUEVO: PURSUIT EN TD] mismas stats de Sonic (corredor agil)
 
                 amylegacy = { -0.2, 34, 16, 50 }, 
 
@@ -267,6 +268,7 @@ local dataTable = {
                 sallyspect = { 132270169506652, 89776928421990, 77436716531210, 119693913286935 }, 
                 
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
+        dante = { 84006223734377, 84006223734377, 84006223734377, 84006223734377 }, -- [NUEVO: PURSUIT EN TD] CharacterIcon del dump de Dante
         }, 
 
         characterIconStats = {
@@ -315,6 +317,8 @@ local dataTable = {
                 sallyspect = { UDim2.new(0.395, 0, 1.771, 0), UDim2.new(-0.125, 0, -0.756, 0) },
                 
                 lilac = { UDim2.new(0.452, 0, 2.199, 0), UDim2.new(-0.14, 0, -1.097, 0) },
+
+                dante = { UDim2.new(0.4, 0, 2.0, 0), UDim2.new(-0.13, 0, -0.9, 0) }, -- [NUEVO: PURSUIT EN TD] escala estandar
         },
 
         gameOverIconStats = {
@@ -361,8 +365,10 @@ local dataTable = {
                 amyspectr = { UDim2.new(0.077, 0, 2.754, 0), UDim2.new(-0.075, 0, -1.543, 0) }, -- Usa stats de Amy (placeholder)
 
                 sallyspect = { UDim2.new(0.081, 0, 2.754, 0), UDim2.new(-0.076, 0, -1.255, 0) },
-                
+
         lilac = { UDim2.new(0.092, 0, 3.123, 0), UDim2.new(-0.078, 0, -1.926, 0) },
+
+        dante = { UDim2.new(0.4, 0, 2.0, 0), UDim2.new(-0.13, 0, -0.9, 0) }, -- [NUEVO: PURSUIT EN TD] escala estandar
         },
 
 
@@ -410,6 +416,8 @@ local dataTable = {
                 sallyspect = { UDim2.new(0.192, 0, 2.1, 0), UDim2.new(-0.2, 0, -0.893, 0) }, 
                 
         lilac = { UDim2.new(0.235, 0, 2.45, 0), UDim2.new(-0.215, 0, -1.415, 0) },
+
+        dante = { UDim2.new(0.4, 0, 2.0, 0), UDim2.new(-0.13, 0, -0.9, 0) }, -- [NUEVO: PURSUIT EN TD] escala estandar
 
                 amylegacy = { UDim2.new(0.19, 0, 2.216, 0), UDim2.new(-0.208, 0, -1.032, 0) },
 
@@ -1192,6 +1200,32 @@ local dataTable = {
                         stunned = { 80350488309660 },
 
                         hallucinating = { 78895429326685 }
+                },
+
+                dante = {
+                        -- [NUEVO: PURSUIT EN TD] animaciones genericas de Sonic para el dummy
+                        -- de seleccion; en partida el rig Dante trae las suyas (Animations).
+                        idle = { 81219909550348, 99775459012525, 99775459012525 },
+
+                        walk = { 102048608368286, 130942455984310, 130942455984310 },
+
+                        run = { 133858504619732, 128013124992093, 133858504619732, 133858504619732 },
+
+                        jump = { 104725488341298 },
+
+                        fall = { 122287469023726 },
+
+                        land = { 123297577549073 },
+
+                        grabbed = { 104708347226899 },
+
+                        downed = { 119684536606642, 78205648058242 },
+
+                        dead = { 122818531758448 },
+
+                        stunned = { 80350488309660 },
+
+                        hallucinating = { 75783412643676 }
                 },
                 
                 rouge = {

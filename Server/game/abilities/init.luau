@@ -30,12 +30,26 @@ local metalSonicModule = require(script:FindFirstChild("metalsonic"))
 local silverModule = require(script:FindFirstChild("silver"))
 local blazeModule = require(script:FindFirstChild("blaze"))
 local sonicModule = require(script:WaitForChild("sonic"))
+local danteModule = require(script:WaitForChild("dante")) -- [NUEVO: PURSUIT EN TD] Dante (PursuitCore)
 local othersModule = require(script:FindFirstChild("others"))
 local vanillaModule = require(script:WaitForChild("vanilla"))
 
 -- Variables
 local abilitiesRemote = remotes:WaitForChild("abilities")
 local abilityHandlers = {
+	-- [NUEVO: PURSUIT EN TD] Dante (PursuitCore port)
+	danteQuickSwing = function(player, _, _)
+		danteModule.quickSwing(player)
+	end,
+
+	danteWingbeatLaunch = function(player, direction, _)
+		danteModule.wingbeatLaunch(player, direction)
+	end,
+
+	danteWingbeatCancel = function(player, _, _)
+		danteModule.wingbeatCancel(player)
+	end,
+
 	-- Tails
 	glide = function(player, _, _)
 		tailsModule.glide(player)

@@ -174,9 +174,11 @@ selection.setSelectionScreen --[[ Line: 3 ]] --[[ Name: setSelectionScreen ]] = 
 		
 		tangle = 4,       -- Misma altura que Silver
 
-		amyspectr = 4,       -- Misma altura que Amy
+                amyspectr = 4,       -- Misma altura que Amy
 
-		sallyspect = 4       -- Misma altura que Sally
+                sallyspect = 4,       -- Misma altura que Sally
+
+                dante = 4            -- [NUEVO: PURSUIT EN TD] altura estandar de personaje
 	}
 	
 	local v68 = nil

@@ -131,6 +131,12 @@ return {
             -- Pasamos las variables exactas que Sonic necesita (Limpias y seguras)
             v44.setSonicVariables(v6, v8, v7, v25, v24, v43, v10, v16, v2, v1)
             return
+        elseif v4 == "dante" then
+            -- [NUEVO: PURSUIT EN TD] Dante: mismas vars que Sonic (Character, HRP,
+            -- Humanoid, AbilitiesHUD, AbilityRemote, Shortcuts, DataStorage, gui, stats,
+            -- displayPlayers) â€?firma del setDanteVariables del modulo dante.
+            v44.setDanteVariables(v6, v8, v7, v25, v24, v43, v10, v16, v2, v1)
+            return
                         elseif v4 == "vanilla" then
             -- v25=AbilitiesHUD, v1=DisplayPlayers, v10=DataStorage, v43=Shortcuts, v17=UserInputService, v11=MobileButtons, v24=AbilityRemote, v6=Character, v8=HRP, v7=Humanoid, v2=Stats, v9=bodyParts
             v44.setVanillaVariables(v25, v1, v10, v43, v17, v11, v24, v6, v8, v7, v2, v9)

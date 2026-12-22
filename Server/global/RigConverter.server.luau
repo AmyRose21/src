@@ -169,6 +169,23 @@ morphsRemote.OnServerEvent:Connect(function(player: Player)
 	task.wait(0.3)
 	local char = player.Character
 	if char then
+		-- [NUEVO: PURSUIT EN TD] Los personajes PursuitCore (Dante) NO pasan por el
+		-- estabilizador de base-R15: su rig R15 es el cuerpo VISIBLE del morph
+		-- (el clon del modelo entra al character real), no la base del jugador a
+		-- ocultar. Sin esta exclusion, el estabilizador los "limpia" (partes a
+		-- 0.1 + transparentes + HipHeight pisado) y Dante quedaria sin cuerpo
+		-- y flotando — el mismo bug R15 que este sistema fue creado para
+		-- corregir en el lado contrario.
+		local isPursuitChar = false
+		for _, pursuitName in ipairs({ "dante" }) do
+			if char:HasTag(pursuitName) then
+				isPursuitChar = true
+				break
+			end
+		end
+		if isPursuitChar then
+			return
+		end
 		local humanoid = char:FindFirstChildOfClass("Humanoid")
 		if humanoid and humanoid.RigType == Enum.HumanoidRigType.R15 then
 			stabilizeRigPhysics(char, player)

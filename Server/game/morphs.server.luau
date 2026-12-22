@@ -17,6 +17,14 @@ local gamemodeValue = settingsDisplay:FindFirstChild("gamemode")
 local gameMessage = settingsDisplay:WaitForChild("message")
 local roundEnded = signalsFolder:WaitForChild("roundEnded")
 
+-- [NUEVO: PUENTE PURSUITCORE] host del adaptador (vida/stats/caras) y
+-- tabla de personajes PursuitCore validos: characterName TD -> moveset
+-- PursuitCore. Anade aqui cada personaje nuevo que metas del otro juego.
+local pursuitHost = require(serverScript.misc.pursuitBridge.pursuitHost)
+local PURSUIT_CHARACTERS: { [string]: string } = {
+	["dante"] = "Dante",
+}
+
 if workspace:FindFirstChild("characters") then
 	workspace.characters.Parent = ServerStorage
 end
@@ -310,6 +318,16 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 	end
 
 	createDisplayFolder(player, characterName)
+
+	-- [NUEVO: PUENTE PURSUITCORE] Si el personaje elegido pertenece a la
+	-- familia PursuitCore (tabla PURSUIT_CHARACTERS de abajo), montar el
+	-- adaptador completo (Stats provisionada + puente de vida + caras).
+	-- Si no, seguir exactamente igual que antes: cero comportamiento nuevo
+	-- para personajes TD.
+	local pursuitName = PURSUIT_CHARACTERS[characterName]
+	if pursuitName then
+		pursuitHost.attach(player, pursuitName)
+	end
 	local displayPlayerFolder = displayPlayers:FindFirstChild(player.Name)
 	local statsFolder = displayPlayerFolder:FindFirstChild("stats")
 	local characterValueHolder = statsFolder:FindFirstChild("character")

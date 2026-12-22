@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-11-30 (Session 3)
+> Last updated: 2026-12-22 (Session 8)
 
 ---
 
@@ -60,6 +60,48 @@
   (ENABLE_ROOM_MECHANIC=false → emeralds never spawn).
 - No game code modified (analysis only; user decides fixes).
 
+### Sessions 4-7 (2026-11-30) — Emerald V4→V6 fix cycle + test harness
+- (Recorded previously in docs/LEARNING.md on GitHub, summarized here after
+  the fresh clone; full detail lives in the repo's docs/LEARNING.md.)
+- V5/V6 emerald fixes WERE applied by user (commits "ewe"/"j"/"ok"): turbo
+  spawn, PrimaryPart auto-assign, hardened spawner with pcall+failure cap,
+  missing-asset discard, 1-word bug fixed (`emerald` → `emeraldClone`).
+- docs/CACHE.md + docs/LEARNING.md now EXIST on GitHub (user uploaded them),
+  plus APLICAR_V4/V5/V6 guides. DiagnosticoEscudo removed. Old *.bak
+  backups and docs/testing/ deleted by user in later commits.
+
+### Session 8 (2026-12-22) — PursuitCore decompiled dump analysis
+- **CRITICAL CONTEXT from user (never forget)**: `nucleo.rar` (and the
+  separate `StarterGui.rar`, a subset of the same dump) = **decompiled
+  PursuitCore**, ANOTHER game (OC asymmetric TD, "Terminators vs Users"),
+  which the user is porting DATA from into their own game. The GitHub repo
+  (AmyRose21/src) = the user's OWN game (Sonic.EXE The Disaster / TD). Do
+  NOT mix them; they share zero filenames/code.
+- Dump facts: extracted with UniversalSynSaveInstance ("Join to Copy
+  Games", lua.expert decompiler). 485 .luau + 122 .json, ~75,5k lines.
+  31 server scripts are placeholder stubs ("[FilteringEnabled] Server
+  Scripts are IMPOSSIBLE to save") — ALL server validation/round/economy
+  logic is MISSING from the dump. Analysis is client-side only.
+- PursuitCore architecture (very different from our repo): remotes =
+  {Controller, MakeHitbox, DealDamage, LocalVisual, LocalHitbox, Hitmarker,
+  ActivateLMS, ChangeCam, EscapeOpen, ChooseCharacter, VoiceCommand,
+  Hitstop, DisplayAward, OutdatedFlag, DreamerEffectDisplay}; state =
+  GameData.State ("Intermission"/"User Select"/"Game"); NO CollectionService
+  tags — everything via `Character.Stats.*` values + `GameData.*` values.
+- Combat model: client calls `MakeHitbox:InvokeServer(size, offset, range)`
+  → gets hitbox → fires `DealDamage:FireServer(hitbox, dmg)`. Client
+  authoritative on DAMAGE VALUE (exploitable — server scripts lost so cannot
+  verify the validation that existed).
+- 13 Users / 7 Terminators / 7 zombie models; special rounds: Normal
+  (7v1), The Disaster (7v1 restricted), IWBTU (1v7 inverted), Super
+  BLOCKBOY World, Versus (6v2). Objective loop = "fuel generators" (FuelModule
+  Carry/Drop, MaxObjectiveCount 7, per-player +1).
+- Full character stat table extracted from CharacterDescriptions.luau
+  (health/walkspeed/runspeed/moves/cooldowns) — delivered in the report
+  (this is the transferable data for the port).
+- Research on PursuitCore controversy/complaints delegated to web-search
+  subagent this session; results went into the Session 8 report (docx).
+
 ## TECHNICAL KNOWLEDGE ACQUIRED
 
 - Repo is a **Rojo-style Luau source** for a Sonic.EXE survival game, but
@@ -101,13 +143,20 @@
 
 ## PENDING / NEXT POSSIBLE TASKS
 
-- [ ] Verify DiagnosticoEscudo actually removed on GitHub (Session 1 carry).
-- [ ] Emerald fixes awaiting user decision: E1 (validate emeraldName +
-      activeSpawns in OnServerEvent), E2 (reset _G counter on round start/
-      end), E4 (dedupe fiona branch), E5 (add whisper/tangle to Stopped
-      fallback), E6 (AssemblyLinearVelocity). E3 requires Studio-side check
-      by user (does the emerald asset contain the client detection script?).
+- [x] Verify DiagnosticoEscudo actually removed on GitHub (Session 1 carry)
+      — DONE Session 8: file gone from repo (commits "ewe"/"j").
+- [ ] Emerald fixes E1-E6: V5/V6 applied by user (see docs/CACHE.md §7
+      update); E1 remote validation + E2 counter reset reportedly included
+      in the applied versions — do a diff pass next session if user asks.
 - [ ] Ask user whether pooled server-wide emerald counter (E8) is intended.
 - [ ] Hitbox fixes from Session 2 still on the table (debugger FireServer,
       LOS check, Server/Main cleanup, Bomb.luau .connect).
 - [ ] Keep CACHE.md §5 updated with every applied/unapplied change.
+- [ ] PursuitCore port (Session 8): user wants to transfer character data
+      (stats/moves/cooldowns from CharacterDescriptions.luau) into their
+      Sonic.EXE TD. Next possible step: design the conversion table
+      PursuitCore→TD (e.g. Dante→survivor kit, Blankstare→EXE killer kit)
+      and adapt the fuel-generator objective loop to TD rounds.
+- [ ] PursuitCore dump kept at `/home/z/my-project/upload/nucleo.rar` +
+      extracted at `/home/z/my-project/work/nucleo/` (sandbox may recycle;
+      re-extract from upload/ if missing).

@@ -20,6 +20,16 @@ local guiModule = require(serverGameFolder:FindFirstChild("gui"))
 local soundEffects = require(serverGameFolder:FindFirstChild("soundEffects"))
 local tortureState = require(serverGameFolder:FindFirstChild("tortureState")) -- [TD-TORTURA] vida sombra del subconsciente
 
+-- [NUEVO: PUENTE PURSUITCORE] signal del host: reinyeccion de dano que
+-- llego por la via PursuitCore (DealDamage/HealthBridge) a la cadena
+-- canonica del TD. Se crea si falta (patron si-falta de joined.server.luau).
+local pursuitDamageSignal = signalsFolder:FindFirstChild("pursuitDamageRequested")
+if not pursuitDamageSignal then
+	pursuitDamageSignal = Instance.new("BindableEvent")
+	pursuitDamageSignal.Name = "pursuitDamageRequested"
+	pursuitDamageSignal.Parent = signalsFolder
+end
+
 local hitRegRemote = remotes:WaitForChild("hitReg")
 
 local CONSTANTS = {
@@ -825,6 +835,67 @@ hitRegRemote.OnServerEvent:Connect(function(playerWhoHit: Player, hitObject: Mod
 	hitCooldown[playerWhoHit.UserId] = os.clock()
 
 	executeHit(playerWhoHit, hitObject, clientDistance, false)
+end)
+
+-- ============================================================
+-- [NUEVO: PUENTE PURSUITCORE] Reinyeccion de dano PursuitCore.
+-- El pursuitHost ya valido (rango + anti-spam + tags de invulnerabilidad
+-- en el servidor), aqui solo recorremos la MISMA cadena que executeHit:
+-- evasion -> escudo -> temporalHealth -> health. Sin sonido ni iframes
+-- extra: los efectos visuales/sonido van por replication aparte.
+-- ============================================================
+pursuitDamageSignal.Event:Connect(function(targetPlayer: Player, amount: number)
+	if typeof(targetPlayer) ~= "Instance" or not targetPlayer:IsA("Player") then return end
+	if typeof(amount) ~= "number" or amount <= 0 or amount > 10000 then return end
+
+	local targetChar = targetPlayer.Character
+	if not targetChar then return end
+	if targetChar:HasTag("iframes") or targetChar:HasTag("invincibility")
+		or targetChar:HasTag("dead") or targetChar:HasTag("downed") then return end
+
+	local targetDisplay = displayPlayers:FindFirstChild(targetPlayer.Name)
+	if not targetDisplay then return end
+
+	local healthValue = targetDisplay:FindFirstChild("health") :: NumberValue
+	local shieldHealth = targetDisplay:FindFirstChild("shieldHealth") :: IntValue
+	local evasionMeter = targetDisplay:FindFirstChild("evasionMeter") :: NumberValue
+	local remainingDamage = amount
+
+	if evasionMeter and evasionMeter.Value > 0 then
+		evasionMeter.Value = math.max(0, evasionMeter.Value - remainingDamage)
+		remainingDamage = 0
+	end
+
+	if remainingDamage > 0 and shieldHealth and shieldHealth.Value > 0 then
+		shieldHealth.Value -= remainingDamage
+		remainingDamage = 0
+		if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
+	end
+
+	if remainingDamage > 0 and healthValue then
+		local tempHealth = healthValue:GetAttribute("temporalHealth") or 0
+		if tempHealth > 0 then
+			local absorbed = math.min(tempHealth, remainingDamage)
+			healthValue:SetAttribute("temporalHealth", tempHealth - absorbed)
+			remainingDamage -= absorbed
+		end
+	end
+
+	if remainingDamage > 0 then
+		replication.handleReplication(targetPlayer, "hitAnimation")
+		if healthValue then
+			healthValue.Value = math.max(0, healthValue.Value - remainingDamage)
+		end
+		replication.handleReplication(targetPlayer, "setHurtFrame")
+
+		-- heridas visuales del personaje (mismo bloque que executeHit)
+		local wounds = targetChar:FindFirstChild("wounds")
+		if wounds then
+			for _, w in ipairs(wounds:GetChildren()) do
+				if w:IsA("Part") and w.Transparency == 1 then w.Transparency = 0 break end
+			end
+		end
+	end
 end)
 
 Players.PlayerRemoving:Connect(function(player)

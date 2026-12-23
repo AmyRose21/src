@@ -165,7 +165,7 @@ function characterBridge.attach(player: Player, tdName: string)
         if not weld then
                 weld = Instance.new("WeldConstraint")
                 weld.Name = "PursuitCoreWeld"
-                (weld :: any).Part0 = rootPart
+                (weld :: any).Part0 = rootPart;
                 (weld :: any).Part1 = rigRoot
                 weld.Parent = rigRoot
         end

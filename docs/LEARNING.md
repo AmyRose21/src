@@ -319,3 +319,62 @@
       has the FOLDER edition; adding pursuitBridge.luau too is fine for Rojo
       (both become siblings; loader prefers the ModuleScript) — but keep only
       ONE edition in the repo to avoid confusion if they ask.
+
+---
+
+## NEW LESSONS (Session 14 — 2026-12-23)
+
+- **Diagnose AT the moment of failure, where the user is looking.** "Check
+  the startup logs" is not a diagnosis: startup messages drown among
+  hundreds of lines (user: "el error exacto no me sale"). The Session 14
+  answer: re-scan + re-require LIVE when the failure happens, and echo the
+  captured startup reason there.
+- **tostring(table) is a useless error message** ("table: 0x..."). Name the
+  missing key / failed branch instead (bridgeWhy).
+- **Store load state in variables at startup** (pursuitBridgeReason/Fix) and
+  reuse them everywhere (RESUMEN line, live diagnosis, selectionError.Value).
+  One source of truth; every consumer stays consistent.
+- **Roblox require() re-runs a module that errored** (results are cached only
+  on success) — safe to re-require inside a live diagnostic.
+- **#ModuleScript.Source on the server**: readable in Studio, blocked in live
+  games — always probe inside pcall and phrase a "0 chars" result carefully
+  (empty paste vs. published-game restriction).
+- **Self-check discipline**: a count assertion must match reality (a phrase
+  repeated in header comments broke an "== 1" check); print check reports to
+  stderr so failures stay visible through tooling; restore from the repo
+  mirror before re-patching (never re-run a patch on a patched file).
+- **Console archaeology works**: match the user's screenshot text to exact
+  code lines to identify which build is running ("no se selecciono ... Mira
+  el mensaje" only exists in the S13 morphs => S13 was applied in Studio).
+
+---
+
+## NEW LESSONS (Session 15 — 2026-12-23) — THE BIG ONE
+
+- **THE ROOT CAUSE OF THE WHOLE DANTE SAGA WAS A SYNTAX ERROR IN MY OWN
+  CODE.** "Ambiguous syntax" statements (a statement starting with '(' right
+  after one ending in a variable) — illegal in Luau since forever, yet they
+  passed: (a) my state-machine "validator" cannot see grammar errors, only
+  bracket balance; (b) Roblox pcall-wrapped require hides the detail behind
+  "Requested module experienced an error while loading". Result: three
+  sessions of "install state" theories while the file simply never compiled.
+  Rule from now on, NO EXCEPTIONS: every .luau delivery is compile-checked
+  with the official compiler at tools/luau/luau-compile (network path to
+  fetch it: github.com/luau-lang/luau/releases/latest redirect gives tag;
+  asset = releases/download/<tag>/luau-ubuntu.zip). luau_validator.py stays
+  as a smoke test only.
+- **A real runtime test is possible outside Roblox**: luau CLI + a stub
+  environment (metatable objects whose any index/call return stubs) +
+  the module body concatenated into one chunk (CLI `require` isolates
+  globals per module — same as Roblox — so prepend stubs in the SAME chunk
+  instead). This catches load-time runtime errors AND verifies the returned
+  API shape. Kept at scripts/rt15/.
+- **Sweep the WHOLE repo with the compiler, not just the file in question**
+  — 2 pre-existing syntax errors were sitting in the user's repo
+  (movementGuard 'ñ' identifier; springHandler extra 'end'), silently
+  killing those scripts in Roblox too. Report them; fix only on request.
+- **"It worked in the folder edition" was never true** — the same 2 errors
+  existed in the S10 folder modules (pursuitCharacter 169, pursuitHost 402).
+  Every "bridge not installed" diagnosis since Session 10 was a false
+  negative caused by the generic require error. When a loader reports
+  "missing", first make sure it is not "present but broken".

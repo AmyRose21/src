@@ -31,24 +31,124 @@ local replication = require(serverScript:FindFirstChild("replication"))
 local isStudio = RunService:IsStudio()
 local morphsRemote = remotes:WaitForChild("morphs")
 
--- [NUEVO: PUENTE PURSUITCORE — SESION 13: cargador diagnostico] =========
+-- [NUEVO: PUENTE PURSUITCORE - SESION 14: diagnostico en vivo] ================
 -- Carga el puente desde Server/game/misc/pursuitBridge en DOS formatos:
 --   1) ModuleScript UNICO "pursuitBridge" (edicion Sesion 13, recomendado)
 --   2) Carpeta "pursuitBridge" con los 7 ModuleScripts (sesiones 10-12)
--- Si algo falta o falla, imprime en consola EXACTAMENTE que paso. (La
--- Sesion 12 fallaba en silencio: el pcall se tragaba el error y solo se
--- veia un aviso generico al elegir a Dante, sin saber la causa.)
+-- La Sesion 13 imprimia el motivo exacto UNA sola vez al arrancar; si el
+-- usuario no lo encontraba entre cientos de lineas, al elegir a Dante solo
+-- veia "revisa los mensajes del arranque" (= "el error exacto no me sale").
+-- La Sesion 14 agrega dos cosas:
+--   a) RESUMEN DE ARRANQUE al final del bloque: la ultima linea del arranque,
+--      imposible de perder entre el ruido de la consola.
+--   b) Diagnostico EN VIVO al elegir a Dante: re-escaneo de game/misc +
+--      reintento de require -> el motivo EXACTO aparece EN el momento del
+--      fallo, al final de la consola, donde el usuario esta mirando.
 -- Si no hay puente, pursuitBridge queda nil y el juego se comporta como
 -- antes (rollback = borrar este bloque).
 local pursuitBridge = nil
-do
-        local function bridgeOk(result: any): boolean
-                return type(result) == "table"
-                        and type(result.character) == "table" and type(result.host) == "table"
-                        and type(result.health) == "table" and type(result.standard) == "table"
+-- [SESION 14] Estado del arranque para responder "por que no cargo" con el
+-- motivo EXACTO justo cuando el usuario lo necesita (al elegir a Dante).
+local pursuitBridgeReason: string? = nil
+local pursuitBridgeFix: string? = nil
+local function bridgeOk(result: any): boolean
+        return type(result) == "table"
+                and type(result.character) == "table" and type(result.host) == "table"
+                and type(result.health) == "table" and type(result.standard) == "table"
+end
+-- Razon legible cuando require devuelve algo con la forma equivocada (la
+-- Sesion 13 mostraba "table: 0x..." que no le decia nada a nadie).
+local function bridgeWhy(result: any): string
+        if type(result) ~= "table" then
+                return "require devolvio " .. type(result) .. " (se esperaba una table)"
         end
+        for _, key in ipairs({ "character", "host", "health", "standard" }) do
+                if type(result[key]) ~= "table" then
+                        return "el modulo devolvio una table sin ." .. key .. " (ahi el valor es de tipo " .. type(result[key]) .. ")"
+                end
+        end
+        return "la forma de la table no es la esperada"
+end
+-- [SESION 14] Diagnostico EN VIVO: re-escanea game/misc, reintenta el
+-- require y devuelve un reporte linea por linea. Se llama al elegir a Dante
+-- cuando el puente no cargo: el motivo EXACTO aparece en ese instante, al
+-- final de la consola (no hay que revolver los mensajes del arranque).
+local function livePursuitDiagnosis()
+        local lines = {}
+        local function add(text)
+                table.insert(lines, text)
+        end
+        add("============================================================")
+        add("PUENTE PURSUITCORE - DIAGNOSTICO EN VIVO (re-escaneo en este instante):")
         local miscFolder = serverScript and serverScript:FindFirstChild("misc")
         if not miscFolder then
+                add("1. ServerScriptService/game/misc NO existe: el puente no tiene donde instalarse.")
+                add("ARREGLO: crea la carpeta 'misc' dentro de ServerScriptService/game; el puente va ahi dentro.")
+                add("============================================================")
+                return lines
+        end
+        add("1. ServerScriptService/game/misc existe: SI")
+        local encontrados = {}
+        for _, child in ipairs(miscFolder:GetChildren()) do
+                if string.find(string.lower(child.Name), "pursuit", 1, true) then
+                        table.insert(encontrados, "   - se llama \"" .. child.Name .. "\" y es un " .. child.ClassName)
+                end
+        end
+        if #encontrados == 0 then
+                add("2. Dentro de misc NO hay NINGUN objeto con 'pursuit' en el nombre: el ModuleScript no se creo, o quedo en otra carpeta.")
+        else
+                add("2. Dentro de misc hay estos objetos con 'pursuit' en el nombre:")
+                for _, encontrado in ipairs(encontrados) do
+                        add(encontrado)
+                end
+        end
+        local bridgeModule = nil
+        for _, child in ipairs(miscFolder:GetChildren()) do
+                if string.lower(child.Name) == "pursuitbridge" and child:IsA("ModuleScript") then
+                        bridgeModule = child
+                        break
+                end
+        end
+        if not bridgeModule then
+                add("3. No hay ningun ModuleScript llamado 'pursuitBridge' DIRECTO en misc. Mira la lista del punto 2: quizas se creo como Script (verde) en vez de ModuleScript, con otro nombre, o dentro de otra carpeta.")
+                add("ARREGLO: clic derecho en misc -> Insert Object -> ModuleScript -> renombrarlo EXACTAMENTE 'pursuitBridge' -> pegar TODO el contenido de pursuitBridge.luau.")
+        else
+                local sourceChars = -1
+                pcall(function()
+                        sourceChars = #bridgeModule.Source
+                end)
+                if sourceChars >= 0 then
+                        add("3. El ModuleScript 'pursuitBridge' existe y tiene " .. tostring(sourceChars) .. " caracteres de codigo (0 = vacio; en partida publicada Source no se puede leer, proba en Studio).")
+                else
+                        add("3. El ModuleScript 'pursuitBridge' existe (no se pudo leer cuantos caracteres tiene).")
+                end
+                local ok, result = pcall(function()
+                        return require(bridgeModule)
+                end)
+                if ok and bridgeOk(result) then
+                        add("4. require(pursuitBridge): EXITOSO y con la forma correcta. Si dante aun no se selecciona, el problema ya NO es el puente: mira el modelo 'Dante' en ServerStorage.characters.")
+                elseif ok then
+                        add("4. require(pursuitBridge): devolvio una table pero " .. bridgeWhy(result) .. ".")
+                        add("ARREGLO: reemplaza el contenido del ModuleScript con el archivo pursuitBridge.luau COMPLETO (un solo pegado).")
+                else
+                        add("4. require(pursuitBridge): ERROR EXACTO -> " .. tostring(result))
+                        add("ARREGLO: ese error de arriba es la causa (casi siempre un pegado vacio o cortado a la mitad). Reemplaza el contenido con el archivo COMPLETO y guarda (Ctrl+S).")
+                end
+        end
+        if pursuitBridgeReason then
+                add("5. Lo que dio el servidor AL ARRANCAR: " .. pursuitBridgeReason)
+        end
+        if pursuitBridgeFix then
+                add("ARREGLO: " .. pursuitBridgeFix)
+        end
+        add("============================================================")
+        return lines
+end
+do
+        local miscFolder = serverScript and serverScript:FindFirstChild("misc")
+        if not miscFolder then
+                pursuitBridgeReason = "ServerScriptService/game/misc no existe"
+                pursuitBridgeFix = "crea la carpeta 'misc' dentro de ServerScriptService/game; el puente (y el resto de misc) van ahi."
                 warn("[PursuitCore] No existe ServerScriptService/game/misc: el puente no puede instalarse ahi y Dante NO podra seleccionarse.")
         else
                 -- Puede haber ModuleScript nuevo Y carpeta vieja a la vez: gana el
@@ -76,6 +176,12 @@ do
                                 pursuitBridge = result
                                 print("[PursuitCore] pursuitBridge cargado (ModuleScript unico, Sesion 13): Dante disponible.")
                         else
+                                if ok then
+                                        pursuitBridgeReason = "el ModuleScript cargo pero " .. bridgeWhy(result)
+                                else
+                                        pursuitBridgeReason = "el ModuleScript fallo al cargar: " .. tostring(result)
+                                end
+                                pursuitBridgeFix = "reemplaza el contenido del ModuleScript 'pursuitBridge' con el pursuitBridge.luau COMPLETO (quedo vacio o cortado al pegarlo)."
                                 warn("[PursuitCore] El ModuleScript pursuitBridge EXISTE pero no cargo: " .. tostring(result) .. ". Quedo vacio o truncado al pegarlo? Reemplaza su contenido con el archivo COMPLETO Server/game/misc/pursuitBridge.luau.")
                         end
                 elseif bridgeFolder then
@@ -100,6 +206,8 @@ do
                                 end
                         end
                         if #problems > 0 then
+                                pursuitBridgeReason = "la carpeta de 7 modulos esta incompleta: " .. table.concat(problems, "; ")
+                                pursuitBridgeFix = "borra la carpeta y crea UN ModuleScript 'pursuitBridge' en game/misc con TODO el contenido de pursuitBridge.luau (Sesion 13)."
                                 warn("[PursuitCore] La CARPETA pursuitBridge esta incompleta: " .. table.concat(problems, "; ") .. ". Recomendado (Sesion 13): borra la carpeta y crea UN ModuleScript 'pursuitBridge' en game/misc con el contenido de pursuitBridge.luau (un solo pegado).")
                         else
                                 local ok, result = pcall(function()
@@ -114,14 +222,26 @@ do
                                         pursuitBridge = result
                                         print("[PursuitCore] pursuitBridge cargado (carpeta de 7 modulos): Dante disponible.")
                                 else
+                                        pursuitBridgeReason = "la carpeta tiene los 7 modulos pero uno fallo al cargar: " .. tostring(result)
+                                        pursuitBridgeFix = "borra la carpeta y crea UN ModuleScript 'pursuitBridge' en game/misc con TODO el contenido de pursuitBridge.luau (Sesion 13)."
                                         warn("[PursuitCore] La carpeta pursuitBridge tiene los 7 modulos pero uno fallo al cargar: " .. tostring(result) .. ". Algo quedo vacio o truncado al pegarlo. Recomendado (Sesion 13): carpeta fuera, UN ModuleScript 'pursuitBridge' con el contenido de pursuitBridge.luau.")
                                 end
                         end
                 elseif otherBridge then
+                        pursuitBridgeReason = "game/misc tiene 'pursuitBridge' pero es un " .. otherBridge.ClassName .. " (no un ModuleScript)"
+                        pursuitBridgeFix = "elimina ese objeto y crea UN ModuleScript llamado 'pursuitBridge' (clic derecho en misc -> Insert Object -> ModuleScript)."
                         warn("[PursuitCore] game/misc tiene 'pursuitBridge' pero es un " .. otherBridge.ClassName .. "; debe ser UN ModuleScript (edicion Sesion 13) o una carpeta con los 7 ModuleScripts. Dante NO podra elegirse hasta corregirlo.")
                 else
+                        pursuitBridgeReason = "game/misc no tiene ningun 'pursuitBridge' (ni ModuleScript ni carpeta)"
+                        pursuitBridgeFix = "clic derecho en game/misc -> Insert Object -> ModuleScript -> renombrar EXACTAMENTE 'pursuitBridge' -> pegar TODO el contenido de pursuitBridge.luau."
                         warn("[PursuitCore] Server/game/misc NO tiene pursuitBridge (ni ModuleScript ni carpeta). Dante aparece en la lista pero NO podra elegirse. Instala: UN ModuleScript llamado 'pursuitBridge' dentro de game/misc con TODO el contenido de pursuitBridge.luau (Sesion 13).")
                 end
+        end
+        -- [SESION 14] RESUMEN final del arranque: si fallo, esta es la ULTIMA
+        -- linea del bloque y la mas facil de encontrar. Si cargo, arriba ya
+        -- se imprimio la linea de exito correspondiente.
+        if not pursuitBridge then
+                warn("[PursuitCore] RESUMEN DE ARRANQUE: el puente NO cargo. MOTIVO EXACTO: " .. tostring(pursuitBridgeReason) .. ". ARREGLO: " .. tostring(pursuitBridgeFix))
         end
 end
 -- ========================================================================
@@ -376,10 +496,15 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                                 selectionDummy = nil -- jamas tratar el rig PursuitCore como dummy TD
                         end
                 else
-                        warn("[PursuitCore] " .. tostring(characterName) .. " no se selecciono: el puente NO cargo. Mira el mensaje [PursuitCore] que aparecio AL INICIAR el servidor (dice exactamente que falta o que fallo).")
+                        -- [SESION 14] Motivo EXACTO aqui y ahora: diagnostico en vivo
+                        -- (re-escaneo de game/misc + reintento de require).
+                        for _, diagnosticoLinea in ipairs(livePursuitDiagnosis()) do
+                                warn("[PursuitCore] " .. diagnosticoLinea)
+                        end
+                        warn("[PursuitCore] " .. tostring(characterName) .. " no se selecciono: el puente NO cargo. El motivo EXACTO esta en el bloque de arriba.")
                         local selectionError = Instance.new("StringValue")
                         selectionError.Name = "selectionError"
-                        selectionError.Value = "pursuit-bridge-missing"
+                        selectionError.Value = "pursuit-bridge-missing: " .. tostring(pursuitBridgeReason)
                         selectionError.Parent = currentCharacter
                         game:GetService("Debris"):AddItem(selectionError, 2)
                         return

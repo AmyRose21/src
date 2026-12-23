@@ -398,7 +398,7 @@ function host.ensureLobbyGUI(player: Player, selectedUser: string)
                         return existing
                 end
                 local inst = Instance.new(className :: string)
-                inst.Name = name
+                inst.Name = name;
                 (inst :: any).Value = value
                 inst.Parent = parent
                 return inst

@@ -1700,7 +1700,7 @@ function host.ensureLobbyGUI(player: Player, selectedUser: string)
                         return existing
                 end
                 local inst = Instance.new(className :: string)
-                inst.Name = name
+                inst.Name = name;
                 (inst :: any).Value = value
                 inst.Parent = parent
                 return inst
@@ -1984,7 +1984,7 @@ function characterBridge.attach(player: Player, tdName: string)
         if not weld then
                 weld = Instance.new("WeldConstraint")
                 weld.Name = "PursuitCoreWeld"
-                (weld :: any).Part0 = rootPart
+                (weld :: any).Part0 = rootPart;
                 (weld :: any).Part1 = rigRoot
                 weld.Parent = rigRoot
         end

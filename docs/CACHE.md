@@ -703,3 +703,122 @@ Studio Play -> server console MUST show, in order:
 dummy' creado...". Selecting DANTE -> dummy on stage + "Dante attach
 completo". If instead a [PursuitCore] WARN appears at startup, it names the
 exact problem (missing / wrong type / failed require with error text).
+
+## 13. SESSION 14 (2026-12-23) — "el error exacto no me sale" → live diagnosis (SHIPPED)
+
+### 13.1 User report that triggered it
+Dante still refuses to select (buttons come back = designed cancellation, no
+red error). New console evidence (user screenshot 22:30:29-31):
+  [PursuitCore] "dante no se selecciono: el puente NO cargo. Mira el mensaje
+  [PursuitCore] que aparecio AL INICIAR el servidor" (= morphs.server.luau
+  L379, Session 13 edition running). The user CANNOT find that startup
+  message among hundreds of console lines, so from their side "el error
+  exacto no me sale" — the diagnostic pointed at a log they can't locate.
+Also confirmed harmless/normal: [RigStabilizer] "Fix aplicado a AmyRose_Dm0
+(Movimiento libre restaurado)" = RigConverter L233 applying the normal TD
+fix to their regular character at spawn. Not Dante-related.
+VERIFIED BEFORE SHIPPING: user's GitHub push b01b37b — pursuitBridge.luau
+(85298 B), morphs.server.luau, RigConverter.server.luau all byte-identical to
+the Session 13 delivery. So the bridge CODE is complete; the failure lives in
+the STUDIO INSTALL STATE (ModuleScript missing / created as Script / empty
+paste / only the old broken folder). Only the game itself can reveal which.
+
+### 13.2 What was shipped (1 code file + docs)
+Server/game/morphs.server.luau ONLY (1143 lines):
+- Loader block rewritten (L34-246):
+  * pursuitBridgeReason / pursuitBridgeFix captured in EVERY branch
+  * bridgeWhy(): names the missing key ("sin .character") instead of the
+    useless "table: 0x..." tostring
+  * livePursuitDiagnosis() (L76): live re-scan of game/misc + re-require in
+    pcall + #Source size probe; returns a line-by-line report
+  * RESUMEN DE ARRANQUE warn (L244) = LAST line of the loader block
+- Selection-time branch (L499-510): calls livePursuitDiagnosis() and warns
+  each line right at the moment of the failed selection — bottom of the
+  console, exactly where the user is looking
+- selectionError.Value now carries the reason (native client ignores the
+  value; mechanism unchanged, still restores the buttons)
+- All Session 13 branch messages kept verbatim (plus the new reason vars).
+
+### 13.3 NOT touched
+pursuitBridge.luau (single file), RigConverter.server.luau, client
+selection/dataStorage/default — byte-identical to the Session 13 state.
+
+### 13.4 Session 14 zip contents (ONLY these)
+Server/game/morphs.server.luau (modified), docs/CACHE.md, docs/LEARNING.md,
+GUIA_SESION14.md. Download: download/sesion14-diagnostico-en-vivo.zip
+
+### 13.5 Acceptance test (user)
+Play -> read the LAST [PursuitCore] line of startup:
+  - OK case: "[PursuitCore] pursuitBridge cargado (ModuleScript unico,
+    Sesion 13): Dante disponible."
+  - FAIL case: "[PursuitCore] RESUMEN DE ARRANQUE: el puente NO cargo.
+    MOTIVO EXACTO: <reason>. ARREGLO: <fix>" — first thing to read, ever.
+Then select Dante:
+  - bridge fine -> selection dummy on stage + "Dante attach completo"
+    (unchanged behavior).
+  - bridge nil -> a 10-line "DIAGNOSTICO EN VIVO" block appears at the bottom
+    of the console (points 1-5 + ARREGLO). That block IS the fix
+    instruction; apply it, re-Play, re-test.
+
+## 14. SESSION 15 (2026-12-23) — ROOT CAUSE FOUND & FIXED: syntax errors in the bridge itself (SHIPPED)
+
+### 14.1 What the live diagnosis (S14) revealed
+User screenshot: require fails with Roblox's generic "Requested module
+experienced an error while loading". With the repo byte-identical to the
+S13 delivery, suspicion moved to MY OWN FILE — correct: the bridge itself
+had syntax errors since its birth (folder edition S10 AND single-file S13).
+Diagnosis toolchain brought into the sandbox: official Luau 0.751 binaries
+(GitHub releases work from the sandbox: /releases/latest redirect -> tag,
+asset URL pattern luau-ubuntu.zip). Copied persistent at
+tools/luau/{luau,luau-compile,luau-analyze} — future sessions MUST
+compile-check every .luau with them; scripts/luau_validator.py is only a
+smoke test (it BALANCED fine on broken code — state machines cannot catch
+grammar errors like ambiguity).
+
+### 14.2 The actual errors (official compiler, verbatim)
+pursuitBridge.luau(1704,17) and (1988,17):
+  "Ambiguous syntax: this looks like an argument list for a function call,
+   but could also be a start of new statement; use ';' to separate statements"
+Same pattern in the folder edition: pursuitCharacter.luau(169,17),
+pursuitHost.luau(402,17). Pattern rule: a statement STARTING with '(' after
+a statement whose last token is a VARIABLE (callable) is ambiguous; after a
+string literal or keyword it is not (why only 4 of the 10 leading-paren
+statements in the file were illegal). Roblox require() wraps the syntax
+error into the generic message under pcall — hiding the root cause since
+Session 10 ("el puente NO esta instalado" era falso; nunca PUDO cargar).
+
+### 14.3 Fix (4 one-character edits, exactly what the compiler prescribes)
+Append ';' to the preceding line:
+- pursuitBridge.luau:1703 'inst.Name = name' -> '...name;'
+- pursuitBridge.luau:1987 '(weld :: any).Part0 = rootPart' -> '...rootPart;'
+- pursuitBridge/pursuitCharacter.luau:168 '(weld :: any).Part0' -> +';'
+- pursuitBridge/pursuitHost.luau:401 'inst.Name = name' -> +';'
+Verification chain (all green):
+  1. luau-compile: 3 files, 0 errors.
+  2. REAL-RUNTIME load test: module body executed in luau CLI with stub
+     Roblox globals (scripts/rt15/combined_test.luau) -> returns the API
+     table with all 8 keys (character/faces/health/host/registry/rig/
+     standard/stats). "Host listo" prints TWICE at load (provision called
+     from two sections; idempotent, harmless — expected in console too).
+  3. Sweep of all previous deliveries (morphs S14, RigConverter S13,
+     client selection/dataStorage/default S12): all compile OK.
+  4. Full-repo sweep (376 files): 2 PRE-EXISTING errors in files never
+     touched by us (NOT fixed, reported to user): movementGuard.server.luau
+     (446,10) uses 'ñ' (U+f1) as an identifier; springHandler_HILLTOP.
+     server.luau (126,1) extra 'end'. Both fail to compile in Roblox too.
+
+### 14.4 Session 15 zip contents (ONLY these)
+Server/game/misc/pursuitBridge.luau (modified, 2 chars),
+Server/game/misc/pursuitBridge/pursuitCharacter.luau (modified, 1 char),
+Server/game/misc/pursuitBridge/pursuitHost.luau (modified, 1 char),
+docs/CACHE.md, docs/LEARNING.md, GUIA_SESION15.md.
+Download: download/sesion15-fix-sintaxis-real.zip
+
+### 14.5 Acceptance test (user)
+Apply -> Play. Startup MUST show: "pursuitBridge cargado (ModuleScript
+unico, Sesion 13): Dante disponible." + "Estándar PursuitCore detectado" +
+"Host listo..." (twice is normal) + "Dummy de seleccion 'dante dummy'
+creado". Select DANTE -> dummy on stage, "Dante attach completo (rig R15
+nativo + puente)", character becomes Dante (tail+wings, no invisibility).
+The S14 live diagnosis block should NOT appear anymore (it only fires on
+bridge failure).

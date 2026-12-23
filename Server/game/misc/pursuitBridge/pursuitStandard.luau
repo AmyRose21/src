@@ -1,0 +1,206 @@
+--!strict
+-- [ESTANDAR PURSUITCORE] =====================================================
+-- "Personajes de PursuitCore" (PursuitCore Character Standard) — v1.0
+--
+-- WHAT THIS IS: the single registry + rulebook that lets PursuitCore-style
+-- characters (Dante, and every future OC ported the same way) live inside
+-- this TD game WITHOUT being touched by the TD R15 safeguard
+-- (Server/global/RigConverter.server.luau, a.k.a. "RigStabilizer").
+--
+-- GOLDEN CONTRACT (do not break):
+--   1. A character is a PursuitCore character iff its Model carries the
+--      CollectionService tag "pursuitcore" (added by pursuitCharacter.attach)
+--      OR its name is in PURSUITCORE_CHARACTERS.
+--   2. RigConverter NEVER runs stabilizeRigPhysics on a PursuitCore
+--      character. Instead it calls prepareProxy() from THIS module, which
+--      only touches the player's ORIGINAL avatar parts (direct children),
+--      never the nested PursuitCore R15 rig. The rig keeps its R15 "as is".
+--   3. To register a new character: add one entry here + one entry in
+--      morphs.server.luau PURSUIT_CHARACTERS + its model in
+--      ServerStorage.characters.<name> (container with StarterCharacter).
+-- ============================================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
+
+local standard = {}
+
+-- [REGISTRO] One entry per PursuitCore character. Keys are the TD-side
+-- names used by the morphs remote (lowercase, same as characterNames).
+standard.REGISTRY = {
+	dante = {
+		displayName = "Dante",          -- name in the original game
+		containerChild = "StarterCharacter", -- inner rig Model inside the container (matches the user's Studio tree: Dante/StarterCharacter)
+		hipHeight = 1.75,               -- avatar HipHeight while playing him (tune in Studio if he floats)
+		rigYOffset = 0,                 -- extra Y offset between avatar HRP and rig HRP (tune in Studio)
+		health = 100,                   -- PursuitCore CharacterDescriptions: Dante = 100 HP
+		walkSpeed = 16,                 -- Walkspeed 16 (faithful to origin)
+		runSpeed = 30,                  -- Runspeed 30 (faithful to origin)
+		faces = {                       -- FacialExpressions table (user-provided, faithful to origin)
+			Neutral = "rbxassetid://137540087908659",
+			Hurt = "rbxassetid://128334068133310",
+			LastLife = "rbxassetid://85872897193123",
+			Dead = "rbxassetid://77979373176987",
+		},
+	},
+	-- Future characters (Mikaela, Nyan, ...) go here. Same shape.
+	-- mikaela = { displayName = "Mikaela", containerChild = "StarterCharacter", ... },
+}
+
+-- [DETECCION] Is this Model (usually player.Character) a PursuitCore char?
+function standard.isPursuitCharacter(model: Instance?): boolean
+	if not model or not model.Parent then
+		return false
+	end
+	if model:HasTag("pursuitcore") then
+		return true
+	end
+	local nm = string.lower(model.Name)
+	if standard.REGISTRY[nm] then
+		return true
+	end
+	-- morphs tag (the character tag added by morphs.server.luau, e.g. "dante")
+	for key, _ in pairs(standard.REGISTRY) do
+		if model:HasTag(key) then
+			return true
+		end
+	end
+	return false
+end
+
+function standard.isPursuitName(name: string?): boolean
+	if not name then
+		return false
+	end
+	return standard.REGISTRY[string.lower(name)] ~= nil
+end
+
+function standard.getConfig(name: string?): {[string]: any}?
+	if not name then
+		return nil
+	end
+	return standard.REGISTRY[string.lower(name)]
+end
+
+-- Mark a model as a PursuitCore character (idempotent).
+function standard.markPursuitCharacter(model: Instance?)
+	if not model then
+		return
+	end
+	if not model:HasTag("pursuitcore") then
+		model:AddTag("pursuitcore")
+	end
+end
+
+-- [ENCONTRAR EL RIG] The nested R15 rig Model inside a morphed character.
+-- Supports the user's structure (container > StarterCharacter) and any child
+-- Model that contains a Humanoid (never returns the character itself).
+function standard.findPursuitRig(character: Instance?): Model?
+	if not character then
+		return nil
+	end
+	local config = standard.getConfig(character.Name)
+	local preferred = config and config.containerChild or "StarterCharacter"
+	-- 1) preferred name first
+	local rig = character:FindFirstChild(preferred)
+	if rig and rig:IsA("Model") and rig:FindFirstChildOfClass("Humanoid") then
+		return rig
+	end
+	-- 2) any direct child Model with a Humanoid that is R15
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Model") then
+			local hum = child:FindFirstChildOfClass("Humanoid")
+			if hum and hum.RigType == Enum.HumanoidRigType.R15 then
+				return child
+			end
+		end
+	end
+	return nil
+end
+
+-- [PREPARAR EL PROXY] TD-native preparation of the player's ORIGINAL avatar
+-- (the physics proxy). This is what RigConverter calls INSTEAD of
+-- stabilizeRigPhysics when the character is a PursuitCore character.
+-- Only DIRECT children of the character are touched: the nested PursuitCore
+-- rig (deeper in the tree) is never modified. No RigBuffer, no shrink, no
+-- stabilizer loop — the avatar just becomes an invisible, deterministic
+-- physics driver, exactly like every other TD character.
+function standard.prepareProxy(character: Model, player: Player?)
+	if not character or not character.Parent then
+		return false
+	end
+	local config = standard.getConfig(character.Name)
+	if not config then
+		-- fallback: any tagged pursuit char without registry entry
+		config = { hipHeight = 1.75, rigYOffset = 0 }
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not rootPart then
+		return false
+	end
+
+	-- Humanoid hardening (mirrors what the original PursuitCore CharModule
+	-- does to its own rigs, applied here to the proxy avatar).
+	humanoid.AutomaticScalingEnabled = false
+	humanoid.BreakJointsOnDeath = false
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	if config.hipHeight then
+		humanoid.HipHeight = config.hipHeight
+	end
+
+	-- Hide every DIRECT child BasePart of the avatar (its own body).
+	-- The nested PursuitCore rig lives deeper and is never reached here.
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("BasePart") then
+			if child == rootPart then
+				child.CanCollide = true
+				child.CanTouch = true
+				child.Massless = false
+			else
+				child.Transparency = 1
+				child.CanCollide = false
+				child.CanTouch = false
+				child.CanQuery = false
+				child.Massless = true
+				for _, grandChild in ipairs(child:GetChildren()) do
+					if grandChild:IsA("Decal") or grandChild:IsA("Texture") then
+						grandChild.Transparency = 1
+					end
+				end
+			end
+		end
+	end
+
+	-- TD collision convention for the proxy's parts (morphs already sets the
+	-- group for all descendants; we enforce it again for the direct parts).
+	for _, descendant in ipairs(character:GetChildren()) do
+		if descendant:IsA("BasePart") then
+			descendant.CollisionGroup = "Player"
+		end
+	end
+
+	-- Disable the avatar's default Animate (the visible body is the
+	-- PursuitCore rig; the proxy does not need to animate).
+	local animate = character:FindFirstChild("Animate")
+	if animate and animate:IsA("BaseScript") then
+		animate.Enabled = false
+	end
+
+	print("[PursuitCore] Proxy preparado para " .. character.Name .. " (R15 nativo intacto, sin RigStabilizer).")
+	return true
+end
+
+-- [LIMPIEZA] Remove the pursuit markers from a model (round end / destroy).
+function standard.unmarkPursuitCharacter(model: Instance?)
+	if model and model:HasTag("pursuitcore") then
+		model:RemoveTag("pursuitcore")
+	end
+end
+
+return standard

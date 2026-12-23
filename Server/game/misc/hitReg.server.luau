@@ -836,3 +836,104 @@ Players.PlayerRemoving:Connect(function(player)
 	-- por cada jugador que se desconectara en plena ronda.
 	grabCooldown[player] = nil
 end)
+-- [NUEVO: PUENTE PURSUITCORE] ================================================
+-- Senal "pursuitDamageRequested" (si-falta en global/signals). La dispara:
+--   * pursuitHost (validador DealDamage) cuando un movimiento PursuitCore
+--     (Quick Swing / Wingbeat / cualquier moveset copiado) golpea a alguien.
+--   * healthBridge al capturar un Humanoid:TakeDamage hecho por un modulo
+--     PursuitCore copiado sobre cualquier personaje.
+-- El listener aplica EXACTAMENTE la misma cadena que executeHit:
+-- evasion -> escudo -> temporalHealth -> health + heridas visibles +
+-- setHurtFrame + hitAnimation. Cero logica nueva inventada: mismo orden,
+-- mismos efectos, una sola resta por golpe.
+-- ==============================================================================
+do
+	local existingSignal = signalsFolder:FindFirstChild("pursuitDamageRequested")
+	if not existingSignal or not existingSignal:IsA("BindableEvent") then
+		local ev = Instance.new("BindableEvent")
+		ev.Name = "pursuitDamageRequested"
+		ev.Parent = signalsFolder
+	end
+	local pursuitSignal = signalsFolder:FindFirstChild("pursuitDamageRequested") :: BindableEvent
+
+	pursuitSignal.Event:Connect(function(playerWhoHit: Player?, targetChar: Model?, damageAmount: number?)
+		if not playerWhoHit or not playerWhoHit.Parent then return end
+		if not targetChar or not targetChar.Parent then return end
+		if type(damageAmount) ~= "number" or damageAmount <= 0 then return end
+		if targetChar == playerWhoHit.Character then return end
+
+		local targetPlayer = Players:GetPlayerFromCharacter(targetChar)
+		if not targetPlayer then return end
+
+		-- victimas protegidas: mismo criterio que executeHit
+		if targetChar:HasTag("iframes") or targetChar:HasTag("invincibility")
+			or targetChar:HasTag("dead") or targetChar:HasTag("downed") then
+			return
+		end
+
+		local attackerDisplay = displayPlayers:FindFirstChild(playerWhoHit.Name)
+		local targetDisplay = displayPlayers:FindFirstChild(targetPlayer.Name)
+
+		if attackerDisplay then
+			local statsFolder = attackerDisplay:FindFirstChild("stats")
+			if statsFolder then
+				local dmgVal = statsFolder:FindFirstChild("damage")
+				if dmgVal and dmgVal:IsA("NumberValue") then
+					dmgVal.Value += damageAmount
+				end
+			end
+		end
+
+		if targetDisplay then
+			local healthValue = targetDisplay:FindFirstChild("health")
+			local shieldHealth = targetDisplay:FindFirstChild("shieldHealth")
+			local evasionMeter = targetDisplay:FindFirstChild("evasionMeter")
+			local remainingDamage = damageAmount
+
+			-- 1) evasion (consume todo el golpe como en executeHit)
+			if evasionMeter and evasionMeter.Value > 0 then
+				local evaCost = remainingDamage
+				evasionMeter.Value = math.max(0, evasionMeter.Value - evaCost)
+				remainingDamage = 0
+				if playerWhoHit.Character and playerWhoHit.Character:HasTag("canHit") then
+					playerWhoHit.Character:RemoveTag("canHit")
+				end
+				replication.handleReplication(nil, "evadeAnimation", targetChar)
+			end
+
+			-- 2) escudo
+			if shieldHealth and shieldHealth.Value > 0 then
+				shieldHealth.Value -= remainingDamage
+				remainingDamage = 0
+				if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
+			end
+
+			-- 3) temporalHealth
+			if remainingDamage > 0 and healthValue then
+				local tempHealth = healthValue:GetAttribute("temporalHealth") or 0
+				if tempHealth > 0 then
+					local absorbed = math.min(tempHealth, remainingDamage)
+					healthValue:SetAttribute("temporalHealth", tempHealth - absorbed)
+					remainingDamage -= absorbed
+				end
+			end
+
+			-- 4) vida real + efectos (identico a executeHit)
+			if remainingDamage > 0 then
+				replication.handleReplication(targetPlayer, "hitAnimation")
+				if healthValue then
+					healthValue.Value = math.max(0, healthValue.Value - remainingDamage)
+				end
+				replication.handleReplication(targetPlayer, "setHurtFrame")
+				replication.handleReplication(nil, "bloodyHitParticles", targetChar)
+
+				local wounds = targetChar:FindFirstChild("wounds")
+				if wounds then
+					for _, w in ipairs(wounds:GetChildren()) do
+						if w:IsA("Part") and w.Transparency == 1 then w.Transparency = 0 break end
+					end
+				end
+			end
+		end
+	end)
+end

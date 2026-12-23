@@ -31,11 +31,35 @@ local replication = require(serverScript:FindFirstChild("replication"))
 local isStudio = RunService:IsStudio()
 local morphsRemote = remotes:WaitForChild("morphs")
 
+-- [NUEVO: PUENTE PURSUITCORE] ============================================
+-- Carga si-falta de los modulos del puente (Server/game/misc/pursuitBridge).
+-- Si el puente no esta instalado, pursuitBridge queda nil y el juego se
+-- comporta exactamente como antes (rollback = borrar este bloque).
+local pursuitBridge = nil
+do
+	local ok, result = pcall(function()
+		local bridgeFolder = serverScript:WaitForChild("misc"):WaitForChild("pursuitBridge")
+		local characterModule = require(bridgeFolder:WaitForChild("pursuitCharacter"))
+		local host = require(bridgeFolder:WaitForChild("pursuitHost"))
+		local health = require(bridgeFolder:WaitForChild("healthBridge"))
+		return {
+			character = characterModule,
+			host = host,
+			health = health,
+		}
+	end)
+	if ok then
+		pursuitBridge = result
+	end
+end
+-- ========================================================================
+
 local characterNames = {
 	"sonicexe", "kolossos", "tailsdoll",
 	"tails", "knuckles", "eggman", "amy",
 	"cream", "sally", "shadow", "rouge",
-	"metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac"
+	"metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac",
+	"dante" -- [NUEVO: PERSONAJES DE PURSUITCORE] Dante (rig R15 nativo)
 }
 
 local partsToHide = { "Head", "Torso", "HumanoidRootPart", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
@@ -237,6 +261,17 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 	end
 
 	local selectionDummy = charactersServer:FindFirstChild(characterName)
+	-- [NUEVO: PUENTE PURSUITCORE] Resolucion case-insensitive: el modelo puede
+	-- llamarse "Dante" mientras el sistema pide "dante" (FindFirstChild es
+	-- case-sensitive y el usuario nombra sus modelos como en el juego original).
+	if not selectionDummy then
+		for _, child in ipairs(charactersServer:GetChildren()) do
+			if string.lower(child.Name) == string.lower(characterName) then
+				selectionDummy = child
+				break
+			end
+		end
+	end
 	if characterName == "amyrosefrontier" and amySkinsFolder then
 		local selectedSkin = player:GetAttribute("SelectedAmySkin")
 		if selectedSkin then
@@ -512,6 +547,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 			HipHeight = -0.15
 		},
 		["lilac"] = { HipHeight = -0.15 }, 
+		["dante"] = { HipHeight = 1.75 }, -- [NUEVO: PURSUITCORE] proxy del avatar (el rig anidado se conserva tal cual)
 		["amyspectr"] = {
 			HipHeight = 1.90
 		},
@@ -731,6 +767,34 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 			humanoid.JumpHeight = jumpHeightVal
 		end
 	end
+
+	-- [NUEVO: PUENTE PURSUITCORE] ======================================
+	-- 1) Para TODOS los morphs: espejo de vida (healthBridge) + valores
+	--    LobbyGUI que los modulos PursuitCore copiados esperan leer en
+	--    cualquier jugador que toquen. Para personajes TD puro esto es un
+	--    no-op silencioso hasta que un movimiento PursuitCore los toca.
+	-- 2) Para personajes del estandar PursuitCore (Dante y siguientes):
+	--    attach completo del personaje (rig anclado, Stats, caras, host).
+	if pursuitBridge then
+		if pursuitBridge.host then
+			pursuitBridge.host.ensureLobbyGUI(player, characterName)
+		end
+		if pursuitBridge.health then
+			pursuitBridge.health.attach(player)
+		end
+		if pursuitBridge.character and pursuitBridge.character.attach then
+			local isPursuit = false
+			pcall(function()
+				local bridgeFolder = serverScript:WaitForChild("misc"):WaitForChild("pursuitBridge")
+				local standard = require(bridgeFolder:WaitForChild("pursuitStandard"))
+				isPursuit = standard.isPursuitName(characterName)
+			end)
+			if isPursuit then
+				pursuitBridge.character.attach(player, characterName)
+			end
+		end
+	end
+	-- ==================================================================
 
 	takenCharacters[characterName] = player
 end)

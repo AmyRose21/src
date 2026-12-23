@@ -9,6 +9,34 @@ local morphsRemote = remotes:WaitForChild("morphs")
 local signalsFolder = ServerScriptService:WaitForChild("global"):WaitForChild("signals")
 local roundEnded = signalsFolder:WaitForChild("roundEnded")
 
+-- [ESTANDAR PURSUITCORE] Puente al registro de "Personajes de PursuitCore"
+-- (rigs R15 nativos que NO deben ser estabilizados/destruidos por este
+-- sistema). Si el puente no esta instalado, todo funciona como antes.
+local pursuitStandard = nil
+do
+	local gameFolder = ServerScriptService:FindFirstChild("game")
+	if gameFolder then
+		local miscFolder = gameFolder:FindFirstChild("misc")
+		if miscFolder then
+			local bridgeFolder = miscFolder:FindFirstChild("pursuitBridge")
+			if bridgeFolder then
+				local standardModule = bridgeFolder:FindFirstChild("pursuitStandard")
+				if standardModule then
+					local ok, result = pcall(function()
+						return require(standardModule)
+					end)
+					if ok then
+						pursuitStandard = result
+					end
+				end
+			end
+		end
+	end
+end
+if pursuitStandard then
+	print("[RigStabilizer]: Estándar PursuitCore detectado — los personajes PursuitCore conservarán su R15 nativo.")
+end
+
 local activeStabilizers = {}
 
 local R15_PARTS_TO_HIDE = {
@@ -41,6 +69,15 @@ local function stopStabilizerLoop(character: Model)
 end
 
 local function stabilizeRigPhysics(character: Model, player: Player?)
+	-- [ESTANDAR PURSUITCORE] Nunca estabilizar un personaje PursuitCore:
+	-- su rig R15 nativo (Dante y siguientes) se conserva tal cual y solo
+	-- se prepara el proxy del avatar. Doble puerta ademas del chequeo del
+	-- listener, por si alguien llama esta funcion desde otro lado.
+	if pursuitStandard and pursuitStandard.isPursuitCharacter(character) then
+		pursuitStandard.prepareProxy(character, player)
+		return
+	end
+
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local rootPart = character:FindFirstChild("HumanoidRootPart")
 
@@ -169,6 +206,13 @@ morphsRemote.OnServerEvent:Connect(function(player: Player)
 	task.wait(0.3)
 	local char = player.Character
 	if char then
+		-- [ESTANDAR PURSUITCORE] Personaje PursuitCore (rig R15 nativo tipo
+		-- Dante): el detector anti-R15 IGNORA su funcion — solo prepara el
+		-- proxy del avatar y NO toca el rig anidado.
+		if pursuitStandard and pursuitStandard.isPursuitCharacter(char) then
+			pursuitStandard.prepareProxy(char, player)
+			return
+		end
 		local humanoid = char:FindFirstChildOfClass("Humanoid")
 		if humanoid and humanoid.RigType == Enum.HumanoidRigType.R15 then
 			stabilizeRigPhysics(char, player)

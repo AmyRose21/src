@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-22 (Session 8)
+> Last updated: 2026-12-23 (Session 11)
 
 ---
 
@@ -160,3 +160,63 @@
 - [ ] PursuitCore dump kept at `/home/z/my-project/upload/nucleo.rar` +
       extracted at `/home/z/my-project/work/nucleo/` (sandbox may recycle;
       re-extract from upload/ if missing).
+
+
+### Session 11 (2026-12-23) — PursuitCore standard + Dante shipped
+- User request: (1) an standard so the anti-R15 detector ignores PursuitCore
+  characters (Dante first), (2) Dante selectable in the carousel, (3) his
+  FacialExpressions system (they provided the 4-face table). Built on top of
+  the accepted Session 9/10 bridge design; the 5 Session-10 modules were
+  REWRITTEN from scratch (they were never uploaded — no pursuitBridge on
+  GitHub; download/ was recycled with only README.md left).
+- Architecture locked (see CACHE §10.3): graft-not-replace (client captures
+  first character instance everywhere — replacement breaks all closures);
+  avatar=invisible physics proxy, nested rig=visible body welded to HRP;
+  RigConverter bypass via pursuitStandard.prepareProxy; Dante's moves come
+  from the copied InputControl (NO TD ability buttons; abilities/init v58
+  hang for pursuit chars is ACCEPTED by design).
+- Deep-dive findings now in CACHE §10.4: this session's nucleo.rar is a
+  different subset (InputControl+Terminators only); original
+  FacialExpressionsModule semantics decoded; "Downs" = REMAINING downs (not
+  a used-counter) — critical for face reverts; CharModule.SetChar fully
+  mapped; InputControl needs a 1-line patch (PursuitTeam attr) + a
+  ServerRemote RemoteEvent created manually.
+
+## NEW MISTAKES / TOOLS LESSONS (Session 11)
+- TWO SEPARATE tool quirks, disentangled after a false-alarm corruption scare:
+  (1) REAL: the Edit/MultiEdit tool EXPANDS TABS to 8 spaces across the WHOLE
+  file when the target is tab-indented (diff showed 1592 lines for a 66-line
+  change). FIX: `git checkout --` the file and re-apply edits with a Python
+  script using \t strings; `git diff -w` shows the real change instantly.
+  (2) FALSE ALARM: the Bash tool's OUTPUT DISPLAY eats `[<letter>` sequences
+  (ANSI-escape-like), so `seen[model]` DISPLAYS as `seenodel]` and a second
+  rg that prints nothing made me misread which command produced a count.
+  The FILE was never corrupted — proved by file-based Python assertions
+  (strip_code + `in` checks). RULE: never trust displayed output for
+  bracket-sensitive verification; assert from Python reading the file.
+- MultiEdit claimed atomic ("none applied") but edits BEFORE the failing
+  one WERE applied in practice — after a failed MultiEdit, verify the file
+  state per edit before retrying (my retry failed on an already-applied
+  old_str).
+- FindFirstChild IS case-sensitive (that's why the case-insensitive fallback
+  for ServerStorage.characters models exists in morphs).
+- cat >> heredoc appends cleanly (hitReg +103 = exactly the appended block,
+  no rewrite). Prefer append/Python for tab-sensitive files.
+- Scripts CANNOT set .Source at runtime — runtime-created ModuleScripts are
+  impossible; ship stubs as real files (Server/ProfileFolder/DataManager).
+
+## PENDING / NEXT POSSIBLE TASKS (updated Session 11)
+- [ ] User must upload the zip (or apply manually) — then verify on the next
+      fetch that Server/game/misc/pursuitBridge exists on GitHub.
+- [ ] Acceptance tests in GUIA_SESION11 §5 (7 tests) — user runs in Studio.
+- [ ] If user re-uploads the old full dump (with Users movesets), refine
+      Wingbeat/QuickSwing kinematics to 1:1 (current: MakeHitbox(3,6,6 @
+      (0,0,-1), range 10) + DealDamage 20 as documented reconstructions).
+- [ ] Fill animations.dante with real IDs + dummy for selection screen if
+      the user wants the proxy/dummy animated (GUIA §4).
+- [ ] Dante LMS "Double all stun times" NOT yet wired to an LMS hook (no TD
+      LMS trigger found; movesets own their stun visuals) — implement when
+      the user asks or when a TD LMS signal is identified.
+- [ ] Future characters: one entry in pursuitStandard.REGISTRY + morphs
+      characterNames + dataStorage (names/survivors/characters/abilityIcons/
+      characterInfo) + ServerStorage model — that is the whole standard.

@@ -138,6 +138,12 @@ return {
         elseif v4 == "silver" then
             v44.setSilverVariables(v5, v6, v8, v7, v2, v15, v1, v18, v17, v19, v20, v25, v24, v10, v11, v39, v12, v43, v30, v23, v37, v29)
             return
+        elseif v4 == "dante" then
+            -- [NUEVO: PURSUITCORE] Dante no usa el HUD de habilidades del TD:
+            -- sus movimientos (Quick Swing / Wingbeat) vienen del InputControl
+            -- copiado de PursuitCore (clonado al Backpack por pursuitCharacter).
+            -- Este return existe para que require(script["dante"]) nunca falle.
+            return
         else
             if v4 == "blaze" then
                 v44.setBlazeVariables(v15, v5, v6, v7, v8, v2, v19, v17, v21, v18, v16, v20, v1, v25, v24, v10, v43, v45, v34, v11, v30, v23, v26, v12, v29)

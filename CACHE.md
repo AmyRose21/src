@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-22 (Session 8 — PursuitCore dump analysis + new §9)
+> Last updated: 2026-12-23 (Session 11 — PursuitCore standard + Dante shipped; see §10)
 
 ---
 
@@ -369,3 +369,162 @@ Folder not ported). KEY ANSWER to user: yes animations work (anims
 are rbxassetid over correct native rig; AnimHandler uses Animator);
 yes 100% fix possible; "confusion" eliminated by single source of
 truth + one-way re-injection + HasPursuitAdapter discriminator.
+
+
+---
+
+## 10. PURSUITCORE STANDARD + DANTE (Session 11 — SHIPPED, awaiting user upload)
+
+> Delivered as a zip (modified/created files ONLY + this cache + LEARNING +
+> GUIA_SESION11.md). NOT yet on GitHub unless the user uploaded it — check
+> `Server/game/misc/pursuitBridge/` existence on the fresh clone next session.
+
+### 10.1 What was built (this session)
+- **pursuitStandard.luau** — THE "Personajes de PursuitCore" standard:
+  REGISTRY (dante: displayName Dante, containerChild StarterCharacter,
+  hipHeight 1.75, rigYOffset 0, health 100, walk 16, run 30, faces table with
+  the user's 4 face IDs), isPursuitCharacter (tag "pursuitcore" OR name OR
+  registry tag), prepareProxy (avatar direct-children only: hide parts,
+  HRP collide, HipHeight, states off, Animate off, CollisionGroup Player —
+  NO RigBuffer/shrink/5Hz loop), findPursuitRig (preferred child name, then
+  any child Model with R15 Humanoid).
+- **pursuitCharacter.luau** — attach(player, tdName): find rig, PivotTo +
+  WeldConstraint(HRP→rig HRP, "PursuitCoreWeld"), rig parts CanCollide off
+  CanQuery on, rig Humanoid like original CharModule (BreakJointsOnDeath
+  false, Dead/FallingDown/Climbing off, CustomJumpPower or 60, DisplayName,
+  DisplayDistanceType None, Downs=1, Downed=false), Hurtbox part welded to
+  rig HRP, UsernameLabel billboard on rig Head, applyCharacterScripts from
+  the ORIGINAL container into the RIG + DESTROYS the graft-copied
+  CharacterScripts folder on the avatar (wrong context), bridges FIRST then
+  deployInputControl LAST (PursuitTeam attribute race avoided), finally
+  markPursuitCharacter.
+- **pursuitHost.luau** — si-falta: ReplicatedStorage.Remotes (capital R;
+  RemoteEvents DealDamage/LocalVisual/LocalHitbox/Hitmarker/Controller/
+  ActivateLMS/ChangeCam/EscapeOpen/ChooseCharacter/VoiceCommand/Hitstop/
+  DisplayAward/OutdatedFlag/DreamerEffectDisplay + RemoteFunction MakeHitbox),
+  GameData (State "Game", Timer, RoundType "Classic"), Teams
+  Terminator/Users/Zombies (AutoAssignable false), workspace.Players
+  Users/Terminators/Zombies/Spectators; per-player PlayerGui.LobbyGUI
+  (SelectedUser/SelectedTermi/Device) + HasPursuitAdapter +
+  PursuitTeam="Users" attributes. MAKEHITBOX server: Part size/offset
+  clamped (0.1..30, range 0..60) welded to caller HRP, Debris 3s.
+  DEALDAMAGE validator: 0.25s anti-spam, HasPursuitAdapter required, hitbox
+  BasePart descendant of attacker, damage floor+clamp 0..10000, victims via
+  GetPartBoundsInBox with nested-rig resolution (model.Parent fallback),
+  killer-side rule (victim must have tag exe or minion), protection tags,
+  range 25 attacker↔victim → fires pursuitDamageRequested per victim.
+- **healthBridge.luau** — mirror displayPlayers.health(+temporalHealth) →
+  Humanoid.Health; foreign HealthChanged (delta = lastMirror - new > 0) →
+  signal re-inject; __tdMirrorBusy flag; MAX 6 events / 0.5s window;
+  BreakJointsOnDeath=false on attach; detach on AncestryChanged.
+- **statsProvider.luau** — Stats folder on player.Character (the AVATAR,
+  where copied modules look via player.Character): Cooldowns (one
+  NumberValue per moveset child ModuleScript of CharacterMovesets.Users.
+  <Dante> — name = script.Name convention, we never require them),
+  StunTime, IFrames, Sprinting, CanSprintToggle=true, DamageSpeed=1,
+  Carry ObjectValue(nil), TotalDamage, Variables/InSpectator; Humanoid attrs
+  DamageMult=1 DamageAdd=0 Downs=1 Downed=false InChase=false; bridges:
+  TD tag stunned→StunTime=3 / removed→0 (debounce skip if >0), StunTime.
+  Changed>0 → stun.ApplyStun(char, val, nil,nil,nil) once per 0.25s, tag
+  iframes→IFrames=7.
+- **faceBridge.luau** — faces from container's FacialExpressions ModuleScript
+  (case-insensitive ServerStorage.characters lookup) else REGISTRY.faces;
+  target rig Face part + child Decal "Face" (fallback any Decal child);
+  health.Changed decrease>0 → Hurt 3s then revert (Downs>0→Neutral else
+  LastLife, revertToken cancels stale timers); first isDowned=true → Downs
+  1→0 + Hurt+revert; isDead → Dead permanent; attach → Neutral.
+- **rigAdapter.luau** — R6_TO_R15/R15_TO_R6 maps, findCorePart recursive,
+  findEquivalent, loadAnimation (rig Animator first, Animations folder
+  override by name).
+- **Server/ProfileFolder/DataManager.luau** — STUB (Profiles={}, Data={},
+  AwardPointsAndXP noop, GetData nil). Needed at require-time by copied
+  GameModules. NOT auto-required (existence only).
+
+### 10.2 Modified files (exact diffs, tabs preserved)
+- **RigConverter.server.luau** (+44): require pursuitStandard si-falta (do
+  block after roundEnded); guard at top of stabilizeRigPhysics; pursuit
+  branch in the morphs listener (both call prepareProxy + return).
+- **morphs.server.luau** (+66/-1): "dante" in characterNames; si-falta
+  pursuitBridge require block after morphsRemote (character/host/health);
+  case-insensitive selectionDummy fallback; dante {HipHeight 1.75} in
+  outlaikIsDumb; final block before takenCharacters: ensureLobbyGUI +
+  healthBridge.attach for ALL morphs + isPursuitName check →
+  pursuitCharacter.attach.
+- **hitReg.server.luau** (+103 appended): do block creating
+  pursuitDamageRequested si-falta in global/signals + listener: attacker
+  damage stat += ; victim protection tags; chain evasion (consume all) →
+  shield → temporalHealth → health.Value + hitAnimation + setHurtFrame +
+  bloodyHitParticles + wounds reveal. NO melee stun/knockback (movesets do
+  their own visuals; this is the DAMAGE chain only).
+- **dataStorage.luau** (+37): names+=dante; survivors+=dante; characters.
+  dante={-0.2,16,6,30}; animations.dante all 0 (placeholders, documented);
+  abilityIcons danteQuickSwing=93128054651045 danteWingbeat=13456497554.
+- **healthbars/shortcuts.luau** (+5): characterInfo.dante {danteQuickSwing,
+  danteWingbeat, nil, UDim2(-0.03,0,-0.1,0)}.
+- **abilityBasics/init.luau** (+6): elseif v4=="dante" then return (before
+  the blaze else).
+- NEW **abilityBasics/dante/init.luau**: stub returning {setDanteVariables
+  = noop} so require(script["dante"]) never errors.
+
+### 10.3 Architecture decisions (WHY — do not relitigate)
+- GRAFT (avatar=proxy) over REPLACEMENT (player.Character=clone): the whole
+  TD client (animator/abilities/healthbars closures) captures the first
+  character instance; replacing player.Character breaks every captured
+  upvalue. Graft keeps player.Character instance stable across morphs —
+  zero client regressions. PursuitCore fidelity preserved by nesting the
+  original rig inside (like Session 9/10 design).
+- Dante gets NO TD ability buttons: his moves come from the copied
+  InputControl (original UI/keybinds/icons). The abilities/init morphed
+  closure hangs on v58 WaitForChild(arm1...) for pursuit chars — accepted
+  (blocks only that closure; the TD ability HUD simply never appears for
+  him — intended).
+- The copied InputControl needs a 1-LINE patch (team folder via
+  char:GetAttribute("PursuitTeam") or char.Parent.Name) + a ServerRemote
+  RemoteEvent created inside it (lost with dump). Both in GUIA_SESION11 §3.
+- DealDamage validator is killer-side only (victim must be exe/minion):
+  pursuit User moves must never hurt other survivors.
+- DataManager stub is a FILE (Server/ProfileFolder/DataManager.luau),
+  not runtime-created: scripts cannot set .Source at runtime.
+
+### 10.4 Key facts for the next session
+- The user's nucleo.rar THIS session ≠ Session 8's: it now contains ONLY
+  CameraScripts + CharacterMovesets/{InputControl, Terminators} (83 files,
+  NO Users movesets, NO GameModules). GameModules + CharacterDescriptions
+  live in repo's StarterGui/StarterGui.rar (extract at work/startergui/).
+  Users/Dante movesets exist ONLY in the user's Studio copy of PursuitCore
+  (or the old Session 8 zip they still have) — GUIA tells them to copy from
+  Studio. Old full-dump = upload/nucleo.rar was overwritten by the new one.
+- Dante canonical stats (CharacterDescriptions.luau): Health 100, Walk 16,
+  Run 30, LMS "Double all stun times", Quick Swing (stun 1s, cd 22, icon
+  93128054651045), Wingbeat (leap in camera dir; hit terminator ⇒ cd -10s;
+  stun 1.5s; cd 20/30, icon 13456497554).
+- Original FacialExpressionsModule semantics (decompiled, work/startergui/
+  GameModules/FacialExpressionsModule.luau): ChangeExpression(player, expr,
+  dur) server-only; Face decal = Character.Face.Face (Decal).Texture; revert
+  task.delay(dur) → Downs>0 ? Neutral : LastLife. DamageModule line 266
+  calls ChangeExpression(player,"Hurt",3) on damage>0. "Downs" = REMAINING
+  downs (line 290: Downs<=0 ⇒ "Killed" 10pts, else "Downed" 5pts) — NOT a
+  counter of downs used. Our faceBridge maps Downs start=1, first downed
+  ⇒ 0 (TD has 1 down per life).
+- Original CharModule.SetChar (work/startergui/GameModules/CharModule.luau):
+  clone=(skin|container).StarterCharacter:Clone(); SetPrimaryPartCFrame at
+  old char; clone.Name=player.Name; DisplayName; DisplayDistanceType None;
+  CustomJumpPower or 60; BreakJointsOnDeath false; Hurtbox clone+weld;
+  CollisionGroups UserPlayer/TerminatorPlayer; player.Character=clone;
+  UsernameLabel on Head; Universal.CharScripts; applyCharacterScripts;
+  parent workspace.Players[folder]; ChangeCam; states Dead/FallingDown/
+  Climbing off; AutomaticScaling false; wait Stats; require movesets;
+  InputControl clone→Backpack.
+- morphs flow order for pursuit chars: graft re-parents container children
+  into avatar (FacialExpressions ModuleScript NOT grafted — stays in
+  discarded clone; faceBridge reads the ORIGINAL from ServerStorage — same
+  pattern as the original game reading ServerStorage.CharacterFolders).
+- TD init.server.luau auto-requires ALL descendants of Server/game
+  (GetDescendants loop line 13-17) — pursuitBridge modules load at startup;
+  Server/ProfileFolder is NOT under game (existence only, correct).
+- morphs tags order: AddTag(characterName)+AddTag("morphed") happen
+  synchronously BEFORE RigConverter's 0.3s wait — pursuit tag
+  ("pursuitcore" set in attach) is always present when RigConverter checks.
+- The td client "morphed" tag listeners fire for the pursuit char:
+  animator uses animations.dante + characters.dante (both added, no nil
+  errors); healthbars retry uses characterInfo.dante (added).

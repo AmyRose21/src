@@ -271,6 +271,8 @@ local dataTable = {
                 sallyspect = { 132270169506652, 89776928421990, 77436716531210, 119693913286935 }, 
                 
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
+
+        dante = { 93128054651045, 13456497554, 93128054651045, 13456497554 }, -- [NUEVO: PURSUITCORE] iconos oficiales de Dante (Quick Swing / Wingbeat, del juego de origen)
         }, 
 
         characterIconStats = {

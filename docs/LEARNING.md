@@ -3,11 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-11-30 (Session 7 — user committed V5 ("ewe"+"j") and
-> reported "only 1 emerald appears"; root cause = nonexistent global
-> 'emerald' in spawnEmerald killed the spawner thread after spawn #1 when
-> assets have no PrimaryPart. V6 fix built, harness repro 1/7 → 7/7, suite
-> ×5 ALL PASS; V6 zip delivered)
+> Last updated: 2026-12-23 (Session 11)
 
 ---
 
@@ -21,218 +17,256 @@
 3. **Only re-analyze files that were really edited recently** (user side) or,
    in some cases, only the files I previously modified before pulling.
    Do not waste effort re-reading untouched code.
-4. **Investigate completely and keep a registry file** of the work done.
-5. **Maintain CACHE.md** (in English) at all times — update obligatorily
-   every session. Keep it in `docs/`.
-5b. **Write everything learned into LEARNING.md** — successes AND errors.
+4. **Investigate completely and keep a registry file** of the work done so
+   future chats know what each thing does.
+5. **Maintain CACHE.md** (repo knowledge cache, in English) at all times —
+   it is the security net both for new chats and to never lose context.
+   Update it obligatorily every session. Keep it in `docs/`.
+5b. **Write everything learned into LEARNING.md** — successes AND errors, as
+   a memory/learning mode, always improving.
 6. **Verify 100%**: test and test again until fully sure the code works.
-   Be extremely careful with files I modified: check they open without
-   errors and don't break at runtime. Always self-check modified files.
+   Be extremely careful with files I modified: check they open without errors
+   and don't break at runtime. Always self-check modified files.
 
 ## SESSION LOG
 
 ### Session 1 (2026-11-29) — DiagnosticoEscudo removal
-- Removed `StarterGui/client/DiagnosticoEscudo.client.luau`. **APPLIED BY
-  USER** (commit "bn").
+- Removed `StarterGui/client/DiagnosticoEscudo.client.luau` (339 lines,
+  self-contained shield wiring diagnostic). Local commit `1ddc836`, patch
+  delivered as `download/remover-diagnostico-escudo.patch`.
+- **NOT to touch**: HitboxDebugger (different tool), SoulLog (different).
+- **Status**: STILL NOT APPLIED by user (verified again in Session 3).
 
-### Session 2 (2026-11-30) — Hitbox audit + golden rules
-- 7 findings (see CACHE.md §4). Created docs. **Uploaded by user**
-  (commit "ewe", also deleted root zip/rar binaries).
+### Session 2 (2026-11-30) — Hitbox audit + golden rules established
+- User set the golden rules (fetch always, zip only changed files, cache +
+  learning memory, verify 100%).
+- Full hitbox audit delivered (7 findings — see CACHE.md §4). Created
+  docs/CACHE.md + docs/LEARNING.md, delivered in
+  `download/session2-cache-learning.zip`.
+- No game code modified.
 
-### Session 3 (2026-11-30) — Chaos Emeralds deep-dive (analysis only)
-- Found E1 exploit, E2 counter leak, E3 no client collector, E4-E8,
-  dormant config (ENABLE_ROOM_MECHANIC=false).
+### Session 3 (2026-11-30) — "Find the Chaos Emeralds section"
+- User asked to locate the emeralds system. Fresh fetch confirmed user has
+  applied NOTHING yet (DiagnosticoEscudo still on GitHub; my docs not
+  uploaded — so CACHE/LEARNING live only in the zips; regenerate each
+  session from the latest zip + new findings).
+- Deep-dive of `Server/game/mapMechanics/ChaosEmeralds.server.luau` (full
+  1261 lines read) + `Server/EmeraldPulseEffect.server.luau`.
+- Delivered: system map (spawn → client touch → server validation → orbit
+  clone → super form at 7 → emeralds thrown back on end) + 8 findings
+  (CACHE.md §7). Headliners: E1 exploit (remote accepts ANY model → destroys
+  it + inflates counter), E2 counter not reset between rounds, E3 client
+  detection code absent from repo, plus config: system currently DORMANT
+  (ENABLE_ROOM_MECHANIC=false → emeralds never spawn).
+- No game code modified (analysis only; user decides fixes).
 
-### Session 4/4b (2026-11-30) — Emeralds V3/V4 (ring-slot + hardening)
-- Delivered V3 then V4 (hardened boot, pcall shields, boot prints) as zips.
-- User applied V4 in Studio; "game won't start" report from V3 never
-  reproduced statically. Docs uploaded by user (commit ".").
+### Sessions 4-7 (2026-11-30) — Emerald V4→V6 fix cycle + test harness
+- (Recorded previously in docs/LEARNING.md on GitHub, summarized here after
+  the fresh clone; full detail lives in the repo's docs/LEARNING.md.)
+- V5/V6 emerald fixes WERE applied by user (commits "ewe"/"j"/"ok"): turbo
+  spawn, PrimaryPart auto-assign, hardened spawner with pcall+failure cap,
+  missing-asset discard, 1-word bug fixed (`emerald` → `emeraldClone`).
+- docs/CACHE.md + docs/LEARNING.md now EXIST on GitHub (user uploaded them),
+  plus APLICAR_V4/V5/V6 guides. DiagnosticoEscudo removed. Old *.bak
+  backups and docs/testing/ deleted by user in later commits.
 
-### Session 5 (2026-11-30) — Emeralds V5 + full integration suite
-- Fresh fetch: repo still on commit 5d8cc54; V4 game code never committed.
-- User report #1 (start of session): "no emeralds spam, not even in the
-  Test Zone". Root cause found in code semantics: **SPAWN_CHANCE is a
-  PERCENT (roll 1-100 <= chance); V3/V4 shipped SPAWN_CHANCE=1 believing it
-  meant "always" → 1% of rounds → user saw ~nothing.** User actually found
-  this themselves mid-session ("debía ponerla en 100%") and confirmed it.
-- User report #2: **"after grabbing ~3 emeralds, no more can be grabbed"**.
-  V4 source unavailable (never committed) so exact cause unprovable, but
-  V5 makes collection immune to every plausible cause:
-  1. pickSlot anti-repeat pool can empty → `math.random(1, #pool)` with
-     #pool==0 = "interval is empty" ERROR → spawner dies silently after N
-     spawns (N ≈ slot count!). **"3" matches SLOT_MEMORY_SIZE=3 / small
-     slot counts. V5: `if #pool == 0 then pool = slots end` fallback.**
-  2. Touched only armed on primary+aura → touching a decorative part did
-     nothing. V5: Touched armed on ALL parts, CanTouch=true everywhere.
-  3. Any physics/Touched edge case. V5: **PROXIMITY COLLECTOR** (0.3s loop,
-     collects within 6 studs) as an independent second route.
-  4. All failures now SURFACE as `[ChaosEmeralds] ERROR en ...` warns or
-     per-spawn prints — nothing silent anymore.
-- Built **V5** from the repo original (1261 lines → 1792): hardened boot,
-  server-side Touched on all parts, ring-slot replacement with ring
-  respawn (+10s, secured +1/randomized +5 offsets), Test-Zone TURBO (all 7
-  alive, 2s apart, placeholders for missing assets), zero-slot scatter
-  fallback, E1 registry validation, E2 double reset, E4 fiona dedup,
-  E5 whisper/tangle/fiona in Stopped fallback, E6 AssemblyLinearVelocity,
-  E9 fresh thrown emeralds, E10 whisper/tangle canTransform, SPAWN_CHANCE=100,
-  `typeof` for remote instance check, pcall shields on every connection
-  point, boot + per-event diagnostics. rounds.luau V5: EmeraldSlotOccupied
-  skip (secured+randomized) + `[rounds] módulo cargado OK` print.
-- **Built a full headless Roblox-API MOCK HARNESS** (docs/testing/) and ran
-  the REAL V5 script through 11 test groups with the official luau CLI —
-  ALL PASS, including "collect 7 consecutively" (the user's exact bug).
-  This is the strongest verification possible without Studio (Rule 6).
-- Delivered zip: 2 game files + docs (CACHE, LEARNING, APLICAR_V5) +
-  docs/testing/ harness. Awaiting user's Studio test.
-
-### Session 6 (2026-11-30) — Fetch + re-verify V5 vs committed V4
-- Fresh fetch: repo advanced 5d8cc54 → **91ab0ba "ok"** = user committed the
-  V4 game files (ChaosEmeralds 1679 lines, maps with only "test zone"
-  enabled, rounds). That V4 still has **SPAWN_CHANCE=1 (1% of rounds)** —
-  the "peso menor" the user cannot accept. V5 (100 + TURBO) is the fix.
-- Re-verified V5 against the CURRENT repo base (not just the original):
-  `luau-compile` exit 0 on both files, full 11-group integration suite
-  re-run ALL PASS, and a cross-module API audit (maps.get/getName,
-  rounds.inProgress, replication.handleReplication exist in the real
-  modules; soundEffects required but only used for the boot check).
-- v5/rounds.luau vs committed rounds: diff = only whitespace + `HasTag`
-  instance-method API + 2 comments → FUNCTIONALLY IDENTICAL, no regression
-  either way. (V5 zip keeps including it: continuity for the user's paste
-  workflow.)
-- **The `[m` display artifact struck AGAIN (S6)**: sed/python-repr/rg/git-diff
-  all showed `slots[math.random(` as `slotsath.random(` → I nearly
-  "repaired" a healthy file. Saved by COMPUTED checks (`data.find()` = -1
-  vs the "corrupted" line) and by the compile result (exit 0). RULE: when
-  output shows impossible bytes, verify with `data.find/ count` and the
-  compiler — never trust a DISPLAYED line for byte-level decisions, and
-  never copy-paste displayed code into a test file (it bakes the artifact
-  in and false-confirms it).
-- Persisted Luau toolchain at `/home/z/my-project/tools/` so future
-  sessions don't re-download.
-- Rebuilt the delivery zip from the re-verified files + refreshed docs.
-
-### Session 7 (2026-11-30) — V6: the "only 1 emerald" root cause
-- Fresh fetch: repo advanced 91ab0ba → **df3fd31 "ewe" + fb68d18 "j"** = user
-  committed the full V5 (ChaosEmeralds 1792 lines + rounds V5 + docs +
-  testing/). V5 is LIVE in their game — and the report changed: emeralds now
-  START spawning (die rolls fine, turbo fires) but **exactly 1 appears, then
-  nothing**.
-- ROOT CAUSE (single word): in `spawnEmerald()` the primary lookup said
-  `emeraldClone.PrimaryPart or emerald:FindFirstChildWhichIsA("BasePart")`
-  where **`emerald` does not exist in that scope** (it is only a PARAMETER
-  name in other functions: hardenWorldEmerald/armEmeraldTouch/tryCollect/
-  collectEmerald). The sound-loop line runs AFTER the clone is already
-  parented to workspace, so:
-  - assets WITH PrimaryPart → `or` short-circuits, `emerald` never indexed,
-    everything looks fine (why the harness and Test Zone placeholders passed);
-  - assets WITHOUT PrimaryPart (the user's REAL ServerStorage emeralds) →
-    "attempt to index nil with 'FindFirstChildWhichIsA'" → the spawner
-    thread's outer pcall eats the error → thread DEAD → the 1st emerald
-    stays visible forever, the other 6 never spawn. Matches the report 1:1.
-- **WHY THE ENTIRE V5 SUITE MISSED IT**: harness_mocks set `PrimaryPart` on
-  every mock asset, so the buggy line never executed its second operand.
-  Lesson baked into the suite: **V6 driver strips PrimaryPart from all mock
-  assets BEFORE any test ("realistic mode")** — the mock should mimic the
-  user's REAL data (assets usually lack PrimaryPart), not ideal data.
-- **DETECTION LESSON**: `tools/luau-analyze` had flagged `Unknown global
-  'emerald'` + `LocalShadow` all along, but it drowns in ~60 expected
-  Roblox-global warnings (game/warn/Color3...). RULE: after luau-analyze,
-  ALWAYS grep the report for non-Roblox unknown-globals and LocalShadow lines
-  before calling a file clean. The python block-checker alone is NOT enough.
-- **V6 = V5 + 37 lines**: (a) root-cause line uses `emeraldClone`;
-  (b) auto-PrimaryPart on clones at spawn AND at super-form throw-back;
-  (c) spawner loop armored — each spawnEmerald() in its own pcall with a
-  10-consecutive-failure circuit breaker (per-emerald, turbo keeps going);
-  (d) missing-asset names are REMOVED from the spawn queue on normal maps
-  (was: infinite retry starved the other 6);
-  (e) boot print "V6 listo" so the user can see which version is live.
-- Verification: repro harness reproduced the bug EXACTLY (1/7 emeralds +
-  the captured warn text), post-fix 7/7; luau-analyze 0 unknown-globals
-  (was 1); full V6 12-group suite ×5 consecutive runs ALL PASS.
-- Session cut off mid-delivery ("se corte"); this session finished the zip.
+### Session 8 (2026-12-22) — PursuitCore decompiled dump analysis
+- **CRITICAL CONTEXT from user (never forget)**: `nucleo.rar` (and the
+  separate `StarterGui.rar`, a subset of the same dump) = **decompiled
+  PursuitCore**, ANOTHER game (OC asymmetric TD, "Terminators vs Users"),
+  which the user is porting DATA from into their own game. The GitHub repo
+  (AmyRose21/src) = the user's OWN game (Sonic.EXE The Disaster / TD). Do
+  NOT mix them; they share zero filenames/code.
+- Dump facts: extracted with UniversalSynSaveInstance ("Join to Copy
+  Games", lua.expert decompiler). 485 .luau + 122 .json, ~75,5k lines.
+  31 server scripts are placeholder stubs ("[FilteringEnabled] Server
+  Scripts are IMPOSSIBLE to save") — ALL server validation/round/economy
+  logic is MISSING from the dump. Analysis is client-side only.
+- PursuitCore architecture (very different from our repo): remotes =
+  {Controller, MakeHitbox, DealDamage, LocalVisual, LocalHitbox, Hitmarker,
+  ActivateLMS, ChangeCam, EscapeOpen, ChooseCharacter, VoiceCommand,
+  Hitstop, DisplayAward, OutdatedFlag, DreamerEffectDisplay}; state =
+  GameData.State ("Intermission"/"User Select"/"Game"); NO CollectionService
+  tags — everything via `Character.Stats.*` values + `GameData.*` values.
+- Combat model: client calls `MakeHitbox:InvokeServer(size, offset, range)`
+  → gets hitbox → fires `DealDamage:FireServer(hitbox, dmg)`. Client
+  authoritative on DAMAGE VALUE (exploitable — server scripts lost so cannot
+  verify the validation that existed).
+- 13 Users / 7 Terminators / 7 zombie models; special rounds: Normal
+  (7v1), The Disaster (7v1 restricted), IWBTU (1v7 inverted), Super
+  BLOCKBOY World, Versus (6v2). Objective loop = "fuel generators" (FuelModule
+  Carry/Drop, MaxObjectiveCount 7, per-player +1).
+- Full character stat table extracted from CharacterDescriptions.luau
+  (health/walkspeed/runspeed/moves/cooldowns) — delivered in the report
+  (this is the transferable data for the port).
+- Research on PursuitCore controversy/complaints delegated to web-search
+  subagent this session; results went into the Session 8 report (docx).
 
 ## TECHNICAL KNOWLEDGE ACQUIRED
 
-- **SPAWN_CHANCE semantics**: `roll = math.random(1,100); roll <= CHANCE` →
-  CHANCE is a percent. 1 ≠ 100%. Always read the roll math before assuming
-  "chance = 1 means always".
-- **Original triggerSuperForm structure**: unfreeze (WalkSpeed 36), the
-  death watcher, absorb-clone destroy and orbitCenter:Destroy() all live
-  INSIDE `track.Stopped:Connect` (they run when the transform ANIMATION
-  ENDS, not synchronously). The "Super" MARKER sets the Super tag/visuals.
-  → when testing, simulate markers + Stopped; when editing, respect the
-  indentation levels (original 919 `end)` closes the Stopped connect).
-- **Roblox Instance API details verified via harness**: GetChildren returns
-  a snapshot (safe to Destroy while iterating — a LIVE table makes ipairs
-  skip every other element); Clone() must re-point PrimaryPart to the copy;
-  `instance.Parent = nil` needs internal tracking or the old parent link is
-  lost; CollectionService methods are called BOTH colon-style (service, with
-  self) and Instance-method style — mocks must support both.
-- **Luau CLI specifics**: `_G` is READONLY (replace it: `_G = {}` works);
-  `print`/`warn`/`tick`/`task`/`game`/`Instance` etc. must be defined;
-  `typeof` is Roblox-only (define it in mocks); official binaries from
-  luau-lang releases run server scripts headless if the whole API is mocked.
-- **Lua self-reference gotcha**: a table constructor cannot reference the
-  local it is being assigned to (captures the GLOBAL = nil). Declare
-  `local X` first, then `X = { ... X.field ... }`.
-- **`x or y:f()` traps**: if `y` is a typo/nil, the bug only fires when `x`
-  is falsy — tests must cover BOTH branches (asset WITH and WITHOUT
-  PrimaryPart). One more reason to always run luau-analyze and read its
-  non-Roblox lines (see Session 7).
-- Emerald system details: see CACHE.md §7 (V6). EMERALD_NAMES order,
-  SUPER_LMS_MUSIC per char, orbit rig (OrbitCenter + Motor6D + Weld,
-  radius 4.5, Heartbeat bobbing), pooled `_G.globalEmeraldsCollected`.
-- `docs/testing/` harness run pattern:
-  `cat harness_mocks.luau <script> driver_v5.luau | luau` — success signal
-  is the deliberate `error("SUITE COMPLETA: TODO OK")`.
+- Repo is a **Rojo-style Luau source** for a Sonic.EXE survival game, but
+  `GuardiaSoulHub.project.json` maps only a subset; top-level
+  `Server/*.server.luau` effect scripts have no visible mapping — user has
+  another sync setup in Studio.
+- REAL hitbox system ≠ `Server/Main/Hitbox.luau` (11-line raycast wrapper).
+  Real: hitReg.server.luau (melee M1) + per-ability `.Touched` handlers +
+  spatial queries + hazard polling.
+- State machine = CollectionService tags + displayPlayers folders +
+  attributes (EpitaphActive, IsAmyPrime, IsSuperForm, Collected...).
+- `[FIX ...]` comment blocks document each patch's intent — keep convention.
+- `meta.json` `"Disabled": true` neutralizes debug scripts (HitboxDebugger).
+- Emerald system details: EMERALD_NAMES order, SUPER_LMS_MUSIC per char,
+  OrbitCenter + Motor6D + Weld orbit rig (radius 4.5, Heartbeat bobbing),
+  collect = destroy real + clone visual from ServerStorage assets,
+  `_G.globalEmeraldsCollected` pooled server-wide, super freeze → anim
+  markers ("No music", "Super") → recolor part-name lists → FX trio
+  (SuperGlow/SuperSparkles/SuperLight) → WalkSpeed 36.
+- Characters without custom super visuals (music only): amy, fiona, sally*,
+  eggman. Whisper/tangle borrow silver visuals (marker path only — E5 bug).
 
 ## MISTAKES / ERRORS TO AVOID (accumulated)
 
 - Don't run broad ripgrep over the repo root without excluding binary
-  archives (zip/rar) — 120s timeout hang (Session 2). (Binaries were
-  deleted from the repo by the user in commit "ewe".)
-- Don't confuse the three diagnostic systems: DiagnosticoEscudo (removed),
-  HitboxDebugger (disabled), SoulLog.
+  archives (zip/rar) — 120s timeout hang (Session 2).
+- Don't confuse the three "diagnostic" systems: DiagnosticoEscudo (shield,
+  removal pending), HitboxDebugger (hitboxes, disabled), SoulLog (logging).
 - Don't rely on GitHub API from sandbox (rate limit) — clone instead.
-- A fresh clone WIPES previous session's docs/ — regenerate CACHE/LEARNING
-  from context + the latest zip before delivering (remembered S3, S5).
-- When reading huge files, use persisted-output reads with offset/limit.
-- Never suggest pushing with credentials; always provide files/zip +
+- A fresh clone WIPES previous session's docs/ folder in the sandbox —
+  always regenerate CACHE.md/LEARNING.md from context + latest zip contents
+  before delivering (remembered this in Session 3).
+- When reading huge files, Read tool saves them to a persisted-output .txt —
+  read that file in chunks with offset/limit instead of re-reading original.
+- `emeraldCollected` has NO client-side firer in the repo — don't assume the
+  repo is complete; assets in Studio may carry their own scripts (E3).
+- Never suggest pushing with credentials; always provide patch or
   GitHub-UI instructions.
-- The Read tool renders tabs as 8 spaces and CANNOT be trusted for
-  whitespace — use `sed -n 'Np' | cat -A` for ground truth before
-  string-anchored edits (S4/S5 lesson, hit again in S5: two patch batches
-  failed on anchors and silently wrote NOTHING — always check the tool
-  exit + re-verify after every patch batch).
-- The bash/IM pipeline eats `[m` as an ANSI escape: `children[math.random(`
-  DISPLAYS as `childrenath.random(`. It's a display artifact, not
-  corruption (confirmed S4b, again in S5). **S6 near-miss: verify with
-  `find()`/`count()` (computed values can't be mangled) and `luau-compile`
-  BEFORE treating displayed "corruption" as real; NEVER test-compile text
-  copied from a displayed line.**
-- Python patch scripts must be saved to scripts/ and asserted (count==1)
-  per anchor; on AssertionError NOTHING is written — re-apply missing
-  replacements against the CURRENT file.
-- In the harness, keep the test character's HRP FAR (>6 studs) except in
-  the instant of a deliberate touch: the V5 proximity collector otherwise
-  auto-collects everything (it once made T8's pacing assertions fail).
-- A test character with humanoid.Health=0 makes the super-form watcher
-  exit instantly → E9 throws 7 emeralds mid-test. Reset Health=100 at the
-  start of every section that collects emeralds.
 
 ## PENDING / NEXT POSSIBLE TASKS
 
-- [ ] User applies V6 in Studio (1 file: ChaosEmeralds, replaces the V5
-      paste in place — same class/Script, same location) and confirms 7/7
-      emeralds in Test Zone. Their GitHub already carries V5 ("ewe"+"j");
-      after V6 works they can commit it (suggested message: "V6 fix 1 esmeralda").
-- [ ] If Output shows any `[ChaosEmeralds] ERROR ...` line: copy it verbatim —
-      with the V6 armor every failure is now loud and pinpointed.
-- [ ] If anything still fails: the Output now tells exactly which piece
-      (ARRANQUE / slots / assets / ERROR warns) — ask for that line.
-- [ ] E8 design question still open: emerald counter is SERVER-WIDE pooled
-      (whoever grabs the 7th transforms). Confirm intended.
+- [x] Verify DiagnosticoEscudo actually removed on GitHub (Session 1 carry)
+      — DONE Session 8: file gone from repo (commits "ewe"/"j").
+- [ ] Emerald fixes E1-E6: V5/V6 applied by user (see docs/CACHE.md §7
+      update); E1 remote validation + E2 counter reset reportedly included
+      in the applied versions — do a diff pass next session if user asks.
+- [ ] Ask user whether pooled server-wide emerald counter (E8) is intended.
 - [ ] Hitbox fixes from Session 2 still on the table (debugger FireServer,
       LOS check, Server/Main cleanup, Bomb.luau .connect).
-- [ ] Production pass: once emeralds behave, set DEBUG_SPAWNS=false.
 - [ ] Keep CACHE.md §5 updated with every applied/unapplied change.
+- [ ] PursuitCore port (Session 8): user wants to transfer character data
+      (stats/moves/cooldowns from CharacterDescriptions.luau) into their
+      Sonic.EXE TD. Next possible step: design the conversion table
+      PursuitCore→TD (e.g. Dante→survivor kit, Blankstare→EXE killer kit)
+      and adapt the fuel-generator objective loop to TD rounds.
+- [ ] PursuitCore dump kept at `/home/z/my-project/upload/nucleo.rar` +
+      extracted at `/home/z/my-project/work/nucleo/` (sandbox may recycle;
+      re-extract from upload/ if missing).
+
+
+### Session 11 (2026-12-23) — PursuitCore standard + Dante shipped
+- User request: (1) an standard so the anti-R15 detector ignores PursuitCore
+  characters (Dante first), (2) Dante selectable in the carousel, (3) his
+  FacialExpressions system (they provided the 4-face table). Built on top of
+  the accepted Session 9/10 bridge design; the 5 Session-10 modules were
+  REWRITTEN from scratch (they were never uploaded — no pursuitBridge on
+  GitHub; download/ was recycled with only README.md left).
+- Architecture locked (see CACHE §10.3): graft-not-replace (client captures
+  first character instance everywhere — replacement breaks all closures);
+  avatar=invisible physics proxy, nested rig=visible body welded to HRP;
+  RigConverter bypass via pursuitStandard.prepareProxy; Dante's moves come
+  from the copied InputControl (NO TD ability buttons; abilities/init v58
+  hang for pursuit chars is ACCEPTED by design).
+- Deep-dive findings now in CACHE §10.4: this session's nucleo.rar is a
+  different subset (InputControl+Terminators only); original
+  FacialExpressionsModule semantics decoded; "Downs" = REMAINING downs (not
+  a used-counter) — critical for face reverts; CharModule.SetChar fully
+  mapped; InputControl needs a 1-line patch (PursuitTeam attr) + a
+  ServerRemote RemoteEvent created manually.
+
+## NEW MISTAKES / TOOLS LESSONS (Session 11)
+- TWO SEPARATE tool quirks, disentangled after a false-alarm corruption scare:
+  (1) REAL: the Edit/MultiEdit tool EXPANDS TABS to 8 spaces across the WHOLE
+  file when the target is tab-indented (diff showed 1592 lines for a 66-line
+  change). FIX: `git checkout --` the file and re-apply edits with a Python
+  script using \t strings; `git diff -w` shows the real change instantly.
+  (2) FALSE ALARM: the Bash tool's OUTPUT DISPLAY eats `[<letter>` sequences
+  (ANSI-escape-like), so `seen[model]` DISPLAYS as `seenodel]` and a second
+  rg that prints nothing made me misread which command produced a count.
+  The FILE was never corrupted — proved by file-based Python assertions
+  (strip_code + `in` checks). RULE: never trust displayed output for
+  bracket-sensitive verification; assert from Python reading the file.
+- MultiEdit claimed atomic ("none applied") but edits BEFORE the failing
+  one WERE applied in practice — after a failed MultiEdit, verify the file
+  state per edit before retrying (my retry failed on an already-applied
+  old_str).
+- FindFirstChild IS case-sensitive (that's why the case-insensitive fallback
+  for ServerStorage.characters models exists in morphs).
+- cat >> heredoc appends cleanly (hitReg +103 = exactly the appended block,
+  no rewrite). Prefer append/Python for tab-sensitive files.
+- Scripts CANNOT set .Source at runtime — runtime-created ModuleScripts are
+  impossible; ship stubs as real files (Server/ProfileFolder/DataManager).
+
+## PENDING / NEXT POSSIBLE TASKS (updated Session 11)
+- [ ] User must upload the zip (or apply manually) — then verify on the next
+      fetch that Server/game/misc/pursuitBridge exists on GitHub.
+- [ ] Acceptance tests in GUIA_SESION11 §5 (7 tests) — user runs in Studio.
+- [ ] If user re-uploads the old full dump (with Users movesets), refine
+      Wingbeat/QuickSwing kinematics to 1:1 (current: MakeHitbox(3,6,6 @
+      (0,0,-1), range 10) + DealDamage 20 as documented reconstructions).
+- [ ] Fill animations.dante with real IDs + dummy for selection screen if
+      the user wants the proxy/dummy animated (GUIA §4).
+- [ ] Dante LMS "Double all stun times" NOT yet wired to an LMS hook (no TD
+      LMS trigger found; movesets own their stun visuals) — implement when
+      the user asks or when a TD LMS signal is identified.
+- [ ] Future characters: one entry in pursuitStandard.REGISTRY + morphs
+      characterNames + dataStorage (names/survivors/characters/abilityIcons/
+      characterInfo) + ServerStorage model — that is the whole standard.
+
+### Session 12 (2026-12-23) — Dante selection ghost: structure mismatch
+- User reported DANTE "selects but nothing happens". Asked for their Studio
+  tree: they built Folder "Dante"{FacialExpressions} + Model "Dante"(rig) as
+  SIBLINGS — a reasonable reading of the guide, but NOT the container layout
+  the code expected. The case-insensitive resolver picked the Folder (first in
+  creation order) -> morph tagged+hid the avatar with NO rig inside -> ghost.
+  LESSON: never assume the user's Studio matches the documented layout. Make
+  every resolver accept ALL reasonable layouts (resolver function, not a
+  lookup), and give VISIBLE feedback on failure (selectionError child).
+- Discovered the TD client's NATIVE selectionError recovery: buttons reappear
+  if the character gains a child named "selectionError". All server rejection
+  paths were silent `return`s (stuck screen). Our pursuit failures now use it.
+- Per-character client tables are CRASH VECTORS when adding a character: the
+  v67 heights table in selection/init.luau is used UNGUARDED for survivors
+  (Vector3.new(0, v67[char], 0) -> error). lilac was missing too (pre-existing
+  bug, fixed as a bonus). LESSON: when porting a character, grep EVERY client
+  table that contains the newest existing character (sallyspect/lilac) —
+  that's the complete checklist of places a new name must appear.
+- The selection stage dummy contract: "<tag> dummy" in
+  ReplicatedStorage.dummies.selection with HumanoidRootPart + "controller"
+  (AnimationController). Server-side si-falta provisioning + 30s retry loop
+  (init.server requires modules concurrently BEFORE morphs moves
+  workspace.characters -> ServerStorage).
+- TOOLING BUG (mine): my patcher's "already applied" skip check requires the
+  OLD marker to be gone — but banner-insertions (insert BEFORE a still-present
+  comment) leave the marker in place, so re-runs inserted resolveParts THREE
+  times. Caught it by counting `^function standard\.` after patching. FIX:
+  dedupe script + ALWAYS count function definitions / key markers after
+  multi-run patching. Luau would even accept it silently (last definition
+  wins) — the structure validator can NOT catch semantic duplication.
+- Python patcher style: build strings with an L(*parts) join helper; NEVER
+  chain `T + "..."` across physical lines (implicit concat only merges
+  adjacent LITERALS) and never mix Lua's `..` into Python expressions.
+- GetChildren order = creation order; duplicate names resolve to first
+  created. The rig Model was created AFTER the Folder -> always lost. Never
+  trust name-only resolution when a user can create same-named siblings.
+
+## PENDING / NEXT POSSIBLE TASKS (updated Session 12)
+- [ ] User applies Session-12 zip; verify on next fetch / user feedback that
+      selecting DANTE morphs correctly (acceptance tests GUIA_SESION12 §5).
+- [ ] If user's Dante rig still not found: check WHERE the Folder+Model live
+      (must be inside the characters folder — workspace.characters in Studio
+      OR ServerStorage.characters after runtime move) and the exact names.
+- [ ] Dante selection dummy is STATIC (animations.dante = 0 placeholders) —
+      fill real IDs from the user's PursuitCore copy if they want it animated.
+- [ ] Dante LMS "Double all stun times" still unwired (no TD LMS signal).
+- [ ] Future pursuit characters: REGISTRY entry + PURSUITCORE_NAMES in
+      morphs + characterNames + client tables checklist (see LEARNING S12:
+      grep-for-newest-character method) — resolveParts handles the rest.

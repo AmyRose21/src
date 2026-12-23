@@ -23,6 +23,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local standard = {}
 
@@ -117,6 +118,125 @@ function standard.findPursuitRig(character: Instance?): Model?
 		end
 	end
 	return nil
+end
+
+-- [RESOLUCION ROBUSTA v1.1 — SESION 12] ====================================
+-- Resuelve las piezas de un personaje PursuitCore desde ServerStorage.characters
+-- aceptando TODAS las estructuras razonables de Studio:
+--   A) Un contenedor "Dante" { FacialExpressions, StarterCharacter (rig), CharacterScripts? }
+--   B) HERMANOS con el mismo nombre (la estructura REAL del usuario):
+--         Dante (Folder) { FacialExpressions }  +  Dante (Model = rig R15)
+--   C) Un Model "Dante" (el rig) con FacialExpressions adentro.
+-- Devuelve { rig = Model?, container = Instance?, facesModule = ModuleScript? }
+-- o nil si el nombre no esta registrado / no existe la carpeta characters.
+-- NOTA: FindFirstChild es case-sensitive y NO distingue Folder de Model: con dos
+-- hijos llamados igual gana el primero en orden de creacion (el Folder). Esta
+-- funcion es la UNICA fuente de verdad del puente — no busques el rig a mano.
+function standard.resolveParts(tdName: string?): any
+	if not tdName then
+		return nil
+	end
+	local config = standard.getConfig(tdName)
+	if not config then
+		return nil
+	end
+	local charactersFolder = ServerStorage:FindFirstChild("characters")
+	if not charactersFolder then
+		warn("[PursuitCore] ServerStorage.characters no existe. Coloca el modelo de " .. tdName .. " ahi (o dentro de workspace.characters, que el juego lo mueve a ServerStorage al iniciar).")
+		return nil
+	end
+
+	-- Guarda de ambiguedad: dos carpetas characters rompen TODOS los lookups.
+	local duplicates = 0
+	for _, child in ipairs(ServerStorage:GetChildren()) do
+		if child.Name == "characters" then
+			duplicates = duplicates + 1
+		end
+	end
+	if duplicates > 1 then
+		warn("[PursuitCore] ServerStorage tiene " .. duplicates .. " carpetas llamadas characters. Solo la primera se usa; elimina la duplicada (creada a mano) o ningun personaje podra seleccionarse.")
+	end
+
+	local matches = {}
+	for _, child in ipairs(charactersFolder:GetChildren()) do
+		if string.lower(child.Name) == string.lower(tdName) then
+			table.insert(matches, child)
+		end
+	end
+
+	local preferred = config.containerChild or "StarterCharacter"
+	local function isRigModel(m: any): boolean
+		return m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") ~= nil
+	end
+
+	local parts: any = { rig = nil, container = nil, facesModule = nil }
+
+	-- Layout A: el rig es un HIJO de uno de los matches (nombre preferido...)
+	for _, m in ipairs(matches) do
+		if not parts.rig then
+			local inner = m:FindFirstChild(preferred)
+			if inner and isRigModel(inner) then
+				parts.rig = inner
+				parts.container = m
+			end
+		end
+	end
+	-- (...o cualquier hijo Model con Humanoid, si el nombre preferido falta).
+	for _, m in ipairs(matches) do
+		if not parts.rig then
+			for _, child in ipairs(m:GetChildren()) do
+				if child:IsA("Model") and isRigModel(child) then
+					parts.rig = child
+					parts.container = m
+					break
+				end
+			end
+		end
+	end
+	-- Layout B/C: uno de los matches ES el rig.
+	if not parts.rig then
+		for _, m in ipairs(matches) do
+			if isRigModel(m) then
+				parts.rig = m
+				parts.container = m
+				break
+			end
+		end
+	end
+	-- Layout B: si un hermano (p.ej. el Folder) tiene FacialExpressions o
+	-- CharacterScripts, es un contenedor mejor que el propio rig.
+	for _, m in ipairs(matches) do
+		if m ~= parts.rig and (m:FindFirstChild("FacialExpressions") or m:FindFirstChild("CharacterScripts")) then
+			parts.container = m
+			break
+		end
+	end
+
+	-- FacialExpressions: primero en el contenedor, luego en cualquier match.
+	local function facesIn(m: any): any
+		if not m then
+			return nil
+		end
+		local f = m:FindFirstChild("FacialExpressions")
+		if f and f:IsA("ModuleScript") then
+			return f
+		end
+		return nil
+	end
+	parts.facesModule = facesIn(parts.container)
+	if not parts.facesModule then
+		for _, m in ipairs(matches) do
+			parts.facesModule = facesIn(m)
+			if parts.facesModule then
+				break
+			end
+		end
+	end
+
+	if not parts.rig then
+		warn("[PursuitCore] resolveParts: ningun Model con Humanoid llamado " .. tdName .. " en ServerStorage.characters. Estructuras validas: (A) contenedor Dante { FacialExpressions + StarterCharacter }, (B) Folder Dante { FacialExpressions } + Model Dante (rig) como hermanos, (C) Model Dante (rig).")
+	end
+	return parts
 end
 
 -- [PREPARAR EL PROXY] TD-native preparation of the player's ORIGINAL avatar

@@ -3,11 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-11-30 (Session 7 — fetched: user committed V5 as "ewe"
-df3fd31 + "j" fb68d18; user reported "only 1 emerald appears, no more".
-Root cause found & fixed in V6: nonexistent global 'emerald' in spawnEmerald
-killed the spawner thread right after the 1st spawn when the asset has no
-PrimaryPart. V6 delivered + full suite re-verified 5x)
+> Last updated: 2026-12-23 (Session 11 — PursuitCore standard + Dante shipped; see §10)
 
 ---
 
@@ -15,309 +11,609 @@ PrimaryPart. V6 delivered + full suite re-verified 5x)
 
 - **Game**: Sonic.EXE-style survival horror round game (Roblox).
 - **Repo**: https://github.com/AmyRose21/src (owner: AmyRose21)
-- **Rojo project file**: `GuardiaSoulHub.project.json` (maps only a SUBSET;
-  the bulk of Server/ and StarterGui/ is synced by other means — user has
-  another setup in Studio. Top-level `Server/*.server.luau` effect scripts
-  have no visible mapping).
-- **Code comments**: Spanish. User speaks Spanish; replies in Spanish, but
-  CACHE.md and LEARNING.md are in English (user request). They live in
-  `docs/` of the repo (user uploads them from the zips).
-- **Default branch**: `main`. GitHub API rate-limits from sandbox: use
-  `git clone --depth 50`.
-- **Indentation**: MOST files TABS; `rounds.luau` uses 8-SPACES;
-  ChaosEmeralds has mixed history (was tabs; V5's new blocks are tabs).
-- **Rojo mapping covers ONLY**: SSS HammerGuardServer + modules + SoulLog;
-  StarterPlayerScripts HammerGuardClient + GUIHub_v3; SoulLogClient.
-  `Server/game/rounds.luau` and ALL of mapMechanics are NOT in the project —
-  the user syncs them manually into Studio. Never assume repo layout ==
-  live Studio tree; the Output is ground truth.
-- **`Server/game/init.server.luau`** = tiny bootstrap: pcall-requires every
-  ModuleScript among `script:GetDescendants()`.
-- **`rounds.luau` is a ModuleScript** and SELF-STARTS at first require
-  (line ~1263 `task.spawn(rounds.startIntermissionLoop)`; V4+ adds a boot
-  print right before it). Required by MANY scripts — if its body fails at
-  require time, the whole game stops starting.
-- **Git history (Session 7 fetch)**: 66a6781 (initial) → 6547801 "bn"
-  (DiagnosticoEscudo removed, S1 applied) → de1a7d2 "ewe" (root CACHE.md +
-  LEARNING.md uploaded) → 5d8cc54 "." (docs/ uploaded) → 91ab0ba "ok" (V4
-  game code, SPAWN_CHANCE=1) → **df3fd31 "ewe" + fb68d18 "j" (NEW in S7):
-  USER COMMITTED V5 — ChaosEmeralds V5 (1792 lines, SPAWN_CHANCE=100,
-  TEST_ZONE_TURBO, proximity collector, E1-E10), rounds.luau V5 (12 lines,
-  HasTag API), docs/ updated (CACHE/LEARNING/APLICAR_V5) + docs/testing/
-  (harness_mocks + driver_v5) all pushed. The V5 game code was correct
-  EXCEPT for one latent bug that V6 fixes (see §7a).**
+- **Rojo project file**: `GuardiaSoulHub.project.json` (maps only a SUBSET of
+  the repo: HammerGuardServer, HammerGuardService, SoulLog, HammerGuardClient,
+  GUIHub_v3, SoulLogClient). Most of `Server/` and `StarterGui/` is synced by
+  other means (or pasted manually in Studio) — DO NOT assume the project.json
+  is the full truth. Top-level `Server/*.server.luau` files (e.g.
+  EmeraldPulseEffect, FireTornadoEffect, AmyPrimeDeathSoul) have no visible
+  mapping — user has another sync setup in Studio.
+- **Language of code comments**: Spanish. User speaks Spanish; replies in
+  Spanish, but CACHE.md and LEARNING.md are in English (user request).
+- **Default branch**: single `main`. GitHub API rate-limits from sandbox:
+  use `git clone` instead. History now 8 commits (Initial → "ok" ae50753).
+- **AS OF SESSION 8 (2026-12-22)**: user HAS applied the emerald V5/V6 cycle
+  (commits "ewe"/"j"/"ok"), uploaded docs/CACHE.md + docs/LEARNING.md +
+  APLICAR_V4/V5/V6 guides, removed DiagnosticoEscudo, deleted old *.bak
+  backups + docs/testing/, removed src.rar & otros archivos.zip binaries.
+  ALSO: repo root now has `StarterGui/StarterGui.rar` (user-uploaded copy of
+  the PursuitCore dump subset — EXCLUDE from searches).
+- **SOURCE-GAME DUMP (never confuse with this repo)**: user is porting data
+  from **PursuitCore**, a decompiled Roblox game (extracted with
+  UniversalSynSaveInstance "Join to Copy Games" / lua.expert). Local files:
+  `upload/nucleo.rar` (full dump) + `upload/StarterGui.rar` (subset with
+  identical GameModules/GameData). Extract at `work/nucleo/` &
+  `work/StarterGui/`. Full map of that game: see §9.
 
 ## 2. DIRECTORY MAP (quick locator)
 
 | Path | What it is |
 |---|---|
-| `Server/Main/` | Legacy init. `Hitbox.luau` = tiny raycast wrapper (NOT the real hitbox system). `init.server.luau` = leftover dev handler ('Xiangling') — Session 2 finding, still unfixed. |
-| `Server/game/rounds.luau` | Round loop, red-ring spawner (every 30s: secured +1 / randomized +5, asset `ServerStorage.assets["red ring"]`), match end, Final Escape. **V5: spawner skips slots tagged `EmeraldSlotOccupied` + boot print `[rounds] módulo cargado OK`.** |
-| `Server/game/mapMechanics/ChaosEmeralds.server.luau` | **Chaos Emeralds system V5** (see §7). Hardened boot, pcall shields, server-Touched + PROXIMITY collection, ring-slot replacement, Test-Zone turbo, full Output diagnostics, orbit clones, super form, throw-back. |
-| `docs/APLICAR_V5.md` | Spanish step-by-step application guide (class/location checklist, expected Output lines, kill-switches). |
-| `docs/testing/` | **NEW S5**: full Roblox-API mock harness + integration test suite that runs the REAL V5 script headless with the official `luau` CLI (see §8). |
-| `Server/EmeraldPulseEffect.server.luau` | Decorative pulsing auras for emeralds (expects children `PulsingAura` + `ChaosEmerald` per model; watches workspace.ChildAdded). Purely visual; harmless if absent. |
-| `Server/game/maps.luau` | `maps.get(true)` → current map INSTANCE (finds by name in workspace.game.currentMap); `maps.getName()` → name string. Map instance `.Name` = map name. `rollRandom` respects `disabled`; **"test zone" is `disabled = true`** (line ~105) — only reachable via TEST_MAP override or manual enable. `TEST_MAP` at line ~282 (nil by default). |
-| `Server/game/actions.server.luau` | Actions remote handlers incl. `ringCollected` (red-ring curse; validates name=="red ring" + ≤12 studs). |
-| `Server/game/misc/hitReg.server.luau` | Melee M1 hit registration (Session 2 findings: desyncMargin 30 + no LOS — still unfixed). |
-| `Server/game/abilities/` | One file per character + thiefAbilities/thiefHelpers/SpellThief. |
-| `Server/admin/` | Admin commands + moderation GUI (modPanelOLD = legacy). |
-| `StarterGui/client/` | Main client bundle (~40 modules wired via setter injection). |
-| `StarterGui/client/secondary/objects.luau` | Client map objects: springs, rings. Re-wires re-parented rings via DescendantAdded — that's why the emerald ring-slot destroy/respawn is safe. |
-| `docs/` | *.bak backups, LEEME notes, CACHE.md, LEARNING.md, APLICAR_*.md, testing/. |
+| `Server/Main/` | Legacy/init server. `Hitbox.luau` = tiny raycast wrapper (NOT the real hitbox system). `init.server.luau` = leftover dev/test remote handler ('Xiangling' sound) — no nil checks, no cooldown. |
+| `Server/game/` | THE core game: rounds, stunning, hitReg, abilities, mapMechanics, misc systems. |
+| `Server/game/misc/hitReg.server.luau` | **Melee M1 hit registration** (server). Validates client `hitReg` remote: distance + lag comp, cooldown 0.3s, iframes/dead/downed, teamVsTeam, blocking (incl. directional Salle hammer), Epitaph delayed hit, decoy 0-damage mirror. |
+| `Server/game/abilities/` | One file per character: amy, sonic, shadow, tails, knuckles, rouge, blaze, cream, silver, sally, eggman, metalsonic, vanilla, others (spindash/choke/charge for EXEs), thiefAbilities + thiefHelpers + SpellThief (stolen-ability system). |
+| `Server/game/stunning.luau` | Stun/damage/knockback engine. `ExeIframeBlocks`, `MirrorDecoyDamage`. |
+| `Server/game/tortureState.luau` | Shadow-health "torture" system fed by hitReg points. |
+| `Server/game/mapMechanics/` | hillFlooding, hazardWatchdog (buzzsaw + laser doors, 0.25s polling), hazardChain, springHandler_HILLTOP, **ChaosEmeralds.server.luau** (see §7). |
+| `Server/game/rounds.luau` | Round loop. Ring hitboxes (dullRing/exeRedRing/escapeRing) via Touched. |
+| `Server/game/misc/` | hitReg, DummySpawnerSystem (`_G.GetPlayerProxy` Studio-only), DarkFlash, AdminStickyChaos, StandShareSystem. |
+| `Server/EmeraldPulseEffect.server.luau` | Visual pulse auras for the 7 emeralds (expects children `PulsingAura` + `ChaosEmerald` inside each emerald model; 0.03s tween-less polling loop; hooks workspace.ChildAdded). |
+| `Server/admin/` | Admin commands + moderation GUI (modPanelOLD = legacy, moderationGui = current). |
+| `StarterGui/client/` | Main client bundle (compiled-style `init.client.luau` wires ~40 modules via setter injection). |
+| `StarterGui/client/secondary/objects.luau` | Client map-object logic: springs, rings (Touched → `actions:FireServer("ringCollected", model)`). NOTE: contains NO emerald detection. |
+| `StarterGui/client/HitboxDebugger.client.luau` | DEBUG visualizer. Fires real `hitReg:FireServer(victim)` on touch. **Neutralized by `HitboxDebugger.meta.json` `Disabled: true`** — keep disabled in production. |
+| `Client/` | Second client area (GUIHub, antiDex, antiDecompile, cleanup). GUIHub button table at line ~63 maps debug tools (`ownerSolo = true`). |
+| `docs/` | Backups (*.bak), LEEME notes. CACHE.md + LEARNING.md belong here (user must upload). |
+| `otros archivos.zip`, `src.rar` | Binaries at repo root — EXCLUDE from searches (rg over them hangs the sandbox). |
 
 ## 3. CORE ARCHITECTURE FACTS
 
 - **Remotes** (`ReplicatedStorage.remotes`): abilities, actions, hitReg,
   morphs, gameStats, expressions, headRotation, blink, replication, infect,
   abilityCooldowns, movement, playerSounds, unreliableReplication.
-- **State = CollectionService TAGS** on character Models: `exe`, `decoy`,
-  `in-game`, `iframes`, `invincibility`, `dead`, `downed`, `stunned`,
-  `blocking`, `team1/2`, `alive`, `survivor`, `Super`, per-char tags
-  (sonic, shadow, amy, sally*, fiona, whisper, tangle, metalsonic...).
-  Attributes: `EpitaphActive`, `IsAmyPrime`, `IsSuperForm`, `Collected`,
-  `DamageDealtReduced`, `HammerOrientation`.
-- **displayPlayers** (ReplicatedStorage): per-player stat folders.
-- **Debounces**: spindash 0.25s, charge 2s, hitReg global 0.3s.
-- **IMPORTANT API style**: this repo calls service methods BOTH ways —
-  `CollectionService:HasTag(inst, tag)` (colon, service) AND
-  `instance:HasTag(tag)` (Instance method). Both are valid in Roblox.
-- **Ring system structure** (per map): `map.default.rings.secured` /
-  `rings.randomized` folders contain spawn-point Parts; the rounds spawner
-  parents "red ring" models INTO those Parts (secured +1 Y, randomized +5 Y).
-- **triggerSuperForm structure (CRITICAL, learned S5)**: the ORIGINAL code
-  puts `if anim then anim:Destroy() end`, `humanoid.WalkSpeed = 36`,
-  `JumpPower = 75`, the DEATH WATCHER task.spawn, the absorb-clone destroy
-  and `orbitCenter:Destroy()` ALL INSIDE the `track.Stopped:Connect(...)`
-  handler (indentation level 2 tabs, connect closes at "end)" 1 tab —
-  original line 919). I.e. the unfreeze/watcher only run when the transform
-  ANIMATION ENDS, not synchronously. The "Super" marker handler sets the
-  Super tag + visuals + music; track.Stopped is the completion path.
-- **`_G.` globals**: `LogGameEvent`, `globalEmeraldsCollected` (emerald
-  counter — reset at round start AND end since V5/E2), `CastCustomLoadoutSpell`,
-  `GetPlayerProxy`.
+- **Character state = CollectionService TAGS**: `exe`, `decoy`, `in-game`,
+  `iframes`, `invincibility`, `dead`, `downed`, `stunned`, `blocking`,
+  `team1`, `team2`, `alive`, `survivor`, `turret`, `Super`, per-character
+  tags (`sonic`, `shadow`, `amy`, `sally`, `sallytrue`, `sallyspect`,
+  `fiona`, `whisper`, `tangle`, `metalsonic`, ...).
+  Attributes: `EpitaphActive`, `IsAmyPrime`, `IsSuperForm`, `DivaDoll`,
+  `HammerOrientation`, `DamageDealtReduced`, `Collected` (emeralds).
+- **displayPlayers** (ReplicatedStorage): per-player stat folders
+  (`shieldHealth`, `evasionMeter`, `stunned`, `ping`, `cooldowns/...`).
+- **Debounce conventions**: spindash 0.25s, charge 2s, hitReg global 0.3s.
+- **Weapon ranges (hitReg)**: 13 default, 15 tailsdoll, 17 kolossos;
+  desyncMargin 30 studs (generous), NO line-of-sight check.
+- **`_G.` globals used across scripts**: `LogGameEvent` (GameLogger),
+  `globalEmeraldsCollected` (emerald counter — see §7 bugs),
+  `CastCustomLoadoutSpell`, `GetPlayerProxy`.
 
-## 4. HITBOX AUDIT (Session 2) — FINDINGS (unchanged)
+## 4. HITBOX AUDIT 2026-11-30 (Session 2) — FINDINGS
 
 | # | Severity | Where | Issue |
 |---|---|---|---|
-| 1 | MEDIUM | `HitboxDebugger.client.luau:133` | Fires real `hitReg` — double-registers. Keep meta Disabled:true. |
-| 2 | MEDIUM-LOW | `hitReg.server.luau:792` | desyncMargin 30 studs, no LOS. |
-| 3 | LOW | `Server/Main/init.server.luau:15-18` | No nil checks + no cooldown ('Xiangling'). |
+| 1 | MEDIUM | `HitboxDebugger.client.luau:133` | Fires real `hitReg` — double-registers ability hits as melee. Safe only while meta Disabled:true + ownerSolo. Strip FireServer or keep disabled. |
+| 2 | MEDIUM-LOW | `hitReg.server.luau:792` | desyncMargin 30 studs, no LOS raycast → M1 through thin walls within ~44 studs. |
+| 3 | LOW | `Server/Main/init.server.luau:15-18` | No nil checks + no cooldown on 'Xiangling' handler. Leftover dev code. |
 | 4 | LOW | `Airstrike/Jet/Bomb.luau:82` | Deprecated lowercase `.connect`. |
 | 5 | TRIVIAL | `HitboxDebugger:20` | `lastHitTimes` unbounded growth. |
-| 6 | TRIVIAL | `thiefHelpers.luau:331` | Bolt Touched conns rely on Debris cleanup. |
-| 7 | INFO | spindash/charge/choke/push | Pure `.Touched` can tunnel; hammer throw has Heartbeat sweep fix. |
+| 6 | TRIVIAL | `thiefHelpers.luau:331` | Bolt Touched conns rely on Debris cleanup — acceptable. |
+| 7 | INFO | spindash/charge/choke/push | Pure `.Touched` can tunnel on fast targets; hammer throw already has Heartbeat proximity-sweep fix (amy.luau:605-627) others lack. |
 
 ## 5. CURRENT STATE / PENDING
 
-- **APPLIED BY USER**: DiagnosticoEscudo removed (commit "bn"); docs
-  uploaded + binaries deleted ("ewe", "."); V4 game code ("ok" 91ab0ba);
-  **V5 game code ("ewe" df3fd31 + "j" fb68d18) — CONFIRMED WORKING
-  PARTIALLY: user sees the 1st emerald spawn (V5 mechanics live) but
-  "solo vi que apareció 1, no aparecieron más esmeraldas".**
-- **ROOT CAUSE (Session 7, FIXED in V6)**: in spawnEmerald() the line
-  `local primary = emeraldClone.PrimaryPart or
-  emerald:FindFirstChildWhichIsA("BasePart")` referenced a NONEXISTENT
-  global `emerald` (the real local is `emeraldClone`; `emerald` is only a
-  parameter name in OTHER functions). With assets that HAVE PrimaryPart
-  the `or` short-circuits and nothing fails; with assets WITHOUT
-  PrimaryPart (the user's real ServerStorage assets) it throws
-  "attempt to index nil" — the outer pcall of the spawner thread catches
-  it, the thread DIES, and only the 1st emerald (already parented before
-  the error) ever appears. Reproduced in the harness (1/7 emeralds + the
-  exact captured warn), fixed, and re-verified.
-- **DELIVERED SESSION 7 (awaiting user test)**: Emeralds **V6** — same file
-  as the committed V5 + 37 lines: (a) root-cause line fixed, (b) PrimaryPart
-  auto-assigned to cloned emeralds (spawn + thrown relaunches), (c) spawner
-  loop armored (each spawnEmerald in its own pcall + 10-consecutive-
-  failure cap), (d) missing-asset names now removed from the queue in
-  normal maps (no more infinite retry), (e) boot print says "V6 listo".
-  Verified: luau-analyze 0 unknown-globals (was 1), repro test 7/7 (was
-  1/7), full V6 suite ×5 runs ALL PASS.
-- **VERIFICATION TOOLCHAIN**: official Luau binaries now PERSISTED at
-  `/home/z/my-project/tools/` (luau, luau-analyze, luau-compile). If the
-  sandbox wipes them: re-download
-  `curl -sL -o luau.zip https://github.com/luau-lang/luau/releases/download/0.639/luau-ubuntu.zip && unzip luau.zip`.
-  Syntax = `./tools/luau-compile --binary <file> > /dev/null; echo $?`
-  (0 = clean). `luau-analyze` reports Roblox globals (game/warn/Color3) as
-  "Unknown global" — EXPECTED outside Studio, not real errors. **S7
-  lesson: ALWAYS also read the non-Roblox unknown-global + LocalShadow
-  lines — the V6 bug was visible there all along.** The python
-  block-checker alone is NOT enough.
-- **Session 4b "game won't start" report**: never reproduced statically;
-  V3 and V4 both compiled clean. Most likely a paste/class issue in Studio.
-  V5/V6 keep all the V4 observability (boot prints + ARRANQUE warns).
+- **PENDING (Session 1)**: `DiagnosticoEscudo.client.luau` removal — patch
+  delivered (`download/remover-diagnostico-escudo.patch`), NOT yet applied by
+  user (file still on GitHub as of Session 3 fetch).
+- **PENDING (Session 3)**: emerald bugs found (see §7) — user not yet told
+  which to fix; no code changed.
+- No modifications have been applied to GitHub by me at any point.
 
 ## 6. HOW TO REPO-FETCH (Golden Rule 1)
 
 ```bash
-cd /home/z/my-project/src_repo && git pull origin main   # fast path if cloned
-git log --oneline   # compare with §1 history to detect user-side changes
-# full re-clone ONLY if pull fails or the repo is missing:
-# cd /home/z/my-project && rm -rf src_repo && \
-#   git clone --depth 50 https://github.com/AmyRose21/src.git src_repo
+cd /home/z/my-project && rm -rf src_repo && \
+git clone --depth 50 https://github.com/AmyRose21/src.git src_repo
 ```
-Golden Rule 3: only re-analyze files that actually changed since the last
-session (or files I previously modified). Diff vs `git show <commit>:<path>`.
+Then `git log --oneline` + compare with this cache's "Last updated" state to
+detect user-side changes (Golden Rule 3: only re-analyze recently changed
+files or files previously modified by me).
 
-## 7. CHAOS EMERALDS SYSTEM — V6 (Session 7, current; V5 + 37-line patch)
+## 7. CHAOS EMERALDS SYSTEM (Session 3 deep-dive)
 
-> V6 = the committed V5 plus: root-cause fix in spawnEmerald (see §5),
-> auto-PrimaryPart on clones (spawn + thrown), armored spawner loop
-> (per-spawn pcall, 10-consecutive-failure cap), missing-asset queue
-> removal in normal maps, boot print "V6 listo". Everything else in this
-> section describes the V5 mechanics that remain unchanged.
+### Files
+- **`Server/game/mapMechanics/ChaosEmeralds.server.luau`** (1261 lines) —
+  the whole system: spawn, collection, orbit visuals, super transformation.
+- `Server/EmeraldPulseEffect.server.luau` — decorative pulsing auras.
+- `docs/LEEME_*` mention nothing about emeralds.
 
-### 7a. THE "ONLY 1 EMERALD" BUG (V6 root cause — keep for future debug)
+### How it works
+1. **Spawn**: on `roundStarted` signal, if `TEST_MODE` or (room mechanic
+   enabled + SPAWN_CHANCE roll): spawns the 7 emeralds ONE AT A TIME
+   (`blue/cyan/green/purple/red/silver/yellow_emerald`) at
+   `map.default.emeraldSpawns` (fallback: `rings.randomized`) + 3 studs up,
+   5s after round start, 5s (SPAWN_DELAY) between spawns, each with a looped
+   proximity sound (5-25 studs linear rolloff).
+2. **Collection**: CLIENT detects touch (code NOT in this repo — presumably a
+   client Script inside the emerald asset models in ServerStorage, or
+   missing) → `actions:FireServer("emeraldCollected", emeraldModel)`.
+   Server validates: char exists + HRP, not exe/minion/dead/downed, `alive`
+   tag, not already `Collected`, distance ≤ 20 studs (anticheat warn above).
+3. **On collect**: destroys the real emerald instantly, increments
+   `_G.globalEmeraldsCollected` (SERVER-WIDE counter, pooled across all
+   players!), plays collect sound, spawns a harmless visual clone from
+   ServerStorage assets orbiting the collector (OrbitCenter part + Motor6D +
+   Weld per emerald, radius 4.5, bobbing, arranged in circle, Heartbeat
+   orbit thread).
+4. **Super form at 7**: whoever collects the 7th (if tagged shadow/rouge/
+   tails/cream/blaze/knuckles/silver/metalsonic/eggman/sonic) — everyone's
+   orbiting emeralds are destroyed, 7 fresh clones orbit the collector,
+   `triggerSuperForm`: freeze (WalkSpeed/JumpPower 0), play transform anim
+   (markers "No music" → silence + "Super" → transform), absorb emeralds
+   (tween C0 to center + fade), per-character visual recolor (part-name
+   lists per character, colors in config), SuperGlow highlight +
+   SuperSparkles emitter + SuperLight, LMS super music per character type
+   via AmyMusicManager (SUPER_LMS_MUSIC table), then WalkSpeed 36 /
+   JumpPower 75. On death/end: removes Super tag, destroys FX, resets
+   `_G.globalEmeraldsCollected = 0`, THROWS the 7 emeralds back into the
+   world with random velocities (CanTouch/CanQuery restored) for others.
+5. **End of round**: destroys spawned emeralds + any emerald-named workspace
+   children, cancels threads.
+6. **Characters WITH visuals**: sonic, shadow, rouge (animated pulse tweens),
+   tails, cream, blaze (coat/trim), knuckles, silver (also reused by whisper
+   + tangle), metalsonic. Characters WITHOUT custom visuals (music only):
+   amy (default), fiona, sally (+sallytrue/sallyspect), eggman.
 
-- Symptom: exactly ONE emerald spawns, no more ever appear (both turbo and
-  normal pacing). Output shows (if warned):
-  `[ChaosEmeralds] ERROR en el spawner (ignorado): ... attempt to index nil
-  with 'FindFirstChildWhichIsA'`.
-- Cause: `spawnEmerald()` line used global `emerald` (only a PARAMETER name
-  in hardenWorldEmerald/armEmeraldTouch/tryCollect/collectEmerald — NOT a
-  variable in spawnEmerald's scope). Assets WITH PrimaryPart → `or`
-  short-circuit hides the bug; assets WITHOUT PrimaryPart (the real ones
-  in ServerStorage) → runtime error → outer pcall eats it → spawner thread
-  dead → 1st emerald (parented before the error line) is the ONLY one.
-- Why the V5 suite missed it: harness_mocks.luau sets `m.PrimaryPart =
-  primary` on ALL mock assets. The V6 suite now strips PrimaryPart from
-  every mock asset BEFORE any test ("realistic mode") and asserts the
-  auto-assignment (T1.11).
-- Detection tool: `tools/luau-analyze` flagged it as `Unknown global
-  'emerald'` + `LocalShadow: Variable 'emerald' shadows a global variable
-  used at line 1509` — ALWAYS read those lines, not just Roblox globals.
+### CONFIG STATE (important!)
+`TEST_MODE=false`, `ENABLE_ROOM_MECHANIC=false`, `SPAWN_CHANCE=1` →
+**with current config the system is DORMANT: emeralds never spawn**
+(`willSpawn` stays false → early return). To activate: set
+ENABLE_ROOM_MECHANIC=true (SPAWN_CHANCE=1 = 100%) or TEST_MODE=true
+(always + no announcement messages).
 
-### Config (lines ~32-36)
-```
-TEST_MODE = false           -- always spawn, no messages (global override)
-ENABLE_ROOM_MECHANIC = true -- master switch (false = total off, kill-switch)
-SPAWN_CHANCE = 100          -- PERCENT of rounds (roll 1-100 <= chance).
-                             !! HISTORICAL BUG: V3/V4 shipped SPAWN_CHANCE = 1
-                             believing "1 = 100%" — in the code it meant 1%:
-                             emeralds appeared ~1 in 100 rounds. THAT plus the
-                             dormant config was why the user saw ZERO emeralds.
-                             V5 ships 100 (always, when enabled).
-TEST_ZONE_TURBO = true      -- maps whose name contains "test": emeralds ALWAYS
-                             (no roll), first at +1s, one every 2s, NO wait for
-                             collection (all 7 alive = visible "spam"), and
-                             neon placeholders if assets are missing.
-DEBUG_SPAWNS = true         -- per-spawn/collect prints in Output (leave on
-                             while testing; set false for production)
-```
+### BUGS FOUND (Session 3)
+| # | Severity | Where | Issue |
+|---|---|---|---|
+| E1 | HIGH | `ChaosEmeralds.server.luau:1145-1169` | Remote validation does NOT check `table.find(EMERALD_NAMES, emeraldInstance.Name)` nor membership in `activeSpawns`. Any alive survivor can `actions:FireServer("emeraldCollected", <anyModelWithin20Studs>)` → `collectEmerald` DESTROYS that model (line 934) and inflates the global counter. Exploit: destroy map objects / fake 7 collections to force super form. FIX: validate name + activeSpawns membership before anything. |
+| E2 | MEDIUM | lines 1185 & 1260 vs 871-872/936-937 | Round start/end reset the LOCAL `globalEmeraldsCollected` var, but the real counter is `_G.globalEmeraldsCollected` (only reset when a super form ends). If a round ends with 1-6 collected, the count CARRIES OVER to the next round (players need fewer than 7). FIX: reset `_G.globalEmeraldsCollected = 0` in both roundStarted and roundEnded. |
+| E3 | MEDIUM | whole file | NO client code in the repo fires `"emeraldCollected"` (only server listens; grep across all .luau = only the OnServerEvent line). Client detection presumably lives inside the emerald asset models (Studio-only, not in repo) — if it does NOT exist there, collection silently never happens. VERIFY in Studio: does an emerald model in ServerStorage/assets contain a client Script firing the remote? |
+| E4 | LOW | lines 767-768 | Duplicated dead `elseif HasTag(character, "fiona")` branch (unreachable second copy). |
+| E5 | LOW | lines 804-820 vs 759-780 | `track.Stopped` fallback lacks whisper/tangle (and fiona) branches present in the "Super" marker handler → if the anim marker never fires, whisper/tangle get NO super visuals and fall back to amy music. |
+| E6 | TRIVIAL | line 893 | Deprecated `p.Velocity` (should be `AssemblyLinearVelocity`). |
+| E7 | INFO | `EmeraldPulseEffect.server.luau` | Polling loop 0.03s per aura (≈33 Hz × 7) — could be a TweenService tween instead; also `task.wait(0.5)` inside ChildAdded can miss if destroyed quickly. Harmless. |
+| E8 | INFO | counter design | `_G.globalEmeraldsCollected` is SERVER-WIDE pooled (not per-player): whoever grabs the 7th transforms (if eligible). Confirm this is intended design. |
 
-### Flow
-1. **Boot**: waitFor/safeRequire chain (global/signals/roundStarted/
-   roundEnded/game + modules + remotes). Missing piece → explicit
-   `[ChaosEmeralds] ARRANQUE: falta 'X'` warn + dormant return. Otherwise
-   prints `[ChaosEmeralds] V5 listo — ...` (if this line is absent the
-   script didn't even load → wrong class/location in Studio).
-2. **roundStarted** (pcall): resets all state incl. `_G.globalEmeraldsCollected`
-   (E2), slots, registry. Detects map + isTestZone (name contains "test").
-   willSpawn = TURBO(test zone) or TEST_MODE or roll(SPAWN_CHANCE). Prints
-   `roundStarted — mapa 'X' · slots: N · assets: N/7 · testZone=bool`.
-   Announcement at +25s (enabled rooms only).
-3. **Spawn** (spawner thread, pcall): normal maps = original pacing (first
-   at +5s, then one at a time: waits for the current one to be collected,
-   then SPAWN_DELAY=5s). Test Zone = turbo (see config). spawnEmerald():
-   - Slots = `default.rings.secured` + `.randomized` + `emeraldSpawns`
-     Parts, excluding occupied. pickSlot avoids the last 3 used slots
-     (SLOT_MEMORY_SIZE; test zone exempt). **If zero slots: FALLBACK —
-     scatter positions across the map (raycast to ground +3) with a warn
-     (the original silently returned = emeralds NEVER spawned).**
-   - Asset from `ServerStorage.assets[name]` (fallback `ServerStorage[name]`).
-     Missing asset → warn; in test zone a NEON PLACEHOLDER (Part named
-     `PlaceholderEmerald`, colored) so testing can continue and the missing
-     asset is obvious.
-   - `hardenWorldEmerald(clone, anchored=true, collide=false)`:
-     CanQuery=false on ALL parts (never interferes with raycasts/spatial
-     queries of other systems); **CanTouch=true on ALL parts**; primary
-     anchored; all other parts WeldConstraint'd to primary.
-   - Takes the slot: destroys the "red ring" inside it, tags the slot
-     `EmeraldSlotOccupied` (rounds V5 spawner skips tagged slots).
-   - `armEmeraldTouch`: Touched connected on EVERY BasePart of the clone.
-   - Looped ProximitySound. Debug print with slot fullname + coords.
-4. **Collection — TWO independent routes (S5 answer to "stops after 3")**:
-   a) **Touched server-side** (any part of the emerald, any body part of an
-      eligible player) → getPlayerFromInstance (walks parents to a real
-      Player — morph-safe) → tryCollect.
-   b) **PROXIMITY COLLECTOR (NEW V5)**: a task loop (every 0.3s, pcall'd,
-      per round) scans active world emeralds and collects if an eligible
-      player's HRP is within PROXIMITY_DISTANCE=6 studs. If physics/Touched
-      ever fails (geometry, anchored quirks, weird parts), standing near
-      the emerald STILL collects it.
-   - `tryCollect` validations: registered in `activeWorldEmeralds` (E1),
-     name in EMERALD_NAMES, not exe/minion/dead/downed, `alive` tag,
-     distance ≤ 20 (anticheat warn above). → collectEmerald.
-   - `collectEmerald`: sets Collected, destroys the world emerald instantly
-     (anti-physics-desync), cleans registry, releases the slot (untag +
-     ring cloned back after 10s if round active + slot free; secured +1 /
-     randomized +5 offset), counter++, debug print "X recogida por P (N/7)",
-     orbit visual clone (inert physics, welded) + arrangeEmeralds.
-5. **7th collected**: canTransform (shadow/rouge/tails/cream/blaze/knuckles/
-   **whisper/tangle (E10)**/silver/metalsonic/eggman/sonic) → destroy
-   everyone's orbit clones → 7 absorb clones → triggerSuperForm (freeze →
-   anim markers "No music"/"Super" → visuals/music → **on track.Stopped**:
-   unfreeze WalkSpeed 36/JumpPower 75 + death watcher + absorb cleanup).
-   NOT eligible → `scatterAllOrbitEmeralds`: destroy orbit clones, counter=0,
-   `spawnThrownEmeralds(pos)` = 7 fresh emeralds with safe physics.
-6. **Super form ends** (death/round end): FX cleanup, counter=0,
-   `spawnThrownEmeralds(deathPos)` — 7 NEW emeralds, unanchored, primary
-   CanCollide=true, random AssemblyLinearVelocity, Touched re-armed
-   (fixes E9: the old code re-parented clones it had already destroyed).
-7. **roundEnded** (pcall): cancels spawner/proximity/orbit threads, destroys
-   spawned emeralds + any emerald-named workspace children, resets counters,
-   slots, registry, isTestZoneMap.
+---
 
-### Key internals (helpers, all defined exactly once)
-`waitFor`, `safeRequire`, `makePlaceholderEmerald`, `isTestZoneName`,
-`hardenWorldEmerald`, `getPlayerFromInstance`, `armEmeraldTouch`,
-`releaseSlot`, `resetSlotState`, `scatterAllOrbitEmeralds`,
-`getRingSlots`, `pickSlot`, `randomMapScatterCFrame`, `spawnEmerald`,
-`spawnThrownEmeralds` (forward-declared), `tryCollect` (forward-declared),
-`onRoundStarted`, `onRoundEnded`. State: `occupiedSlots`, `emeraldSlotOf`,
-`slotKindOf`, `activeWorldEmeralds`, `recentSlots`, `isTestZoneMap`,
-`warnedAllOccupied`, `proximityThread`. Constants: SLOT_MEMORY_SIZE=3,
-RING_RESPAWN_DELAY=10, PROXIMITY_DISTANCE=6.
-- Remote `emeraldCollected` kept as hardened fallback (validates type via
-  `typeof`, name, registry; warns on foreign instances).
+## 9. PURSUITCORE DECOMPILED DUMP (Session 8 — source game for the data port)
 
-## 8. TEST HARNESS (Sessions 5-7 — docs/testing/)
+> **What it is**: a DIFFERENT Roblox game (OC asymmetric survival TD,
+> "Terminators vs Users") that the user is porting data FROM into this repo's
+> Sonic.EXE TD. Uploaded as `upload/nucleo.rar` + `upload/StarterGui.rar`
+> (subset). Zero filename/code overlap with this repo — never merge them.
+> Extracted with UniversalSynSaveInstance ("Join to Copy Games",
+> discord.gg/wx4ThpAsmw, lua.expert decompiler).
 
-- **Files**: `harness_mocks.luau` (full Roblox API mock: Instance tree with
-  _parent tracking, Clone with re-pointed PrimaryPart, signals, virtual
-  clock + task scheduler with REAL task.cancel semantics, CollectionService
-  tag store accepting BOTH call styles, Vector3/CFrame/Color3/Enum/TweenInfo/
-  ColorSequence/NumberSequence/NumberRange/Vector2 mocks, track:Play()
-  simulating the transform animation markers + Stopped, Players/maps/rounds/
-  replication/AmyMusicManager module mocks, ServerStorage assets) +
-  `driver_v6.luau` (12 test groups; supersedes driver_v5.luau, which stays
-  in the repo for reference).
-- **Run**: `cat docs/testing/harness_mocks.luau Server/game/mapMechanics/
-  ChaosEmeralds.server.luau docs/testing/driver_v6.luau > /tmp/v6_test.luau
-  && /home/z/my-project/tools/luau /tmp/v6_test.luau`
-  → success = `error("SUITE COMPLETA: TODO OK (162 prints, 12 warns)")`.
-  **S7 gotcha: concatenated harness+script+driver is ONE chunk and Luau caps
-  locals at 200 registers — driver_v6 is wrapped in `local function
-  runV6Suite() ... end` to get its own register budget.**
-- **V6 additions over V5's 11 groups**: realistic mode (all 7 mock assets
-  stripped of PrimaryPart BEFORE any test — reproduces the user's actual
-  Studio state and the reported bug), T1.11 PrimaryPart auto-assignment,
-  TEST 11 (normal map + ONE missing asset → exactly the other 6 spawn &
-  collect, no infinite retry), old TEST 11 renumbered to TEST 12.
-- **Covered**: boot print; turbo 7-at-once; slot tagging/ring destroy;
-  part hardening; Touched collect (counter/destroy/orbit clone/slot
-  release/ring respawn +10s); **7 consecutive collections mixing Touched and
-  proximity (the user's "stops after 3" scenario)**; super form (WalkSpeed
-  36, absorb cleanup); E9 throw-back at super end; roundEnded cleanup;
-  E1 anti-exploit (foreign/fake instances rejected + valid remote); scatter
-  for non-eligible 7th; normal-map pacing (1 at a time + announcement);
-  zero-slot map fallback; missing-asset placeholders; zero script errors.
-- **Mock bugs found while building it (valuable lessons — see LEARNING.md
-  S5)**: readonly _G in luau CLI; self-reference inside a table constructor
-  captures the GLOBAL (declare the local first); GetChildren must return a
-  COPY (destroy-while-iterating skips elements); service methods need
-  colon-style (self) signatures; Clone must re-point PrimaryPart;
-  Parent=nil needs an internal _parent field; the transform completion runs
-  inside track.Stopped (simulate markers + Stopped from Play).
+### 9.1 Hard limits of the dump
+- **31 server scripts are 2-line placeholder stubs** ("[FilteringEnabled]
+  Server Scripts are IMPOSSIBLE to save") — ALL server validation (DealDamage
+  validation, round loop, economy/DataManager writes, Siphon QTE logic,
+  CharacterSelect server, CommandsServer) is MISSING. Analysis = client-side
+  only; do not claim server-side facts about PursuitCore.
+- Full inventory: 485 .luau + 122 .meta.json, ~75.5k lines. `nucleo.rar`
+  ⊇ `StarterGui.rar` (GameModules & GameData byte-identical; nucleo adds
+  CameraScripts, CharacterMovesets, FXGui, GameGUI, LobbyGUI, MainController,
+  RoundGUI, ShopGUI, Client/PlayerModule).
+
+### 9.2 Architecture (contrasts with our repo!)
+- **Remotes** (`ReplicatedStorage.Remotes`): Controller, MakeHitbox,
+  DealDamage, LocalVisual, LocalHitbox, Hitmarker, ActivateLMS, ChangeCam,
+  EscapeOpen, ChooseCharacter, VoiceCommand, Hitstop, DisplayAward,
+  OutdatedFlag, DreamerEffectDisplay.
+- **No CollectionService tags** (unlike us). State = `Character.Stats.*`
+  value objects (WalkSpeed, RunSpeed, Sprinting, Cooldowns/<Move>,
+  Variables/<flag>) + `ReplicatedStorage.GameData.State`
+  ("Intermission"→"User Select"→"Game") + Timer + UserStacks + Objectives.
+- **Combat pipeline**: client `MakeHitbox:InvokeServer(size, offset, range)`
+  → server returns hitbox instance → client `DealDamage:FireServer(hitbox,
+  dmg)` → DamageModule.Stun/Damage. Damage NUMBER chosen client-side
+  (would be exploitable if server didn't clamp — server half lost, can't
+  verify). HitboxModule.createRadius = proximity query helper.
+- Round modes (GameData/SpecialRoundData.luau): Normal (7 Users vs 1
+  Terminator), "The Disaster" (7v1, Users restricted to Dante/Mikaela/Nyan/
+  Fukatsuki/Crafter/Vinnie/Roflpix), IWBTU (1 User vs 7 Terminators),
+  "Super BLOCKBOY World" (7v1 BLOCKBOY), Versus (6v2, Max 1 termi/char).
+- **Objective loop**: fuel generators — MapModule.TemplateObjectives spawns
+  Fuel (7 + 1/player), FuelModule Carry/Drop (weld to `FuelAttach`,
+  ProximityPrompt), MiniGen spawns, Objectives HUD reads
+  `GameData.Objectives` NumberValues (ObjTag/Max attributes).
+- **Music state machine** (GameGUI/Music.client.luau): per-map
+  BackgroundMusic + Escape sounds, lobby = random of 7 ids, Select from map
+  Panorama, Chase = per-character `Humanoid.Chase` sound, LMS on
+  ActivateLMS remote. Music swaps keyed on GameData.State/Timer.
+- **Other systems**: voice commands (Help/Healing/Come/Incoming →
+  VoiceCommand remote; DefaultVoicelines per char), achievements
+  (Bronze/Silver/Gold/Diamond/Special, BadgeService), ShopUI (Users/
+  Terminators tabs, Unlisted attribute), CameraScripts (viewbob, roll,
+  trailing, first-person ragdoll, FOV 70→80 sprint tween), sprint =
+  LeftShift/L2 toggles WalkSpeed += RunSpeed−WalkSpeed.
+
+### 9.3 Roster (CharacterDescriptions.luau = THE transferable data)
+- **13 Users**: Dante, Mikaela, Nyan, Crafter, Fukatsuki, Roflpix, Vinnie,
+  Tac9, The Kit (15HP glass cannon), Lilith, Sunstream, Trullian,
+  prop_spawn. Baseline: 100HP, walk 16, run 30 (Vinnie 125HP).
+- **7 Terminators**: Blankstare (6464HP/w13/r36), Partypwny (1982HP/r36),
+  Sweep (1990HP/r35), DotX (2011HP/r38, only 3s i-frames), Limewire
+  (2000HP/r34), Jack Noir (41300HP/r36), BLOCKBOY. ~2-5 moves each with
+  full stat/cooldown/behavior descriptions in
+  `StarterGui/GameModules/CharacterDescriptions.luau` (471 lines — full
+  table reproduced in the Session 8 report docx).
+- **7 zombie horde models** (Crafter/Dante/Fukatsuki/Mikaela/Nyan/Roflpix/
+  Vinnie): Zombie Swing = 10 dmg, cooldown 2s, self-slow −15 on hit;
+  BLOCKBOY zombie boss = SUPER SLAM (1.3s cd, footstep mute, AutoRotate off).
+- Full stats+moves+cooldowns table for every character is in the Session 8
+  report (`download/informe_pursuitcore_sesion8.docx` §4) — use it as the
+  source of truth for the port.
+
+### 9.4 Ability file pattern (what a PursuitCore move looks like)
+Every move is a ModuleScript returning `{Stats={Mouse1, Cooldown, Icon,
+LayoutOrder, Name=script.Name, Keybind}, Function(player),
+FunctionEnd(player)?}` — shared client/server via
+`runservice:IsServer()` branch, with a standard preamble (remotes/
+tweenservice/runservice/hitboxmodule/damagemodule/animmodule). Aim-moves use
+a `ClickPrompt/LocalScript.client.luau` child (mobile+desktop UI swap).
+Zombie mode reuses same files (`Zombies/Model/<char>/` mirrors Users).
+NOTE: moveset ModuleScripts live in ReplicatedStorage → they replicate →
+they WERE saved in full (both branches incl. server-side code). The lost 31
+are pure server Script instances (rounds, InputControl/Server ability
+validator, Siphon QTE, DataManager economy).
+
+### 9.5 CODE-LEVEL COMPARISON vs OUR TD (Session 8 follow-up, verified)
+- **Trust model**: OURS is stronger. PursuitCore: client runs
+  `v1.Function(LocalPlayer)` locally + `ServerRemote:FireServer`, and
+  combat = `MakeHitbox:InvokeServer` → client fires
+  `DealDamage:FireServer(hitbox, dmg)` — the damage VALUE travels from the
+  client; the server validator (`InputControl/Server/init.server.luau`) is
+  a lost placeholder. Ours: `hitReg.server.luau:817` OnServerEvent validates
+  Model + per-user cooldown + stunned tag; `abilities/init.luau:625` has
+  0.03s spam guard; `modules/cooldowns.luau` asserts types, server-side.
+- **Ability architecture**: OURS = central dispatcher with named handlers
+  (glide, armCannon…), executed server-side. PursuitCore = per-move
+  ModuleScript running on BOTH sides via IsServer() branch; the client
+  requires the moveset itself. PursuitCore's only anti-abuse on record is a
+  CLIENT-side `player:Kick("ability overuse most likely from lag detected
+  please rejoin thx")` — worthless vs exploiters.
+- **Cooldowns**: same spirit (replicated value + countdown), different
+  home: PursuitCore = IntValue under `Character.Stats.Cooldowns`; ours =
+  NumberValue under `displayPlayers` with 10Hz loop + NoCd attribute
+  (our [FIX RENDIMIENTO] made it cheaper than per-frame writes).
+- **Code style**: ours = `--!strict`, typed, named constants
+  (DROP_DASH_COOLDOWN=22), documented fixes ([FIX MEMORIA],
+  PlayerRemoving cleanup). PursuitCore dump = decompiled single-letter vars
+  (p1/v1/t1) — unfair to judge the original authors' style from decompiler
+  output, but everything verifiable favors ours.
+- **Scale**: our ~21 ability files for ~14 chars vs their ~76 moveset
+  files for 20 chars; both 3-5 moves per char — comparable per-char
+  complexity.
+- **Worth PORTING (design, not code)**: ClickPrompt ready→aim→click
+  pattern, universal console/mobile keybind map (ConsoleControls/
+  ConsoleIcons), a single central data table like CharacterDescriptions.luau,
+  per-map/per-char music state machine.
+- **Do NOT port**: MakeHitbox→DealDamage client-authoritative pipeline,
+  client-side Kick, their rbxassetid icons/sounds (TamaCorp assets).
+
+### 9.6 COEXISTENCE TD x PursuitCore (Session 9 — character integration)
+User goal: BOTH character families in one match, no errors. Key fact:
+PursuitCore health = plain Humanoid.Health (SpectateUI listens
+HealthChanged; DamageModule applies TakeDamage; movesets check
+Health>0). Our TD health = NumberValue displayPlayers.health (with
+maxHealth/temporalHealth attrs) + blood/shield/evasion/wounds; HUD
+healthbars listens to those values; death = tag "dead" + isDead attr,
+NOT Humanoid.Died. Rigs: Dante = outer Model with FacialExpressions +
+NESTED inner Model holding R15 rig (Tail/Wings/FuelAttach/Weapon);
+Amy = flat R6 + mesh folders (arm1/arm2/head/leg1/leg2/torso) +
+embedded scripts (AnimSaves, exe, wounds). Movesets REQUIRE
+Character.Stats (Cooldowns IntValue per move, StunTime, IFrames,
+Sprinting+CanSprintToggle, Variables) — nil without pcall → silent death.
+DECISION (plan doc, deliverable plan_integracion_personajes_
+pursuitcore.docx + pdf): single source of truth = displayPlayers.health;
+Humanoid becomes read-only mirror (HealthChanged hook re-injects
+TakeDamage back via new hitReg.injectPursuitDamage — same
+evasion→shield→temporal→health chain as hitReg.server.luau:561);
+__tdMirrorBusy attr flag prevents write loops; statsProvider builds
+Model.Stats for PursuitCore chars (from ReplicatedStorage.
+CharacterMovesets tree, one IntValue per move); tag bridge
+stunned<==>Stats.StunTime; rig stays native per char (R6_TO_R15 map
+only for queries: Torso→UpperTorso+LowerTorso etc); discriminator
+attr HasPursuitAdapter in executeHit avoids double damage. Phases 1-4
+each reversible; kill-switch attribute PursuitBridgeEnabled like NoCd.
+Files to create in TD: Server/game/misc/pursuitBridge/{healthBridge,
+statsProvider,rigAdapter}.luau + small edits to hitReg + morphs.
+Uploads: Dante explorer screenshot (R15 nested rig) + Amy explorer
+screenshot (R6 + wounds/exe scripts) — analyzed via VLM.
+
+### 9.7 SESSION 10 — IMPLEMENTATION (bridge files WRITTEN, not planned)
+User passed the Dante FacialExpressions table (Neutral/Hurt/LastLife/
+Dead = rbxassetid 137540087908659/128334068133310/85872897193123/
+77979373176987). Verified in dump: FacialExpressionsModule.ChangeExpres
+sion(Character,"Hurt",3) sets Character.Face.Face (Decal).Texture then
+reverts to Neutral or LastLife by Humanoid attr "Downs"; DamageModule
+line 266 calls it on damage. TD has NO face system (setHurtFrame =
+screen flash only) → faceBridge ADDS one. InputControl facts: reads
+char.Parent.Name (team folder workspace.Players.Users), PlayerGui.
+LobbyGUI.SelectedUser, char.Stats.Cooldowns/StunTime; client fires
+ServerRemote; server validator LOST (USI can't save server scripts).
+AnimHandler.LoadAnimation = Animator:LoadAnimation + optional
+<rig>.Animations override (works both rigs). Movesets remotes: Deal
+Damage (9x), LocalVisual (15x), DreamerEffectDisplay. hitReg.server
+.luau is a SCRIPT not ModuleScript → no require; TD inter-script
+pattern = global/signals BindableEvents (roundEnded precedent).
+DELIVERED (Server/game/misc/pursuitBridge/, 5 ModuleScripts, auto-
+required by game/init.server.luau GetDescendants loop):
+1. healthBridge: mirror applyMirror incl temporalHealth; HealthChanged
+   capture→ re-inject via signal; __tdMirrorBusy flag; MAX_EVENTS_
+   PER_HIT=6 anti-loop; re-attach clean on respawn.
+2. statsProvider: Stats folder (Cooldowns per ModuleScript child of
+   moveset, StunTime, IFrames, Sprinting+CanSprintToggle, Variables);
+   bridge stunned tag<==>StunTime via stun.ApplyStun(character,dur,
+   nil,nil,nil) REAL signature (5 args); iframes tag→IFrames=7.
+3. faceBridge: TD-native face system; states Neutral/LastLife(<=35%
+   maxHealth)/Dead(tag dead or hp 0); Hurt 3s on hp.Changed decrease;
+   reads faces from character FacialExpressions ModuleScript require.
+4. rigAdapter: R6_TO_R15/R15_TO_R6 maps, findCorePart recursive (Dante
+   nested rig OK), loadAnimation tolerant wrapper.
+5. pursuitHost: ensures compat remotes (DealDamage, LocalVisual,
+   Hitmarker, LocalHitbox, Controller, DreamerEffectDisplay) si-falta
+   pattern; SelectedUser value; RoundType="Classic" neutral; DEALDAMAGE
+   server validator (range 25, cooldown 0.25, tags iframes/invinc/
+   dead/downed, payload.Damage 0..10000) → fires signal; attach/detach.
+PATCHES: morphs.server.luau (require pursuitHost + PURSUIT_CHARACTERS
+= {["dante"]="Dante"} + attach after createDisplayFolder); hitReg.
+server.luau (signal pursuitDamageRequested si-falta + listener
+reusing executeHit chain evasion→shield→temporal→health + wounds
+reveal + setHurtFrame). Rollback = comment 2 blocks. Balance-checked
+(no luau binary in sandbox; paren/brace/keyword counts pass). Docs:
+GUIA_SESION10.md (install + acceptance tests + rollback + honest
+limits: server validator is OUR reconstruction, DataManager/Profile
+Folder not ported). KEY ANSWER to user: yes animations work (anims
+are rbxassetid over correct native rig; AnimHandler uses Animator);
+yes 100% fix possible; "confusion" eliminated by single source of
+truth + one-way re-injection + HasPursuitAdapter discriminator.
+
+
+---
+
+## 10. PURSUITCORE STANDARD + DANTE (Session 11 — SHIPPED, awaiting user upload)
+
+> Delivered as a zip (modified/created files ONLY + this cache + LEARNING +
+> GUIA_SESION11.md). NOT yet on GitHub unless the user uploaded it — check
+> `Server/game/misc/pursuitBridge/` existence on the fresh clone next session.
+
+### 10.1 What was built (this session)
+- **pursuitStandard.luau** — THE "Personajes de PursuitCore" standard:
+  REGISTRY (dante: displayName Dante, containerChild StarterCharacter,
+  hipHeight 1.75, rigYOffset 0, health 100, walk 16, run 30, faces table with
+  the user's 4 face IDs), isPursuitCharacter (tag "pursuitcore" OR name OR
+  registry tag), prepareProxy (avatar direct-children only: hide parts,
+  HRP collide, HipHeight, states off, Animate off, CollisionGroup Player —
+  NO RigBuffer/shrink/5Hz loop), findPursuitRig (preferred child name, then
+  any child Model with R15 Humanoid).
+- **pursuitCharacter.luau** — attach(player, tdName): find rig, PivotTo +
+  WeldConstraint(HRP→rig HRP, "PursuitCoreWeld"), rig parts CanCollide off
+  CanQuery on, rig Humanoid like original CharModule (BreakJointsOnDeath
+  false, Dead/FallingDown/Climbing off, CustomJumpPower or 60, DisplayName,
+  DisplayDistanceType None, Downs=1, Downed=false), Hurtbox part welded to
+  rig HRP, UsernameLabel billboard on rig Head, applyCharacterScripts from
+  the ORIGINAL container into the RIG + DESTROYS the graft-copied
+  CharacterScripts folder on the avatar (wrong context), bridges FIRST then
+  deployInputControl LAST (PursuitTeam attribute race avoided), finally
+  markPursuitCharacter.
+- **pursuitHost.luau** — si-falta: ReplicatedStorage.Remotes (capital R;
+  RemoteEvents DealDamage/LocalVisual/LocalHitbox/Hitmarker/Controller/
+  ActivateLMS/ChangeCam/EscapeOpen/ChooseCharacter/VoiceCommand/Hitstop/
+  DisplayAward/OutdatedFlag/DreamerEffectDisplay + RemoteFunction MakeHitbox),
+  GameData (State "Game", Timer, RoundType "Classic"), Teams
+  Terminator/Users/Zombies (AutoAssignable false), workspace.Players
+  Users/Terminators/Zombies/Spectators; per-player PlayerGui.LobbyGUI
+  (SelectedUser/SelectedTermi/Device) + HasPursuitAdapter +
+  PursuitTeam="Users" attributes. MAKEHITBOX server: Part size/offset
+  clamped (0.1..30, range 0..60) welded to caller HRP, Debris 3s.
+  DEALDAMAGE validator: 0.25s anti-spam, HasPursuitAdapter required, hitbox
+  BasePart descendant of attacker, damage floor+clamp 0..10000, victims via
+  GetPartBoundsInBox with nested-rig resolution (model.Parent fallback),
+  killer-side rule (victim must have tag exe or minion), protection tags,
+  range 25 attacker↔victim → fires pursuitDamageRequested per victim.
+- **healthBridge.luau** — mirror displayPlayers.health(+temporalHealth) →
+  Humanoid.Health; foreign HealthChanged (delta = lastMirror - new > 0) →
+  signal re-inject; __tdMirrorBusy flag; MAX 6 events / 0.5s window;
+  BreakJointsOnDeath=false on attach; detach on AncestryChanged.
+- **statsProvider.luau** — Stats folder on player.Character (the AVATAR,
+  where copied modules look via player.Character): Cooldowns (one
+  NumberValue per moveset child ModuleScript of CharacterMovesets.Users.
+  <Dante> — name = script.Name convention, we never require them),
+  StunTime, IFrames, Sprinting, CanSprintToggle=true, DamageSpeed=1,
+  Carry ObjectValue(nil), TotalDamage, Variables/InSpectator; Humanoid attrs
+  DamageMult=1 DamageAdd=0 Downs=1 Downed=false InChase=false; bridges:
+  TD tag stunned→StunTime=3 / removed→0 (debounce skip if >0), StunTime.
+  Changed>0 → stun.ApplyStun(char, val, nil,nil,nil) once per 0.25s, tag
+  iframes→IFrames=7.
+- **faceBridge.luau** — faces from container's FacialExpressions ModuleScript
+  (case-insensitive ServerStorage.characters lookup) else REGISTRY.faces;
+  target rig Face part + child Decal "Face" (fallback any Decal child);
+  health.Changed decrease>0 → Hurt 3s then revert (Downs>0→Neutral else
+  LastLife, revertToken cancels stale timers); first isDowned=true → Downs
+  1→0 + Hurt+revert; isDead → Dead permanent; attach → Neutral.
+- **rigAdapter.luau** — R6_TO_R15/R15_TO_R6 maps, findCorePart recursive,
+  findEquivalent, loadAnimation (rig Animator first, Animations folder
+  override by name).
+- **Server/ProfileFolder/DataManager.luau** — STUB (Profiles={}, Data={},
+  AwardPointsAndXP noop, GetData nil). Needed at require-time by copied
+  GameModules. NOT auto-required (existence only).
+
+### 10.2 Modified files (exact diffs, tabs preserved)
+- **RigConverter.server.luau** (+44): require pursuitStandard si-falta (do
+  block after roundEnded); guard at top of stabilizeRigPhysics; pursuit
+  branch in the morphs listener (both call prepareProxy + return).
+- **morphs.server.luau** (+66/-1): "dante" in characterNames; si-falta
+  pursuitBridge require block after morphsRemote (character/host/health);
+  case-insensitive selectionDummy fallback; dante {HipHeight 1.75} in
+  outlaikIsDumb; final block before takenCharacters: ensureLobbyGUI +
+  healthBridge.attach for ALL morphs + isPursuitName check →
+  pursuitCharacter.attach.
+- **hitReg.server.luau** (+103 appended): do block creating
+  pursuitDamageRequested si-falta in global/signals + listener: attacker
+  damage stat += ; victim protection tags; chain evasion (consume all) →
+  shield → temporalHealth → health.Value + hitAnimation + setHurtFrame +
+  bloodyHitParticles + wounds reveal. NO melee stun/knockback (movesets do
+  their own visuals; this is the DAMAGE chain only).
+- **dataStorage.luau** (+37): names+=dante; survivors+=dante; characters.
+  dante={-0.2,16,6,30}; animations.dante all 0 (placeholders, documented);
+  abilityIcons danteQuickSwing=93128054651045 danteWingbeat=13456497554.
+- **healthbars/shortcuts.luau** (+5): characterInfo.dante {danteQuickSwing,
+  danteWingbeat, nil, UDim2(-0.03,0,-0.1,0)}.
+- **abilityBasics/init.luau** (+6): elseif v4=="dante" then return (before
+  the blaze else).
+- NEW **abilityBasics/dante/init.luau**: stub returning {setDanteVariables
+  = noop} so require(script["dante"]) never errors.
+
+### 10.3 Architecture decisions (WHY — do not relitigate)
+- GRAFT (avatar=proxy) over REPLACEMENT (player.Character=clone): the whole
+  TD client (animator/abilities/healthbars closures) captures the first
+  character instance; replacing player.Character breaks every captured
+  upvalue. Graft keeps player.Character instance stable across morphs —
+  zero client regressions. PursuitCore fidelity preserved by nesting the
+  original rig inside (like Session 9/10 design).
+- Dante gets NO TD ability buttons: his moves come from the copied
+  InputControl (original UI/keybinds/icons). The abilities/init morphed
+  closure hangs on v58 WaitForChild(arm1...) for pursuit chars — accepted
+  (blocks only that closure; the TD ability HUD simply never appears for
+  him — intended).
+- The copied InputControl needs a 1-LINE patch (team folder via
+  char:GetAttribute("PursuitTeam") or char.Parent.Name) + a ServerRemote
+  RemoteEvent created inside it (lost with dump). Both in GUIA_SESION11 §3.
+- DealDamage validator is killer-side only (victim must be exe/minion):
+  pursuit User moves must never hurt other survivors.
+- DataManager stub is a FILE (Server/ProfileFolder/DataManager.luau),
+  not runtime-created: scripts cannot set .Source at runtime.
+
+### 10.4 Key facts for the next session
+- The user's nucleo.rar THIS session ≠ Session 8's: it now contains ONLY
+  CameraScripts + CharacterMovesets/{InputControl, Terminators} (83 files,
+  NO Users movesets, NO GameModules). GameModules + CharacterDescriptions
+  live in repo's StarterGui/StarterGui.rar (extract at work/startergui/).
+  Users/Dante movesets exist ONLY in the user's Studio copy of PursuitCore
+  (or the old Session 8 zip they still have) — GUIA tells them to copy from
+  Studio. Old full-dump = upload/nucleo.rar was overwritten by the new one.
+- Dante canonical stats (CharacterDescriptions.luau): Health 100, Walk 16,
+  Run 30, LMS "Double all stun times", Quick Swing (stun 1s, cd 22, icon
+  93128054651045), Wingbeat (leap in camera dir; hit terminator ⇒ cd -10s;
+  stun 1.5s; cd 20/30, icon 13456497554).
+- Original FacialExpressionsModule semantics (decompiled, work/startergui/
+  GameModules/FacialExpressionsModule.luau): ChangeExpression(player, expr,
+  dur) server-only; Face decal = Character.Face.Face (Decal).Texture; revert
+  task.delay(dur) → Downs>0 ? Neutral : LastLife. DamageModule line 266
+  calls ChangeExpression(player,"Hurt",3) on damage>0. "Downs" = REMAINING
+  downs (line 290: Downs<=0 ⇒ "Killed" 10pts, else "Downed" 5pts) — NOT a
+  counter of downs used. Our faceBridge maps Downs start=1, first downed
+  ⇒ 0 (TD has 1 down per life).
+- Original CharModule.SetChar (work/startergui/GameModules/CharModule.luau):
+  clone=(skin|container).StarterCharacter:Clone(); SetPrimaryPartCFrame at
+  old char; clone.Name=player.Name; DisplayName; DisplayDistanceType None;
+  CustomJumpPower or 60; BreakJointsOnDeath false; Hurtbox clone+weld;
+  CollisionGroups UserPlayer/TerminatorPlayer; player.Character=clone;
+  UsernameLabel on Head; Universal.CharScripts; applyCharacterScripts;
+  parent workspace.Players[folder]; ChangeCam; states Dead/FallingDown/
+  Climbing off; AutomaticScaling false; wait Stats; require movesets;
+  InputControl clone→Backpack.
+- morphs flow order for pursuit chars: graft re-parents container children
+  into avatar (FacialExpressions ModuleScript NOT grafted — stays in
+  discarded clone; faceBridge reads the ORIGINAL from ServerStorage — same
+  pattern as the original game reading ServerStorage.CharacterFolders).
+- TD init.server.luau auto-requires ALL descendants of Server/game
+  (GetDescendants loop line 13-17) — pursuitBridge modules load at startup;
+  Server/ProfileFolder is NOT under game (existence only, correct).
+- morphs tags order: AddTag(characterName)+AddTag("morphed") happen
+  synchronously BEFORE RigConverter's 0.3s wait — pursuit tag
+  ("pursuitcore" set in attach) is always present when RigConverter checks.
+- The td client "morphed" tag listeners fire for the pursuit char:
+  animator uses animations.dante + characters.dante (both added, no nil
+  errors); healthbars retry uses characterInfo.dante (added).
+
+---
+
+## 11. SESSION 12 (2026-12-23) — "Dante no se selecciona" FIX (SHIPPED)
+
+> User report: selecting DANTE in the carousel "looks like it selects but the
+> game acts like I chose nothing". Root cause found by asking for their Studio
+> structure: TWO SIBLINGS named "Dante" in ServerStorage.characters — a Folder
+> "Dante" (holding only FacialExpressions) and a Model "Dante" (the R15 rig).
+> The Session-11 resolver (case-insensitive GetChildren first-match) picked the
+> FOLDER (created first) as selectionDummy -> graft copied nothing (ModuleScript
+> is not Folder/Config/Model) -> avatar hidden + tags added + attach() found no
+> rig -> ghost player, no stage dummy (WaitForChild("dante dummy") hang),
+> nothing visible = "nothing happened".
+
+### 11.1 What was fixed (7 code files + docs)
+- **pursuitStandard.luau**: NEW `resolveParts(tdName)` — THE single source of
+  truth for finding pursuit parts. Accepts 3 layouts: (A) container
+  {FacialExpressions, StarterCharacter(rig), CharacterScripts?}, (B) SIBLINGS
+  same-name Folder{faces} + Model(rig) [the user's real layout], (C) Model(rig)
+  with faces inside. Returns {rig, container, facesModule}; warns if
+  ServerStorage has 2+ "characters" folders (breaks ALL TD lookups) or no
+  characters folder. Also warns naming the 3 valid layouts when rig missing.
+- **morphs.server.luau**: PURSUITCORE_NAMES hard guard list (dante) — if the
+  name is whitelisted but the bridge folder is missing -> selectionError child
+  + warn + return (no more ghost). Pursuit chars: resolveParts -> rigClone ->
+  selectionDummy=nil; the TD clone/graft/joint-migration/scale path is SKIPPED
+  (guards on newMorphedCharacter/isOMMap/morphHumanoidRootPart/dummyTorso);
+  rig injected as DIRECT CHILD of the avatar at the graft step. Guard
+  `if not selectionDummy and not pursuitRigClone`. Final pursuit check uses
+  the top-loaded standard (no re-require). standard added to the si-falta
+  load block (pursuitBridge.standard).
+- **pursuitCharacter.luau**: attach step [6] container via resolveParts
+  (fallback to old findContainer); better warn when rig not in avatar.
+- **faceBridge.luau**: loadFaces tries resolveParts().facesModule FIRST (any
+  layout), then the legacy direct lookup, then REGISTRY.faces.
+- **pursuitHost.luau**: provisionSelectionDummies — si-falta creates
+  "<name> dummy" in ReplicatedStorage.dummies.selection for every REGISTRY
+  entry, cloned from the real rig: anchored, PrimaryPart=HRP, Humanoid
+  DisplayDistanceType None, + "controller" (AnimationController+Animator —
+  the client contract). Runs in task.spawn retrying up to 30s for
+  ServerStorage.characters (init.server requires modules concurrently and may
+  run BEFORE morphs moves workspace.characters).
+- **StarterGui/client/selection/init.luau**: v67 heights table += lilac
+  (pre-existing crash: setSelectionDummy does Vector3.new(0, v67[char], 0)
+  UNGUARDED for survivors -> error) + dante = 5 (tunable).
+- **StarterGui/client/dataStorage.luau**: characterIcons.dante =
+  {QuickSwing icon, Wingbeat icon, repeat} (official origin icons; loadout GUI
+  portrait was hidden without it).
+- **StarterGui/client/default.luau**: dante added to the keepJumpActive tag
+  list (TD 1.8s jump-cooldown-on-land does not apply — faithful to origin).
+
+### 11.2 KEY new facts (do not forget)
+- **selectionError recovery (native TD)**: the client's selection screen
+  listens character.ChildAdded; a child named "selectionError" makes the
+  select buttons VISIBLE AGAIN. Server silent `return`s never used it — our
+  pursuit failure paths now parent a StringValue "selectionError" (Debris 2s)
+  so a failed selection is re-tryable instead of a dead screen.
+- **dummies.selection client contract** (setSelectionDummy): clone of
+  "<tag> dummy" must contain HumanoidRootPart + child "controller"
+  (AnimationController — passed to createAnimation -> LoadAnimation); dummy
+  height offset comes from the v67 table in selection/init.luau (MISSING ENTRY
+  = runtime error for survivors — exe path is guarded, survivor path is NOT).
+- **GetChildren order = creation order**: with duplicate child names the
+  FIRST created wins every FindFirstChild/loop — the user's Folder beat the
+  rig Model. Never rely on "the Model will be found".
+- **init.server.luau requires ALL Server/game ModuleScripts concurrently**
+  (task.spawn per module) — any module needing ServerStorage.characters (moved
+  from workspace by morphs AT ITS LOAD) must retry/defer, not assume.
+- **TD dummies live in workspace.characters in Studio**; morphs moves that
+  folder to ServerStorage at load (line 20-22). If the user ALSO creates a
+  ServerStorage.characters by hand, TWO "characters" folders exist and every
+  lookup uses the first one -> resolveParts warns about this now.
+- The avatar graft appends the rig LAST among children, so
+  hidePlayerParts(currentCharacter) — which searches RECURSIVELY — always
+  finds the avatar's OWN Head/HumanoidRootPart first (R6 or R15 avatar) and
+  never touches the rig's. Fragile but verified for both rig types.
+- OM maps: pursuit rigs are NEVER scaled (isOMMap guard skips ScaleTo for
+  pursuit; pre-existing bug for container-style pursuit chars also fixed by
+  the same guard). Proxy HipHeight still x1.25 via outlaikIsDumb.
+
+### 11.3 Files delivered Session 12 (zip contents = ONLY these)
+Server/game/morphs.server.luau, Server/game/misc/pursuitBridge/
+{pursuitStandard,pursuitCharacter,pursuitHost,faceBridge}.luau,
+StarterGui/client/selection/init.luau, StarterGui/client/dataStorage.luau,
+StarterGui/client/default.luau, docs/CACHE.md, docs/LEARNING.md,
+GUIA_SESION12.md. (healthBridge/statsProvider/rigAdapter/abilities/dante
+stub/hitReg/RigConverter/healthbars NOT touched this session — Session 11
+versions still valid.)

@@ -530,7 +530,8 @@ function default.SetJumpCooldown(v148, v149, v150)
                                 local cs = game:GetService("CollectionService")
                                 if cs:HasTag(char, "rouge") or cs:HasTag(char, "eggman") or cs:HasTag(char, "cream")
                                         or cs:HasTag(char, "tails") or cs:HasTag(char, "shadow") or cs:HasTag(char, "sonic")
-                                        or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona") then
+                                        or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona")
+                                        or cs:HasTag(char, "dante") then -- [NUEVO: PURSUITCORE] Dante salta libre (fiel al origen; sin cooldown de salto del TD)
                                         keepJumpActive = true
                                 end
                         end

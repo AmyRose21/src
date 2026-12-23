@@ -176,7 +176,11 @@ selection.setSelectionScreen --[[ Line: 3 ]] --[[ Name: setSelectionScreen ]] = 
 
 		amyspectr = 4,       -- Misma altura que Amy
 
-		sallyspect = 4       -- Misma altura que Sally
+		sallyspect = 4,       -- Misma altura que Sally
+
+		lilac = 4,       -- [FIX SESION 12] faltaba: sin entrada, setSelectionDummy crashea (Vector3.new(0, nil, 0))
+
+		dante = 5        -- [NUEVO: PURSUITCORE] altura del dummy de Dante en el escenario (humanoide R15; ajustable)
 	}
 	
 	local v68 = nil

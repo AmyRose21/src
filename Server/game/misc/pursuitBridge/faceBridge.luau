@@ -65,6 +65,22 @@ local function loadFaces(tdName: string): {[string]: string}?
         if not config then
                 return nil
         end
+        -- [FIX SESION 12] resolveParts encuentra el ModuleScript FacialExpressions en
+        -- CUALQUIER estructura: contenedor unico, hermano con el mismo nombre (la
+        -- estructura real del usuario) o dentro del propio rig.
+        if standard and standard.resolveParts then
+                local okParts, parts = pcall(function()
+                        return standard.resolveParts(tdName)
+                end)
+                if okParts and parts and parts.facesModule then
+                        local ok, faces = pcall(function()
+                                return require(parts.facesModule)
+                        end)
+                        if ok and type(faces) == "table" and faces.Neutral then
+                                return faces
+                        end
+                end
+        end
         local charactersFolder = ServerStorage:FindFirstChild("characters")
         if charactersFolder then
                 local container = charactersFolder:FindFirstChild(tdName)

@@ -147,8 +147,9 @@ function characterBridge.attach(player: Player, tdName: string)
         -- [1] the nested rig ------------------------------------------------------
         local rig = standard.findPursuitRig(character)
         if not rig then
-                warn("[PursuitCore] " .. tdName .. ": no se encontro el rig anidado (esperado " ..
-                        tostring(config.containerChild) .. " con Humanoid R15). Revisa ServerStorage.characters." .. tdName)
+                warn("[PursuitCore] " .. tdName .. ": no se encontro el rig anidado dentro del avatar (esperado " ..
+                        tostring(config.containerChild) .. " o cualquier hijo Model con Humanoid R15). " ..
+                        "El morph debio inyectarlo (bloque FIX SESION 12 de morphs.server.luau); revisa que ServerStorage.characters contenga el rig (Model con Humanoid).")
                 return
         end
         local rigHumanoid = rig:FindFirstChildOfClass("Humanoid")
@@ -247,7 +248,21 @@ function characterBridge.attach(player: Player, tdName: string)
         -- el graft generico de morphs tambien habra copiado la CARPETA al avatar
         -- (contexto equivocado: script.Parent = avatar). La eliminamos para que
         -- solo existan las copias dentro del rig (el contexto original).
-        local container2 = findContainer(tdName)
+        -- [FIX SESION 12] resolveParts encuentra el contenedor correcto en CUALQUIER
+        -- estructura (contenedor unico, hermanos con el mismo nombre — la estructura
+        -- real del usuario — o el propio rig). Fallback al lookup directo heredado.
+        local container2 = nil
+        if standard.resolveParts then
+                local okParts, parts = pcall(function()
+                        return standard.resolveParts(tdName)
+                end)
+                if okParts and parts and parts.container then
+                        container2 = parts.container
+                end
+        end
+        if not container2 then
+                container2 = findContainer(tdName)
+        end
         applyCharacterScripts(container2, rig)
         local graftedScripts = character:FindFirstChild("CharacterScripts")
         if graftedScripts then

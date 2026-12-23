@@ -436,6 +436,84 @@ Players.PlayerRemoving:Connect(function(player)
         lastDealDamage[player.UserId] = nil
 end)
 
+-- [FIX SESION 12] Dummies del escenario de seleccion ==========================
+-- El cliente del TD (selection/init.luau -> setSelectionDummy) clona
+-- ReplicatedStorage.dummies.selection["<nombre> dummy"] y espera que tenga
+-- HumanoidRootPart + un hijo "controller" (AnimationController). Si el usuario
+-- nunca creo uno para su personaje PursuitCore, el WaitForChild colgaba y el
+-- personaje NUNCA aparecia en el escenario ("como si no eligiera nada").
+-- Aqui lo creamos si-falta a partir del rig real (display-only: anclado).
+local function provisionSelectionDummies()
+        local okStd, standard = pcall(function()
+                return require(script.Parent:WaitForChild("pursuitStandard"))
+        end)
+        if not okStd or not standard then
+                return
+        end
+        local dummiesFolder = ReplicatedStorage:FindFirstChild("dummies")
+        if not dummiesFolder then
+                return
+        end
+        local selectionFolder = dummiesFolder:FindFirstChild("selection")
+        if not selectionFolder then
+                return
+        end
+        for tdName, _ in pairs(standard.REGISTRY) do
+                local dummyName = tdName .. " dummy"
+                if not selectionFolder:FindFirstChild(dummyName) then
+                        local okParts, parts = pcall(function()
+                                return standard.resolveParts(tdName)
+                        end)
+                        if okParts and parts and parts.rig then
+                                local dummy = parts.rig:Clone()
+                                dummy.Name = dummyName
+                                -- Display-only: sin nombre flotante ni fisica.
+                                local hum = dummy:FindFirstChildOfClass("Humanoid")
+                                if hum then
+                                        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+                                end
+                                for _, part in ipairs(dummy:GetDescendants()) do
+                                        if part:IsA("BasePart") then
+                                                part.Anchored = true
+                                                part.CanCollide = false
+                                        end
+                                end
+                                local hrp = dummy:FindFirstChild("HumanoidRootPart")
+                                if hrp and hrp:IsA("BasePart") then
+                                        dummy.PrimaryPart = hrp
+                                end
+                                -- El cliente hace WaitForChild("controller") y crea animaciones
+                                -- con el (AnimationController:LoadAnimation via Animator).
+                                if not dummy:FindFirstChild("controller") then
+                                        local controller = Instance.new("AnimationController")
+                                        controller.Name = "controller"
+                                        local animator = Instance.new("Animator")
+                                        animator.Parent = controller
+                                        controller.Parent = dummy
+                                end
+                                dummy.Parent = selectionFolder
+                                print("[PursuitCore] Dummy de seleccion '" .. dummyName .. "' creado a partir del rig (si-falta).")
+                        end
+                end
+        end
+end
+
+task.spawn(function()
+        -- ServerStorage.characters aparece cuando morphs.server.luau mueve
+        -- workspace.characters; init.server.luau puede requerirnos ANTES, asi que
+        -- reintentamos hasta 30s antes de rendirnos.
+        for _ = 1, 60 do
+                if ServerStorage:FindFirstChild("characters") then
+                        break
+                end
+                task.wait(0.5)
+        end
+        local okProv, errProv = pcall(provisionSelectionDummies)
+        if not okProv then
+                warn("[PursuitCore] provisionSelectionDummies fallo: " .. tostring(errProv))
+        end
+end)
+
 host.init()
 
 return host

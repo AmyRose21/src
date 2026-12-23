@@ -42,10 +42,12 @@ do
 		local characterModule = require(bridgeFolder:WaitForChild("pursuitCharacter"))
 		local host = require(bridgeFolder:WaitForChild("pursuitHost"))
 		local health = require(bridgeFolder:WaitForChild("healthBridge"))
+		local standardModule = require(bridgeFolder:WaitForChild("pursuitStandard"))
 		return {
 			character = characterModule,
 			host = host,
 			health = health,
+			standard = standardModule,
 		}
 	end)
 	if ok then
@@ -61,6 +63,12 @@ local characterNames = {
 	"metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac",
 	"dante" -- [NUEVO: PERSONAJES DE PURSUITCORE] Dante (rig R15 nativo)
 }
+
+-- [FIX SESION 12: PURSUITCORE] Nombres SIEMPRE protegidos: si uno de estos
+-- nombres se selecciona y el puente NO esta instalado, la seleccion se cancela
+-- con feedback visible (antes: el morph quedaba a medias = jugador fantasma).
+-- Mantener sincronizado con pursuitStandard.REGISTRY.
+local PURSUITCORE_NAMES = { dante = true }
 
 local partsToHide = { "Head", "Torso", "HumanoidRootPart", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
 local selectionTimer = settingsDisplay:WaitForChild("selectionTimer")
@@ -272,6 +280,52 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 			end
 		end
 	end
+
+	-- [FIX SESION 12: PURSUITCORE] Resolucion robusta del modelo ===============
+	-- Estructuras aceptadas en ServerStorage.characters (la carpeta que el juego
+	-- mueve desde workspace.characters al iniciar):
+	--   A) Contenedor "Dante" { FacialExpressions + StarterCharacter (rig) }
+	--   B) HERMANOS: Folder "Dante" { FacialExpressions } + Model "Dante" (rig)
+	--      <- la estructura real del usuario en Studio (causa del bug Sesion 12)
+	--   C) Model "Dante" (rig) con FacialExpressions adentro.
+	-- Con DOS hijos llamados igual, el resolver de arriba tomaba el Folder (sin
+	-- rig) y el morph dejaba un fantasma: tags puestos, avatar oculto, sin cuerpo.
+	-- Para PursuitCore el dummy TD NO se usa: se inyecta el RIG COMPLETO como
+	-- hijo directo del avatar (lo suelda/configura pursuitCharacter.attach).
+	local pursuitRigClone = nil
+	local isPursuitChar = false
+	if PURSUITCORE_NAMES[characterName] or (pursuitBridge and pursuitBridge.standard and pursuitBridge.standard.isPursuitName(characterName)) then
+		if pursuitBridge and pursuitBridge.standard then
+			isPursuitChar = true
+			local parts = nil
+			pcall(function()
+				parts = pursuitBridge.standard.resolveParts(characterName)
+			end)
+			if parts and parts.rig then
+				pursuitRigClone = parts.rig:Clone()
+				selectionDummy = nil -- jamas tratar el rig PursuitCore como dummy TD
+			end
+		else
+			warn("[PursuitCore] El personaje " .. tostring(characterName) .. " esta en la whitelist pero Server/game/misc/pursuitBridge NO esta instalado. Seleccion cancelada (instala el puente o quita el nombre de characterNames).")
+			local selectionError = Instance.new("StringValue")
+			selectionError.Name = "selectionError"
+			selectionError.Value = "pursuit-bridge-missing"
+			selectionError.Parent = currentCharacter
+			game:GetService("Debris"):AddItem(selectionError, 2)
+			return
+		end
+	end
+	if isPursuitChar and not pursuitRigClone then
+		warn("[PursuitCore] No se encontro el rig de " .. tostring(characterName) .. " en ServerStorage.characters. Estructuras validas: (A) contenedor Dante { FacialExpressions + StarterCharacter }, (B) Folder Dante { FacialExpressions } + Model Dante (rig) como hermanos, (C) Model Dante (rig). Revisa nombre y ubicacion del modelo.")
+		-- El cliente del TD restaura los botones al ver un hijo "selectionError"
+		-- en el personaje (mecanismo nativo de seleccion del juego).
+		local selectionError = Instance.new("StringValue")
+		selectionError.Name = "selectionError"
+		selectionError.Value = "pursuit-rig-missing"
+			selectionError.Parent = currentCharacter
+			game:GetService("Debris"):AddItem(selectionError, 2)
+			return
+	end
 	if characterName == "amyrosefrontier" and amySkinsFolder then
 		local selectedSkin = player:GetAttribute("SelectedAmySkin")
 		if selectedSkin then
@@ -340,7 +394,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 	end
 
-	if not selectionDummy then
+	if not selectionDummy and not pursuitRigClone then
 		return
 	end
 
@@ -382,7 +436,10 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 	end
 
-	local newMorphedCharacter = selectionDummy:Clone()
+	local newMorphedCharacter = nil
+	if selectionDummy then
+		newMorphedCharacter = selectionDummy:Clone()
+	end
 	if characterName == "amylegacy" then
 		local tempHrp = newMorphedCharacter:FindFirstChild("HumanoidRootPart")
 		if tempHrp then
@@ -400,19 +457,21 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 	local mapsModule = require(game:GetService("ServerScriptService").game.maps)
 	local currentMapInfo = mapsModule.get(false)
 	local isOMMap = (currentMapInfo and currentMapInfo.category == "OM")
-	if isOMMap then
+	-- [FIX SESION 12] PursuitCore: el rig NUNCA se escala (tamano nativo, fiel
+	-- al juego de origen); el proxy ajusta su HipHeight x1.25 mas abajo.
+	if isOMMap and newMorphedCharacter then
 		if not newMorphedCharacter.PrimaryPart then
 			newMorphedCharacter.PrimaryPart = newMorphedCharacter:FindFirstChild("HumanoidRootPart")
 		end
 		newMorphedCharacter:ScaleTo(1.25)
 	end
 
-	local morphHumanoidRootPart = newMorphedCharacter:FindFirstChild("HumanoidRootPart")
+	local morphHumanoidRootPart = newMorphedCharacter and newMorphedCharacter:FindFirstChild("HumanoidRootPart") or nil
 
 	-- [MIGRACIÓN MAESTRA DE JUNTAS Y MOTORES CUSTOM]
 	-- Escanea y clona de forma segura todos los motores que unían al dummy de las partes estándar
 	-- y los mueve hacia el cuerpo físico del jugador para que no se caiga al vacío por gravedad.
-	local dummyTorso = newMorphedCharacter:FindFirstChild("Torso")
+	local dummyTorso = newMorphedCharacter and newMorphedCharacter:FindFirstChild("Torso") or nil
 	local realTorso = currentCharacter:FindFirstChild("Torso")
 
 	local function migratePhysicalJoints(dummyPart, realPart)
@@ -445,9 +504,16 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 	end
 
-	for _, child in pairs(newMorphedCharacter:GetChildren()) do
-		if child:IsA("Folder") or child:IsA("Configuration") or child:IsA("Model") then
-			child.Parent = currentCharacter
+	if pursuitRigClone then
+		-- [FIX SESION 12: PURSUITCORE] El rig entra COMPLETO como hijo directo del
+		-- avatar: sin renombres, sin migracion de juntas, sin escala. El attach lo
+		-- posiciona, suelda (WeldConstraint) y configura (Humanoid, Hurtbox, caras).
+		pursuitRigClone.Parent = currentCharacter
+	else
+		for _, child in pairs(newMorphedCharacter:GetChildren()) do
+			if child:IsA("Folder") or child:IsA("Configuration") or child:IsA("Model") then
+				child.Parent = currentCharacter
+			end
 		end
 	end
 
@@ -782,16 +848,11 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		if pursuitBridge.health then
 			pursuitBridge.health.attach(player)
 		end
-		if pursuitBridge.character and pursuitBridge.character.attach then
-			local isPursuit = false
-			pcall(function()
-				local bridgeFolder = serverScript:WaitForChild("misc"):WaitForChild("pursuitBridge")
-				local standard = require(bridgeFolder:WaitForChild("pursuitStandard"))
-				isPursuit = standard.isPursuitName(characterName)
-			end)
-			if isPursuit then
-				pursuitBridge.character.attach(player, characterName)
-			end
+		-- [FIX SESION 12] standard ya viene cargado en el bloque de carga superior;
+		-- no se re-requiere aqui (WaitForChild infinito si la carpeta desaparece).
+		if pursuitBridge.character and pursuitBridge.character.attach
+			and pursuitBridge.standard and pursuitBridge.standard.isPursuitName(characterName) then
+			pursuitBridge.character.attach(player, characterName)
 		end
 	end
 	-- ==================================================================

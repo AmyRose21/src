@@ -822,3 +822,72 @@ creado". Select DANTE -> dummy on stage, "Dante attach completo (rig R15
 nativo + puente)", character becomes Dante (tail+wings, no invisibility).
 The S14 live diagnosis block should NOT appear anymore (it only fires on
 bridge failure).
+
+## 15. SESSION 16 (2026-12-23) — the 4 post-selection problems (SHIPPED)
+
+### 15.1 User report (after S15, Dante finally selects)
+Four problems, all diagnosed in code before touching anything:
+1. No intro/running during selection like other survivors.
+2. Cannot move AT ALL once the round starts.
+3. Character never resets at round end (others reset immediately).
+4. "Why does the kill test reset the exe player? It should only kill the exe,
+   not the player's humanoid (dying = reset)."
+
+### 15.2 Root causes found (per problem)
+P2+P1(stage): the nested rig keeps an ACTIVE R15 Humanoid welded to the
+  proxy HRP -> two humanoids fight for balance/height -> character freezes
+  (never runs in selection, stuck in round). Compounded if the user's model
+  came with Anchored parts (welded anchored rig freezes the assembly).
+P3 (double, both mine): (a) prepareProxy DISABLED the Dead state on the
+  proxy humanoid -> Died can never fire -> no auto-respawn; (b) healthBridge
+  restored the mirror 0.1s after any foreign write -> rounds.luau's kill
+  (hum.Health=0 at round end / escape) was "revived" away. TD resets BY
+  KILLING (rounds.luau:223 & :502), it never LoadCharacters there.
+P1 (intro screen): dataStorage.animations.dante = all 0 placeholders ->
+  the intro ViewportFrame animates the dummy with id 0 (stiff dummy).
+P4 (NO code bug): DEBUG_KILLEXES (AmyVariantGUI "MATAR EXES (TEST)" button)
+  fires variantRemote -> AmyVariantSystem zeroes display health+blood (NEVER
+  touches the humanoid) -> downed.server onHealthChanged -> exe branch ->
+  handlePlayerDeath (freeze + spectate, no LoadCharacter) -> rounds.luau
+  match loop: "not hasExe -> shouldEnd" (no living exe = Game Over) ->
+  endRound resets EVERYONE incl. the exe player. The reset the user sees IS
+  the round-end Game Over reset — the kill test never kills the humanoid.
+  Changing it = game-design change (round without exe), offered, not applied.
+
+### 15.3 Fix shipped (16 edits, 5 code files, both editions kept in sync)
+- pursuitStandard.luau + single (A): prepareProxy no longer disables Dead on
+  the proxy (comment explains: TD resets by killing; disabling = never resets).
+- pursuitCharacter.luau + single (B1/B2): every rig BasePart gets
+  Anchored=false + Massless=true in the attach loop; rig Humanoid goes to
+  Physics state (pcall) + WalkSpeed=0 + AutoRotate=false — the rig is a
+  VISUAL PUPPET, zero balance forces, the proxy alone drives physics.
+- healthBridge.luau + single (C1-C4): applyMirror gains a state.dead guard;
+  state table gains dead=false; onForeignHealthChange treats newHealth<=0 as
+  KILL INTENT (zeroes the TD health value so the downed chain sees it, flags
+  dead, NO damage re-inject, NO mirror restore); Died handler now sets
+  state.dead (mirror stops after death).
+- intro/init.luau client (D): run animation falls back to the game's default
+  run (136766999330568, the same one DummySpawnerSystem uses) when a
+  character has no run animation loaded (dante = 0 placeholders).
+Verification: luau-compile clean on all 5; runtime harness (scripts/rt15)
+loads the single-file bridge and returns all 8 API tables.
+
+### 15.4 NOT touched
+morphs.server.luau, RigConverter, rounds.luau, downed.server.luau,
+DummySpawnerSystem (dante already falls back to DUMMY_ANIMS.default),
+dataStorage.animations.dante (left as 0s on purpose — see guide: real Dante
+animation IDs must come from the user's model in Studio).
+
+### 15.5 Session 16 zip contents (ONLY these)
+Server/game/misc/pursuitBridge.luau, Server/game/misc/pursuitBridge/
+{pursuitStandard, pursuitCharacter, healthBridge}.luau,
+StarterGui/client/secondary/intro/init.luau, docs/CACHE.md, docs/LEARNING.md,
+GUIA_SESION16.md. Download: download/sesion16-4-problemas-post-seleccion.zip
+
+### 15.6 Acceptance test (user)
+Select Dante: he must RUN/WALK around the selection stage like the others
+  (P2 gone). Round start: full movement (WASD). Round end: Dante resets
+  immediately like everyone (console may show the new healthBridge line
+  "muerte externa aceptada"). Intro screen: Dante's dummy runs across.
+  Kill test on exe: exe dies (frozen corpse + spectate), round ends Game
+  Over, everyone (incl. exe player) resets together — by design (P4).

@@ -451,7 +451,9 @@ function standard.prepareProxy(character: Model, player: Player?)
 	humanoid.BreakJointsOnDeath = false
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+	-- [SESION 16] Dead queda HABILITADO en el proxy: TD resetea MATANDO
+		-- (rounds.luau pone Health=0 al terminar la zona: Died -> respawn).
+		-- Si se deshabilita, el personaje jamas se resetea (bug Sesion 16 #3).
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
 	if config.hipHeight then
 		humanoid.HipHeight = config.hipHeight
@@ -584,6 +586,11 @@ end
 
 -- Write the TD truth into the Humanoid mirror.
 local function applyMirror(state: any): boolean
+        -- [SESION 16] Guardia de muerte: despues de Died el espejo se apaga
+        -- (no revivamos a un muerto si algo escribe la vida TD mas tarde).
+        if state.dead then
+                return false
+        end
         local humanoid = state.humanoid
         if not humanoid or not humanoid.Parent then
                 return false
@@ -640,6 +647,24 @@ local function onForeignHealthChange(state: any, newHealth: number)
                 return
         end
 
+        -- [SESION 16] Escritura externa que pone la vida en <= 0 = intencion de MATAR
+        -- (TD mata asi para resetear: rounds.luau pone Health=0 al final de la zona;
+        -- tambien el kill test). NO la reinyectamos como dano y NO restauramos el
+        -- espejo (antes lo 'revivia' 0.1s despues y el reseteo nunca ocurria):
+        -- bajamos la vida TD a 0 para que la muerte fluya por la via nativa
+        -- (downed + Died + respawn automatico de Roblox).
+        if newHealth <= 0 then
+                local displayFolder = state.displayFolder
+                if displayFolder and displayFolder.Parent then
+                        local healthValue = displayFolder:FindFirstChild("health")
+                        if healthValue and healthValue:IsA("NumberValue") and healthValue.Value > 0 then
+                                healthValue.Value = 0
+                        end
+                end
+                state.dead = true
+                print("[PursuitCore] healthBridge: muerte externa aceptada (vida TD -> 0). El respawn de TD puede ocurrir con normalidad.")
+                return
+        end
         local last = state.lastMirror
         if last == nil then
                 return
@@ -696,6 +721,7 @@ function healthBridge.attach(player: Player)
                 events = 0,
                 windowAt = 0,
                 busy = false,
+                dead = false,
                 conns = {},
         }
 
@@ -710,7 +736,7 @@ function healthBridge.attach(player: Player)
         end)
         -- if the character model is replaced or dies, stop listening
         state.conns[#state.conns + 1] = humanoid.Died:Connect(function()
-                applyMirror(state)
+                state.dead = true -- [SESION 16] el espejo se apaga al morir
         end)
         state.conns[#state.conns + 1] = character.AncestryChanged:Connect(function()
                 if not character.Parent then
@@ -1996,6 +2022,8 @@ function characterBridge.attach(player: Player, tdName: string)
                         part.CanCollide = false
                         part.CanQuery = true
                         part.CanTouch = true
+                        part.Anchored = false -- [SESION 16] por si el modelo llego con partes ancladas: un rig anclado y soldado TRABA el personaje entero
+                        part.Massless = true -- [SESION 16] el rig no debe pesar sobre el proxy (fisica la lleva el proxy)
                 end
         end
 
@@ -2005,6 +2033,15 @@ function characterBridge.attach(player: Player, tdName: string)
         rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
         rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
         rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+        -- [SESION 16] El rig es un titere VISUAL: su Humanoid no debe pelear con la
+        -- fisica del proxy (dos humanoides soldados = personaje trabado: no corre
+        -- durante la seleccion ni al empezar la partida). Physics = cero fuerzas
+        -- de balance; el rig solo sigue al soldado que lo une al avatar.
+        pcall(function()
+                rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        end)
+        rigHumanoid.WalkSpeed = 0
+        rigHumanoid.AutoRotate = false
         local customJump = rigHumanoid:GetAttribute("CustomJumpPower")
         if type(customJump) == "number" then
                 rigHumanoid.JumpPower = customJump

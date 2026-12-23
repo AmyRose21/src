@@ -378,3 +378,34 @@
   Every "bridge not installed" diagnosis since Session 10 was a false
   negative caused by the generic require error. When a loader reports
   "missing", first make sure it is not "present but broken".
+
+---
+
+## NEW LESSONS (Session 16 — 2026-12-23)
+
+- **Two Humanoids welded together fight for control of the assembly.** A
+  nested visual rig must be a PUPPET: Physics state + WalkSpeed 0 +
+  AutoRotate false + Anchored=false + Massless on its parts. One active
+  Humanoid per assembly (the physics proxy); the visible rig just follows.
+- **Know how the host game RESETS players before disabling any death state.**
+  TD resets by KILLING (rounds.luau:223/:502 set Health=0 and rely on
+  Died -> auto-respawn); it does not LoadCharacter there. Disabling Dead on
+  the proxy + mirror-restoring Health = "player can never reset" (S16 #3).
+  When bridging games, map the host's reset/death paths BEFORE hardening.
+- **A foreign write to <= 0 is KILL INTENT, not damage.** Re-injecting it as
+  a damage request or restoring the mirror cancels the host's kill. Rule:
+  newHealth <= 0 -> zero the source-of-truth value, stop mirroring, return.
+- **`return` must be the LAST statement of its block in Luau** — a patch
+  generator bug put statements after a mid-block `return` and the compiler
+  error pointed elsewhere ("Expected identifier, got 'local'"). When a
+  generated block fails to compile, PRINT THE PATCHED REGION and check the
+  end/nesting order by eye before blaming the anchors.
+- **Generated-code end-count discipline**: for every inserted if-block,
+  count opens vs closes IN THE LIST (3 ifs = 3 ends, closes in reverse
+  order, actions INSIDE before the closing end). One extra/missing `end`
+  produces errors dozens of lines away from the real spot.
+- **Answer "why" questions with the full chain, not a guess**: P4 turned out
+  to be the game's own Game Over rule (kill test zeroes display health ->
+  downed marks exe dead -> match loop "not hasExe -> endRound" resets all).
+  No humanoid is ever killed by the kill test. Explain; offer the design
+  change; don't silently change game rules.

@@ -69,6 +69,11 @@ end
 
 -- Write the TD truth into the Humanoid mirror.
 local function applyMirror(state: any): boolean
+        -- [SESION 16] Guardia de muerte: despues de Died el espejo se apaga
+        -- (no revivamos a un muerto si algo escribe la vida TD mas tarde).
+        if state.dead then
+                return false
+        end
         local humanoid = state.humanoid
         if not humanoid or not humanoid.Parent then
                 return false
@@ -125,6 +130,24 @@ local function onForeignHealthChange(state: any, newHealth: number)
                 return
         end
 
+        -- [SESION 16] Escritura externa que pone la vida en <= 0 = intencion de MATAR
+        -- (TD mata asi para resetear: rounds.luau pone Health=0 al final de la zona;
+        -- tambien el kill test). NO la reinyectamos como dano y NO restauramos el
+        -- espejo (antes lo 'revivia' 0.1s despues y el reseteo nunca ocurria):
+        -- bajamos la vida TD a 0 para que la muerte fluya por la via nativa
+        -- (downed + Died + respawn automatico de Roblox).
+        if newHealth <= 0 then
+                local displayFolder = state.displayFolder
+                if displayFolder and displayFolder.Parent then
+                        local healthValue = displayFolder:FindFirstChild("health")
+                        if healthValue and healthValue:IsA("NumberValue") and healthValue.Value > 0 then
+                                healthValue.Value = 0
+                        end
+                end
+                state.dead = true
+                print("[PursuitCore] healthBridge: muerte externa aceptada (vida TD -> 0). El respawn de TD puede ocurrir con normalidad.")
+                return
+        end
         local last = state.lastMirror
         if last == nil then
                 return
@@ -181,6 +204,7 @@ function healthBridge.attach(player: Player)
                 events = 0,
                 windowAt = 0,
                 busy = false,
+                dead = false,
                 conns = {},
         }
 
@@ -195,7 +219,7 @@ function healthBridge.attach(player: Player)
         end)
         -- if the character model is replaced or dies, stop listening
         state.conns[#state.conns + 1] = humanoid.Died:Connect(function()
-                applyMirror(state)
+                state.dead = true -- [SESION 16] el espejo se apaga al morir
         end)
         state.conns[#state.conns + 1] = character.AncestryChanged:Connect(function()
                 if not character.Parent then

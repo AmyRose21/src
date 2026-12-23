@@ -177,6 +177,8 @@ function characterBridge.attach(player: Player, tdName: string)
                         part.CanCollide = false
                         part.CanQuery = true
                         part.CanTouch = true
+                        part.Anchored = false -- [SESION 16] por si el modelo llego con partes ancladas: un rig anclado y soldado TRABA el personaje entero
+                        part.Massless = true -- [SESION 16] el rig no debe pesar sobre el proxy (fisica la lleva el proxy)
                 end
         end
 
@@ -186,6 +188,15 @@ function characterBridge.attach(player: Player, tdName: string)
         rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
         rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
         rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+        -- [SESION 16] El rig es un titere VISUAL: su Humanoid no debe pelear con la
+        -- fisica del proxy (dos humanoides soldados = personaje trabado: no corre
+        -- durante la seleccion ni al empezar la partida). Physics = cero fuerzas
+        -- de balance; el rig solo sigue al soldado que lo une al avatar.
+        pcall(function()
+                rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        end)
+        rigHumanoid.WalkSpeed = 0
+        rigHumanoid.AutoRotate = false
         local customJump = rigHumanoid:GetAttribute("CustomJumpPower")
         if type(customJump) == "number" then
                 rigHumanoid.JumpPower = customJump

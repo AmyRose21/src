@@ -268,7 +268,9 @@ function standard.prepareProxy(character: Model, player: Player?)
 	humanoid.BreakJointsOnDeath = false
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+	-- [SESION 16] Dead queda HABILITADO en el proxy: TD resetea MATANDO
+		-- (rounds.luau pone Health=0 al terminar la zona: Died -> respawn).
+		-- Si se deshabilita, el personaje jamas se resetea (bug Sesion 16 #3).
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
 	if config.hipHeight then
 		humanoid.HipHeight = config.hipHeight

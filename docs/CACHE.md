@@ -617,3 +617,89 @@ StarterGui/client/default.luau, docs/CACHE.md, docs/LEARNING.md,
 GUIA_SESION12.md. (healthBridge/statsProvider/rigAdapter/abilities/dante
 stub/hitReg/RigConverter/healthbars NOT touched this session — Session 11
 versions still valid.)
+
+## 12. SESSION 13 (2026-12-23) — bridge install made bulletproof (SHIPPED)
+
+> User report: console screenshot with the S12 warning repeating on every
+> Dante selection attempt: "[PursuitCore] El personaje dante esta en la
+> whitelist pero Server/game/misc/pursuitBridge NO esta instalado..." plus
+> "[RigStabilizer1] Fix aplicado a AmyRose_Dm0" (a NORMAL TD native fix line).
+> DIAGNOSIS: the warning firing per attempt PROVES morphs.server.luau fully
+> initialized (a hung loader would show NO warning at all — infinite yield on
+> a missing folder/child). So in the user's Studio the folder AND the 4
+> directly-required children EXIST, but one `require()` threw or returned
+> nil inside the S12 pcall — which swallowed the error SILENTLY. The GitHub
+> repo (fetched same day, commits 9f2bbb6 S11 + e9b5d4b S12, both pushed
+> 2026-12-22 ~22:12, one minute AFTER the 22:11 test) contains ALL bridge
+> files BYTE-IDENTICAL to our deliveries — repo state != Studio state; the
+> zip is applied by hand and something in the folder (empty/truncated paste,
+> Script instead of ModuleScript, renamed child) failed to load.
+
+### 12.1 What was shipped (3 code files + docs)
+- **Server/game/misc/pursuitBridge.luau — NEW SINGLE-FILE EDITION**: all 7
+  bridge modules merged into ONE ModuleScript (~85 KB, 2153 lines). Install
+  = create ModuleScript "pursuitBridge" inside game/misc + ONE paste.
+  - Merge method (scripts/build_pursuitbridge_single.py): each module body
+    copied byte-identical except 3 surgical sibling-lookup replacements
+    (pursuitCharacter.siblings(), faceBridge.loadStandard(), pursuitHost's
+    provisionSelectionDummies require) — all redirected to an internal
+    `Registry` table keyed by the OLD folder filenames, so lazy
+    `get("pursuitStandard")` logic works unchanged. Each body wrapped in
+    `local X = (function() ... end)()`; build order rigAdapter ->
+    pursuitStandard -> healthBridge -> statsProvider -> faceBridge ->
+    pursuitHost -> pursuitCharacter (all cross-refs are lazy,
+    no load-time cross-calls). ZERO internal require/WaitForChild remain
+    (verified on comment-stripped code; the only 3 `require(` left are the
+    LEGIT dynamic ones: faceBridge x2 on the user's FacialExpressions
+    ModuleScript, statsProvider x1 on Server/game/stunning).
+  - Public API = same keys the folder loader built (character/host/health/
+    standard) + extras (rig/stats/faces/registry). require() is cached by
+    Roblox, so morphs and RigConverter requiring the same ModuleScript run
+    its body (incl. host.init()) exactly once.
+- **morphs.server.luau — S13 diagnostic dual-path loader** (block at the
+  top, after morphsRemote): prefers a ModuleScript named "pursuitBridge"
+  (case-insensitive GetChildren scan) over a Folder; prints when BOTH exist
+  ("se usa el ModuleScript... puedes borrar la carpeta vieja"). No
+  WaitForChild ANYWHERE (no infinite-yield landmine). Failure modes now
+  produce EXACT Spanish console messages at SERVER START (not at selection
+  time): misc missing / nothing named pursuitBridge / wrong ClassName /
+  ModuleScript exists but fails to require (error text included — catches
+  empty & truncated pastes) / folder incomplete (per-module "falta" or
+  "es Script (debe ser ModuleScript)") / folder complete but a module fails
+  (error text). Success prints "pursuitBridge cargado (ModuleScript unico,
+  Sesion 13): Dante disponible." (or "(carpeta de 7 modulos)").
+  Selection-time warning reworded to point at the startup message. The
+  result table is SHAPE-VALIDATED (bridgeOk: character/host/health/standard
+  must be tables) — a module returning nil is as fatal as a throw and is
+  now reported instead of silently disabling Dante.
+- **RigConverter.server.luau — S13 dual-path loader**: same ModuleScript-
+  first preference; on ModuleScript it takes `result.standard`; failure
+  warns "[RigStabilizer]: ... NO tendran proteccion R15". Legacy folder
+  path unchanged. (Without this, a single-file install would have silently
+  lost the anti-R15 bypass = wrecked Dante.)
+
+### 12.2 NOT touched (still valid / by design)
+- Folder edition Server/game/misc/pursuitBridge/*.luau — UNCHANGED and still
+  fully supported by the dual-path loaders (user's GitHub repo has them).
+  pursuitHost.luau:448 still has WaitForChild("pursuitStandard") but the
+  landmine is DEFUSED: the S13 loader validates all 7 children exist BEFORE
+  requiring anything, and morphs only requires pursuitHost when
+  pursuitStandard was found+loaded. Do not "fix" the folder files without
+  re-running the S13 analysis.
+- hitReg.server.luau, healthbars, abilities, client files — untouched
+  (verified byte-identical to the repo clone).
+
+### 12.3 Session 13 zip contents (ONLY these)
+Server/game/misc/pursuitBridge.luau (NEW), Server/game/morphs.server.luau
+(modified), Server/global/RigConverter.server.luau (modified), docs/CACHE.md,
+docs/LEARNING.md, GUIA_SESION13.md. Download:
+download/sesion13-puente-archivo-unico.zip.
+
+### 12.4 Acceptance test (user)
+Studio Play -> server console MUST show, in order:
+"[PursuitCore] pursuitBridge cargado (ModuleScript unico, Sesion 13)..." AND
+"[RigStabilizer]: Estándar PursuitCore detectado..." (both loaders!), then
+"[PursuitCore] Host listo..." and "[PursuitCore] Dummy de seleccion 'dante
+dummy' creado...". Selecting DANTE -> dummy on stage + "Dante attach
+completo". If instead a [PursuitCore] WARN appears at startup, it names the
+exact problem (missing / wrong type / failed require with error text).

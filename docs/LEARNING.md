@@ -270,3 +270,52 @@
 - [ ] Future pursuit characters: REGISTRY entry + PURSUITCORE_NAMES in
       morphs + characterNames + client tables checklist (see LEARNING S12:
       grep-for-newest-character method) — resolveParts handles the rest.
+
+### Session 13 (2026-12-23) — silent pcall + manual-install fragility
+- User's console showed the S12 warning on EVERY Dante attempt. Reading
+  console evidence like a stack trace: per-attempt warnings PROVE the remote
+  handler connected (script fully initialized) -> the bridge folder and the
+  4 required children EXISTED in Studio, but one require threw/returned nil
+  inside the S12 pcall, which swallowed the error with zero console output.
+  LESSON: a silent pcall around require turns any partial install into an
+  invisible failure. Always log the pcall error AND validate the returned
+  table's SHAPE (a nil .standard is as fatal as a throw but passes "ok").
+- User pushed S11+S12 zips to GitHub (commits 9f2bbb6, e9b5d4b) one minute
+  AFTER the failing test — repo files byte-identical to our deliveries.
+  LESSON: repo state != Studio state for manual-zip users; you cannot
+  diagnose their Studio from the repo. Design for "the install is broken in
+  an unknown way" and make the code say WHICH way.
+- For manual-Studio-application users, a 7-file module FOLDER is 7 failure
+  points (empty paste, Script vs ModuleScript, capitalization, wrong
+  parent). LESSON: ship optional SINGLE-FILE editions of multi-module
+  systems (IIFE per module + a Registry table replacing sibling lookups;
+  merge with a Python script that asserts the surgical replacements hit
+  exactly once and forbids script.Parent/WaitForChild in stripped code).
+- Dual-path loaders (ModuleScript OR legacy folder) let the install migrate
+  without breaking; prefer the new format, print when both exist.
+- WaitForChild WITHOUT timeout on USER-created instances is an infinite-yield
+  landmine (S12 pursuitHost:448). Now defused by validating before requiring,
+  but the rule stands: never WaitForChild something the user was supposed to
+  create by hand — FindFirstChild + a precise Spanish warn instead.
+- FindFirstChild/WaitForChild ARE case-sensitive (confirmed DevForum; S11
+  note stands). Do explicit `string.lower` GetChildren scans when matching
+  user-created names (both S13 loaders do).
+- require() is CACHED per ModuleScript by Roblox: morphs and RigConverter
+  can both require the single-file bridge; its body (host.init(), dummy
+  provisioning task) runs exactly once, first requirer wins.
+- Bridge module files (folder edition) are 8-SPACE indented; game files
+  (morphs, RigConverter) are TAB indented. Always `cat -A` before writing
+  old_str for edits — and never paste cat -A's trailing `$` into Edit.
+
+## PENDING / NEXT POSSIBLE TASKS (updated Session 13)
+- [ ] User installs the S13 single-file edition (GUIA_SESION13 §3) — server
+      console MUST print BOTH "pursuitBridge cargado (ModuleScript unico,
+      Sesion 13)" AND "[RigStabilizer]: Estándar PursuitCore detectado".
+      If a [PursuitCore] warn appears instead, it now names the exact defect
+      — fix per GUIA_SESION13 §5 table.
+- [ ] After Dante works: animate the selection dummy (real animation IDs),
+      wire Dante LMS, then next character port (Mikaela/Nyan) per standard.
+- [ ] If the user later syncs Studio with Rojo from the repo: repo currently
+      has the FOLDER edition; adding pursuitBridge.luau too is fine for Rojo
+      (both become siblings; loader prefers the ModuleScript) — but keep only
+      ONE edition in the repo to avoid confusion if they ask.

@@ -1,0 +1,11 @@
+-- [RETIRADO · PACK V2] El menú «⚙️ VISUALES & RENDIMIENTO» fue retirado por
+-- pedido de la dueña: dejaba de tener sentido con el modo ⚡ Bajos Recursos
+-- integrado en el menú del GUIHub (Client/GUIHub.client.luau), disponible
+-- para todos los jugadores. Este stub reemplaza al script original para que
+-- el menú no vuelva a aparecer NI a jugadores normales NI a la dueña.
+-- (Nota: el original solo se mostraba a las cuentas AmyRose_Dm0 y
+-- SophiaTH_Dm0 — por eso a la dueña le seguía apareciendo — y en pruebas de
+-- Studio se les mostraba a todos.)
+-- El original queda respaldado en docs/AmyPrimeVisuals_ORIGINAL.luau.bak
+-- del paquete, por si algún día quieres revivirlo.
+script:Destroy()

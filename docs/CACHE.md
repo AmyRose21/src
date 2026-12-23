@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-23 (Session 11 — PursuitCore standard + Dante shipped; see §10)
+> Last updated: 2026-12-23 (Session 17 — "Dante no se mueve": animator chain hang fixed + movement guards; see §16)
 
 ---
 
@@ -891,3 +891,108 @@ Select Dante: he must RUN/WALK around the selection stage like the others
   "muerte externa aceptada"). Intro screen: Dante's dummy runs across.
   Kill test on exe: exe dies (frozen corpse + spectate), round ends Game
   Over, everyone (incl. exe player) resets together — by design (P4).
+
+## 16. SESSION 17 (2026-12-23) — "Dante still cannot move" → animator chain hang fixed + movement guards (SHIPPED)
+
+> User report: after S16, Dante STILL cannot move at all ("como anclado").
+> Evidence: console screenshots — (1) intro:180 "attempt to get length of a nil
+> value"; (2) SIX infinite-yield warnings: mechanics L225/L295 (torso),
+> abilities L26 (arm1), default L414, headRotation L65, playerSounds L28 (leg1).
+> Repo state verified: user HAS uploaded ALL S11-S16 work (commits 9f2bbb6 →
+> 2319aba), both bridge editions contain the S16 rig-puppet code.
+
+### 16.1 ROOT CAUSE (the one that freezes him — proven in code)
+`animator/playerSounds/init.luau` L28-29 waits `WaitForChild("leg1"/"leg2")`
+SYNCHRONOUSLY inside `setPlayerSounds`, which `animator/init.luau` L161 calls
+INSIDE the "morphed" tag callback. Dante's proxy is R15 (no R6 leg folders) →
+**infinite yield → the callback thread dies right there** → lines 162-361 of
+animator/init.luau NEVER RUN for him, including:
+- L172-175 `movement.lockClimbingMovement` / `setRunningMechanic` /
+  `setMovementAttributes` / `setSpeedAttributes` — **setMovementAttributes is
+  THE movement controller** (WalkSpeed/canMove/canJump/canRun/isRunning wiring);
+- every animation/state connection below.
+Result: Dante only ever got the one-time WalkSpeed at L65 and NOTHING that
+manages/protects it afterwards — any 0-writer or stuck state froze him forever.
+The other 5 yields (mechanics/headRotation/default/abilities) were parallel
+hangs, each silently killing its own subsystem (water drowning, shields,
+tilting, HUD cleanup).
+
+### 16.2 Fix layers (defense in depth — 11 code files + docs)
+1. **playerSounds/init.luau**: leg1/leg2 → `FindFirstChild or
+   WaitForChild(_, 2)` + nil-guards on the shadow shoe effects. THE critical
+   fix: the animator chain now completes for pursuit chars.
+2. **animator/init.luau** (+speed floor after L65): client-side 1 Hz loop,
+   pursuitcore-tag-gated: if WalkSpeed <= 0 AND canMove/isDowned/isDead/
+   isStunned do NOT ask for it → restore stats.walkingSpeed (or 16). CLIENT
+   side on purpose: canMove is written client-only (intro), the server cannot
+   see it — a server-side floor would fight the intro freeze.
+3. **mechanics.luau** (4 spots), **headRotation/init.luau**, **default.luau**
+   (tilting), **abilities/init.luau**: all morphed-callback R6 part waits →
+   FindFirstChild + 3s timeout + nil-guard/early-return. abilities exits clean
+   (accepted S11 design: no TD HUD for pursuit chars — now WITHOUT the leak).
+   mechanics: the "water" connection now wires for Dante too (drowning works).
+4. **intro/shortcuts.luau**: dante tips table (fixes the intro:180 red error:
+   requestTips("dante") returned nil → `#tips` exploded) + generic-tips FALLBACK
+   in requestTips — the functional test caught a PRE-EXISTING bug: sallyspect,
+   vanilla, fiona, maria, whisper, tangle and lilac ALSO returned nil (the
+   same red error for 7 more characters today). 26/26 selectable characters
+   now return tips (verified by executing the delivered file with lupa).
+5. **dataStorage.luau**: animations.dante.run 3→4 placeholders (TD reads
+   run[1..4]; exeRun was nil — insurance).
+6. **morphs.server.luau** (+9 lines before selectionDummy): if the character
+   carries "pursuitcore" but the NEW selection is a TD character → remove the
+   tag (force-select after Dante would otherwise leave the tag stuck: RigConverter
+   would prepareProxy a TD rig + the client floor would stay active for it).
+7. **pursuitCharacter.luau + pursuitBridge.luau (BOTH editions, same inserts)**:
+   - attach: proxy unfreeze (PlatformStand=false, Sit=false, AutoRotate=true,
+     WalkSpeed floor 16 if <= 0);
+   - rig Humanoid StateChanged re-forcer → Physics (S16's one-shot ChangeState
+     can revert on landings; two-humanoid fight returns if it does);
+   - SERVER movement guard, 1 Hz, pursuitcore-gated: frees stuck
+     PlatformStand/Sit (skipped when downed/stunned/dead/knocked/grabbed/
+     ragdolled or HRP intentionally Anchored = torture/Requiem/KingCrimson),
+     un-anchors+Massless any re-anchored rig part (rig welded+anchored =
+     frozen assembly), throttled warns (1/5s);
+   - diagnostic print 3s post-attach: "Diagnóstico de movimiento de Dante:
+     WalkSpeed | PlatformStand | Sit | HRP anclado | rig parts anchored".
+
+### 16.3 Verification stack (this session)
+- REAL Lua compile (lupa 2.7 LuaRuntime `load()`): the 8 pure-Lua client files
+  COMPILE (decompiled files carry no Luau-only syntax). morphs + both bridge
+  files use Luau syntax (type annotations, +=) → covered by the baseline-
+  validated Python block-balance checker (scripts/luau_check.py, 11/11 pass,
+  validated against known-good originals first).
+- Behavior tests (lupa, 1:1 transcribed logic + Roblox mocks): 9/9 PASS —
+  no-hang for legless rigs, instant find for TD rigs, floor restores 0→16,
+  floor respects intro canMove=false, guard frees PlatformStand, guard
+  respects downed + intentional HRP anchor, rig un-anchor works.
+- Line-by-line `git diff -w` review of every hunk (git alignment noise was
+  double-checked with repr dumps of the real file — S11 lesson applied).
+
+### 16.4 Session 17 zip contents (ONLY these)
+StarterGui/client/animator/{init.luau, playerSounds/init.luau},
+StarterGui/client/secondary/{mechanics.luau, headRotation/init.luau,
+intro/shortcuts.luau}, StarterGui/client/abilities/init.luau,
+StarterGui/client/default.luau, StarterGui/client/dataStorage.luau,
+Server/game/morphs.server.luau, Server/game/misc/pursuitBridge.luau,
+Server/game/misc/pursuitBridge/pursuitCharacter.luau, docs/CACHE.md,
+docs/LEARNING.md, GUIA_SESION17.md.
+
+### 16.5 Acceptance test (user — see GUIA_SESION17.md §5)
+1. Console at startup: no "[PursuitCore]" warnings.
+2. Select Dante → after ~3 s the line "[PursuitCore] Diagnóstico de movimiento
+   de Dante: WalkSpeed=… | PlatformStand=false | Sit=false | HRP del proxy
+   anclado=false | partes del rig ancladas=0" MUST appear.
+3. WASD: Dante walks/starts running (Shift to run at 30) during selection AND
+   after round start. Intro screen: he freezes like everyone (canMove) and
+   releases after.
+4. NO infinite-yield warnings about torso/arm1/leg1 (headRotation:65,
+   playerSounds:28, mechanics:225/295, default:414, abilities:26 all gone).
+5. No red intro error; Dante's tips show on the intro screen.
+6. If he STILL cannot move: copy the Diagnóstico line + anything the
+   "[PursuitCore] Guardián de movimiento:" / "Piso de velocidad" warns print —
+   that pinpoints the remaining writer. Remaining unknown: the user's
+   ReplicatedStorage.CharacterMovesets.InputControl copy (never seen in any
+   dump — if the freeze survives S17, paste its init.client.luau in the next
+   chat: a ControlModule:Disable() in it would be the last suspect standing).
+

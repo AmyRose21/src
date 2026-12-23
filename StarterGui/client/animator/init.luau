@@ -64,6 +64,39 @@ task.spawn(function()
                         morphed = nil
                         humanoid.WalkSpeed = stats:GetAttribute("walkingSpeed")
 
+                        -- [SESION 17 — PURSUITCORE] Piso de seguridad de velocidad (1 Hz):
+                        -- si ALGO (script externo, estado heredado, InputControl copiado)
+                        -- deja el WalkSpeed del proxy en 0 sin que canMove/isDowned/
+                        -- isDead/isStunned lo pidan, se restaura el walkingSpeed de
+                        -- stats. Solo aplica a personajes con tag "pursuitcore" (el
+                        -- intro congela con canMove=false y ese atributo SI se
+                        -- consulta aqui: el piso nunca pisa el congelado legitimo).
+                        task.spawn(function()
+                                local lastFloorWarn = 0
+                                while character.Parent and humanoid.Parent do
+                                        task.wait(1)
+                                        if not character.Parent or not humanoid.Parent then
+                                                break
+                                        end
+                                        if character:HasTag("pursuitcore")
+                                                and humanoid.Health > 0
+                                                and humanoid.WalkSpeed <= 0
+                                                and stats:GetAttribute("canMove") ~= false
+                                                and stats:GetAttribute("isDowned") ~= true
+                                                and stats:GetAttribute("isDead") ~= true
+                                                and stats:GetAttribute("isStunned") ~= true then
+                                                local ws = stats:GetAttribute("walkingSpeed")
+                                                humanoid.WalkSpeed = (typeof(ws) == "number" and ws > 0) and ws or 16
+                                                if os.clock() - lastFloorWarn > 5 then
+                                                        lastFloorWarn = os.clock()
+                                                        warn("[PursuitCore] Piso de velocidad: el WalkSpeed de " ..
+                                                                player.Name .. " estaba en 0 sin razon legitima -> restaurado a " ..
+                                                                tostring(humanoid.WalkSpeed))
+                                                end
+                                        end
+                                end
+                        end)
+
                         local display = displayPlayers:WaitForChild(player.Name)
                         local currentCharacter = dataStorage.findCurrentCharacter(character, collectionService)
                         local animations = dataStorage.requestAsset("animations", currentCharacter)

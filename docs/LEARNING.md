@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-23 (Session 11)
+> Last updated: 2026-12-23 (Session 17)
 
 ---
 
@@ -409,3 +409,66 @@
   downed marks exe dead -> match loop "not hasExe -> endRound" resets all).
   No humanoid is ever killed by the kill test. Explain; offer the design
   change; don't silently change game rules.
+
+## NEW LESSONS (Session 17 — 2026-12-23)
+
+- **One synchronous infinite WaitForChild in a callback chain kills everything
+  downstream silently.** playerSounds L28 (leg1) hung the morphed-callback
+  thread, so `movement.setMovementAttributes` (THE WalkSpeed/canMove
+  controller, animator/init L174) never ran for Dante — he got a one-time
+  WalkSpeed at L65 and zero management/protection afterwards. Lesson: when a
+  character family has a different rig shape, EVERY WaitForChild on the old
+  shape inside shared callbacks is a silent subsystem killer — enumerate them
+  by grepping the exact part names, not by waiting for user console reports.
+- **Determine WHO can read which freeze signal before placing a guard.** The
+  intro freezes via `stats:SetAttribute("canMove", false)` written CLIENT-side:
+  the server CANNOT see it (client writes never replicate back). So the
+  WalkSpeed floor lives in the client (animator) where canMove is readable,
+  and the server guard only handles PlatformStand/Sit/anchors, which the game
+  never sets through the intro. Wrong placement = guard fights the intro.
+- **Respect the host game's intentional freezes in guards**: TD intentionally
+  anchors the proxy HRP (tortura others.luau:1060-1118, RequiemSystem:107,
+  KingCrimson:246) and uses tags downed/stunned/knocked/grabbed/ragdolled for
+  holds. The movement guard skips all of them (skips everything when HRP is
+  Anchored — "the server is controlling this character on purpose").
+- **State re-assertion beats one-shot state setting**: S16 set the rig
+  humanoid to Physics once; landings/copied scripts can revert it. The
+  StateChanged re-forcer keeps the puppet pinned forever at zero cost.
+- **Stuck-state cleanup at morph boundaries**: a pursuitcore tag surviving a
+  force-select re-morph would make RigConverter prepareProxy a TD rig. Cleanup
+  belongs in the morph handler where the NEW identity is known.
+- **Test tooling in this sandbox**: `lupa` (2.7) is installed — REAL Lua
+  compile via `LuaRuntime.eval('load')(src, name, 't')` works for pure-Lua
+  decompiled files; behavior tests with 1:1 transcribed logic + Roblox mocks
+  (FindFirstChild/WaitForChild/HasTag/GetDescendants/IsA with class
+  hierarchy) catch mock-vs-code bugs. Luau-syntax files (type annotations,
+  +=) still need the Python block-balance checker, validated FIRST against
+  known-good originals (baseline) to trust it.
+- **git diff alignment noise**: an added `end` line in a diff hunk can be
+  pure alignment illusion. Verify the real file with line-by-line repr dumps
+  before "fixing" a non-bug (S11 lesson, confirmed again).
+- **Decompiled code hides critical ordering**: the importance of call order
+  (setPlayerSounds at L161 BEFORE movement wiring at L174) was invisible
+  until the hang was traced; single-letter vars do not reveal that L174 is
+  the movement controller. Document dependency chains in CACHE, not just
+  file purposes.
+
+## PENDING / NEXT POSSIBLE TASKS (updated Session 17)
+- [ ] User must apply the S17 zip (14 files — both bridge editions included)
+      and run the GUIA_SESION17 §4 acceptance test. Verify next fetch that
+      the client fixes (playerSounds guards etc.) reached GitHub.
+- [ ] If Dante STILL cannot move after S17: collect the console line
+      "[PursuitCore] Diagnóstico de movimiento de Dante: ..." + any
+      "Guardián de movimiento" / "Piso de velocidad" warns — they pinpoint
+      the remaining writer state. LAST UNSEEN SUSPECT: the user's
+      ReplicatedStorage.CharacterMovesets.InputControl copy (never present
+      in any dump) — ask them to paste init.client.luau if the freeze
+      survives; a ControlModule:Disable() in it would explain everything.
+- [ ] Root CACHE.md / LEARNING.md (repo root) are STALE Session-11 duplicates
+      of docs/ — docs/ is canonical since S12. Suggest deleting the root
+      copies (or ignore; they confuse nothing server-side).
+- [ ] Dante animations still all-0 placeholders (proxy/dummy unanimated by
+      TD side; the visible rig is animated by its copied CharScripts).
+- [ ] Carry-over from S11-S16 pending lists: real Dante animation IDs,
+      LMS stun-doubling hook, future pursuit characters = one REGISTRY entry
+      + morphs list + dataStorage + ServerStorage model.

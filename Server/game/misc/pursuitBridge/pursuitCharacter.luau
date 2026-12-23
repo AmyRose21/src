@@ -213,6 +213,31 @@ function characterBridge.attach(player: Player, tdName: string)
                 rigHumanoid:SetAttribute("Downed", false)
         end
 
+
+        -- [SESION 17] DESCONGELAR EL PROXY =====================================
+        -- Cualquier PlatformStand/Sit heredado (fin de ronda, knockback sin
+        -- limpiar) dejaria a Dante clavado en el piso "como anclado". Y si algo
+        -- dejo el WalkSpeed en 0, restauramos el base del registro (16, fiel al
+        -- origen). El proxy es quien mueve: debe arrancar saneado en cada morph.
+        humanoid.PlatformStand = false
+        humanoid.Sit = false
+        humanoid.AutoRotate = true
+        if humanoid.WalkSpeed <= 0 then
+                humanoid.WalkSpeed = config.walkSpeed or 16
+        end
+
+        -- [SESION 17] El estado Physics del titere puede REVERTIR (aterrizajes,
+        -- scripts copiados que lo despiertan): re-forzarlo en cada cambio de
+        -- estado para que el rig JAMAS aplique fuerzas de balance sobre el
+        -- proxy (dos humanoides peleando = personaje trabado, bug Sesion 16).
+        rigHumanoid.StateChanged:Connect(function(_, newState)
+                if newState ~= Enum.HumanoidStateType.Physics then
+                        pcall(function()
+                                rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
+                        end)
+                end
+        end)
+
         -- [4] Hurtbox (like the original CharModule: transparent hitbox part) -----
         if not rig:FindFirstChild("Hurtbox") then
                 local hurtbox = Instance.new("Part")
@@ -298,6 +323,84 @@ function characterBridge.attach(player: Player, tdName: string)
 
         -- [8] InputControl al Backpack al final (idempotente) ---------------------
         deployInputControl(player)
+
+
+        -- [SESION 17] GUARDIAN DE MOVIMIENTO (servidor, 1 Hz, solo PursuitCore) ==
+        -- Red de seguridad definitiva contra "Dante no se puede mover": si por
+        -- CUALQUIER razon (script viejo, InputControl copiado, estado heredado,
+        -- partes del rig re-ancladas) el proxy queda congelado — PlatformStand,
+        -- Sit atascado o rig anclado — se restaura, respetando los estados
+        -- legitimos del TD (downed/stunned/dead/knocked/grabbed/ragdolled) y
+        -- los anclados intencionales del juego (tortura/Requiem/KingCrimson
+        -- anclan el HRP del proxy a proposito: si el HRP esta anclado, no se
+        -- toca NADA). Cada correccion se anuncia en consola (max 1 aviso / 5 s
+        -- por tema): si ese warn aparece, la CAUSA original esta justo antes en
+        -- el log — ver GUIA_SESION17.md.
+        task.spawn(function()
+                local lastWarnT = 0
+                local function announce(msg)
+                        if os.clock() - lastWarnT > 5 then
+                                lastWarnT = os.clock()
+                                warn("[PursuitCore] Guardián de movimiento: " .. msg)
+                        end
+                end
+                while character.Parent and humanoid.Parent do
+                        task.wait(1)
+                        if not character.Parent or not humanoid.Parent then
+                                break
+                        end
+                        if character:HasTag("pursuitcore") then
+                                local legitHold = character:HasTag("downed")
+                                        or character:HasTag("stunned")
+                                        or character:HasTag("dead")
+                                        or character:HasTag("knocked")
+                                        or character:HasTag("grabbed")
+                                        or character:HasTag("ragdolled")
+                                        or humanoid.Health <= 0
+                                if not legitHold and not rootPart.Anchored then
+                                        if humanoid.PlatformStand then
+                                                humanoid.PlatformStand = false
+                                                announce("PlatformStand atascado de " .. displayName .. " liberado.")
+                                        end
+                                        if humanoid.Sit and not humanoid.SeatPart then
+                                                humanoid.Sit = false
+                                                announce("Sit atascado de " .. displayName .. " liberado.")
+                                        end
+                                end
+                                -- el rig soldado JAMAS debe quedar anclado:
+                                -- rig anclado + soldadura = personaje trabado entero
+                                if rig.Parent == character then
+                                        for _, part in ipairs(rig:GetDescendants()) do
+                                                if part:IsA("BasePart") and part.Anchored then
+                                                        part.Anchored = false
+                                                        part.Massless = true
+                                                        announce("una parte del rig de " .. displayName .. " estaba ANCLADA -> desanclada.")
+                                                end
+                                        end
+                                end
+                        end
+                end
+        end)
+
+        -- [SESION 17] Diagnóstico de movimiento 3 s después del attach: una
+        -- línea clara en consola para saber EXACTAMENTE en qué estado quedó el
+        -- proxy (si Dante sigue sin moverse, copia esta línea al chat).
+        task.delay(3, function()
+                if character.Parent and humanoid.Parent and rootPart.Parent then
+                        local anchoredParts = 0
+                        if rig.Parent == character then
+                                for _, part in ipairs(rig:GetDescendants()) do
+                                        if part:IsA("BasePart") and part.Anchored then
+                                                anchoredParts += 1
+                                        end
+                                end
+                        end
+                        print(string.format(
+                                "[PursuitCore] Diagnóstico de movimiento de %s: WalkSpeed=%.1f | PlatformStand=%s | Sit=%s | HRP del proxy anclado=%s | partes del rig ancladas=%d | vida=%.0f",
+                                displayName, humanoid.WalkSpeed, tostring(humanoid.PlatformStand),
+                                tostring(humanoid.Sit), tostring(rootPart.Anchored), anchoredParts, humanoid.Health))
+                end
+        end)
 
         -- [9] the standard: RigConverter will prepare the proxy, never wreck us ---
         standard.markPursuitCharacter(character)

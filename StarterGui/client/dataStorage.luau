@@ -1420,7 +1420,7 @@ local dataTable = {
                         -- proxy o el dummy de seleccion, rellena con IDs reales de tu copia.
                         idle = { 0, 0, 0 },
                         walk = { 0, 0, 0 },
-                        run = { 0, 0, 0 },
+                        run = { 0, 0, 0, 0 }, -- [SESION 17] 4o placeholder (exeRun): la tabla TD lee run[1..4]; con 3, exeRun quedaba nil
                         jump = { 0 },
                         fall = { 0 },
                         land = { 0 },

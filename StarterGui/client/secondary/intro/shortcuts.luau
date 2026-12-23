@@ -117,11 +117,32 @@ local tips = {
 		"Hammer spin can hit multiple targets.",
 		"Don't be afraid to throw your hammer! It will magically return to you if it falls off the map.",
 		"Amy is the most versatile stunner in the game."
+	},
+
+	-- [SESION 17 — PURSUITCORE] Tips de Dante (arregla intro:180: requestTips
+	-- devolvia nil y #tips explotaba). Fiels a su kit de CharacterDescriptions:
+	-- Quick Swing (stun 1s, cd 22), Wingbeat (salto en dir. de camara, acierto
+	-- al asesino => -10s de cd, stun 1.5) y LMS "Double all stun times".
+	dante = {
+		"Quick Swing stuns the killer for 1 second — your best tool to break a chase.",
+		"Wingbeat leaps in your camera direction: hitting the killer with it refunds 10 seconds of its cooldown.",
+		"As Last Man Standing, Dante doubles ALL stun times: coordinate stuns with your team to lock the killer down."
 	}
 }
 
 function shortcuts.requestTips(v2)
-    return tips[v2]
+    if tips[v2] then
+        return tips[v2]
+    end
+    -- [SESION 17] Personajes sin tips dedicados (vanilla, fiona, maria, whisper,
+    -- tangle, sallyspect, lilac y cualquier futuro) devolvian nil y el intro
+    -- explotaba en la linea 180 (#tips sobre nil) — mismo error rojo que tenia
+    -- dante. Tips genericos de estrategia en vez de nil.
+    return {
+        "Stick with your team: lone survivors are the killer's favorite prey.",
+        "Stun the killer and RUN: never greed for an extra hit.",
+        "Use the environment (ladders, water, tight corners) to break the chase."
+    }
 end
 
 return shortcuts

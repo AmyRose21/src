@@ -25,8 +25,16 @@ v0.setPlayerSounds = function(v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, _, v13, 
 	end
 	_G.ActiveAudioConns = {}
 
-    local l_leg1_0 = v2:WaitForChild("leg1")
-    local l_leg2_0 = v2:WaitForChild("leg2")
+    -- [SESION 17 — PURSUITCORE] Los rigs R15 anidados (Dante) NO tienen carpetas
+    -- R6 "leg1"/"leg2": el WaitForChild sin timeout se colgaba AQUI y mataba en
+    -- silencio todo el cableado posterior del animator (animator/init.luau 162+:
+    -- movement.setMovementAttributes = el gestor de WalkSpeed/canMove/canRun ->
+    -- Dante se quedaba SIN control de velocidad y congelado si algo ponia su
+    -- WalkSpeed en 0). Busca con timeout corto y sigue sin sonidos de pies para
+    -- los rigs que no los tienen (los efectos de zapato solo aplican a shadow,
+    -- que SI tiene leg1/leg2).
+    local l_leg1_0 = v2:FindFirstChild("leg1") or v2:WaitForChild("leg1", 2)
+    local l_leg2_0 = v2:FindFirstChild("leg2") or v2:WaitForChild("leg2", 2)
     local v18 = nil
     local v19 = nil
     local v20 = nil
@@ -207,13 +215,17 @@ v0.setPlayerSounds = function(v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, _, v13, 
                 v23 = true
                 v18.SoundId = "rbxassetid://" .. 121349029137435
                 v18.Volume = 0.2
-                l_leg1_0.shoe.effect1.fire.Enabled = true
-                l_leg2_0.shoe.effect2.fire.Enabled = true
+                if l_leg1_0 and l_leg2_0 then
+                        l_leg1_0.shoe.effect1.fire.Enabled = true
+                        l_leg2_0.shoe.effect2.fire.Enabled = true
+                end
             elseif not v6.run.IsPlaying then
                 v23 = false
                 v1.updateFootstepSounds(v18, v19, v3.FloorMaterial, v2, v23)
-                l_leg1_0.shoe.effect1.fire.Enabled = false
-                l_leg2_0.shoe.effect2.fire.Enabled = false
+                if l_leg1_0 and l_leg2_0 then
+                        l_leg1_0.shoe.effect1.fire.Enabled = false
+                        l_leg2_0.shoe.effect2.fire.Enabled = false
+                end
             end
         end
 	end)

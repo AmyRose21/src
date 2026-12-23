@@ -458,6 +458,15 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 end
         end
 
+        -- [SESION 17] Si este character venia jugando un PursuitCore (Dante) y
+        -- ahora selecciona un personaje TD, quitar el tag "pursuitcore": si
+        -- queda pegado, el RigConverter aplicaria prepareProxy en vez del
+        -- estabilizador TD y el piso de velocidad del cliente seguiria activo
+        -- para un personaje TD. (Si vuelve a elegir a Dante, attach lo re-agrega.)
+        if currentCharacter:HasTag("pursuitcore") and not PURSUITCORE_NAMES[characterName] then
+                currentCharacter:RemoveTag("pursuitcore")
+        end
+
         local selectionDummy = charactersServer:FindFirstChild(characterName)
         -- [NUEVO: PUENTE PURSUITCORE] Resolucion case-insensitive: el modelo puede
         -- llamarse "Dante" mientras el sistema pide "dante" (FindFirstChild es

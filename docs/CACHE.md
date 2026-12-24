@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 21f — user re-tested 21e: the debug panel WORKS (detects the jump attempt, all gates green) yet Dante still never leaves the ground except RARELY; trampoline launches him fine => the physics is alive, only the JUMP impulse dies, and at FRAME level — invisible to the 4 Hz panel. Shipped danteDebug v2 with a FRAME TRACER: 22 Heartbeat frames per jump attempt + 5-signature auto-diagnosis; see §19.11)
+> Last updated: 2026-12-24 (Session 24 — the "2 jump buttons" mystery SOLVED and neutralized: the copied PursuitCore InputControl is a FULL control system (CharModule clones it to the Backpack) with its OWN jump UI (GameGUI) whose jump path runs against the wrong Humanoid (FIRMA C, signal never even reaches the proxy). The S23 rescue only listened to humanoid.Jumping so it never saw those attempts. Fix: RAW-INPUT trigger (Space/ButtonA/native touch button register the attempt directly, all 6 gates still enforced), ANTI-DESTROYER rescue (re-creates the boost at ≥0.12 s while the 0.9 s attempt lives if a ghost destroys it), and an ALIEN-JUMP-BUTTON HIDER (hides non-native jump controls for pursuit chars, adaptive throttle 0.5 s idle / every frame for 1 s under a re-show attack, native TouchGui button untouched, one-shot GameGUI button inventory in console); see §19.13)
 
 ---
 
@@ -1516,69 +1516,327 @@ auto-respawn; Dante downed/revive flows keep working; the only resets are
 the player's own and the server's (round end).
 
 
-### 19.11 SESSION 21f (2026-12-24) — the jump dies at FRAME level: frame tracer + 5 signatures (SHIPPED)
-User re-tested 21e: "el debug literal si detecta el salto y todo eso pero
-dante nunca deja el suelo. En muy rara ocasiones si abandona el suelo. No es
-que este atascado: probe un trampolin y este si me elevo al aire. El problema
-es del salto o el sistema lo esta bloqueando (¿condicion de carrera?) — todo
-lo demas de dante funciona como debe."
+### 19.10 SESSION 21e (2026-12-24) — jump still broken: ship diagnostics, not a 5th guess (SHIPPED)
+User: "lo de morir ya esta arreglado pero el salto no. Hagamos algo: añade un
+sistema debug para el apartado de dante, para que este explique a detalle y
+te pueda decir lo que este informa." (Death/21d confirmed FIXED by the user.
+The jump has now failed through S21, S21b, S21c — each a DIFFERENT culprit:
+orphan canJump, post-stun JumpPower=0, stuck stats.isDead + UseJumpPower
+blind spot. A 5th blind fix would be guessing.)
 
-EVIDENCE FROM CODE (the trampoline was the key):
-1. objects.luau (trampoline fix, own comment): "El Humanoid en estado Running
-   fija su velocidad Y a 0 y le ganaba el pulso al LinearVelocity" — THE GAME
-   ITSELF already fought this exact fight. Their fix BYPASSES the state
-   machine: ChangeState(Freefall) + direct AssemblyLinearVelocity write.
-   That is why the trampoline launches Dante but Space does not: the
-   trampoline never goes through the Jumping state.
-2. CACHE §19.8 already proved the Jumping SIGNAL fires while the state never
-   enters ("jump sound plays but the state engine never enters Jumping").
-   A firing signal + sound + no liftoff = the impulse is being killed IN THE
-   SAME FRAME, and "rarely jumps" = the input occasionally wins the race.
-3. Frame-level writers that can kill the impulse in-frame:
-   - default.luau:513-518 (SetJumpCooldown's canJump handler): with the 1.8s
-     cooldown active (v153), ANY canJump attribute change — even to TRUE —
-     hits the else branch and does SetStateEnabled(Jumping, false). Dante's
-     copied InputControl (black box, from the original game) writes canJump;
-     each write kills the state until our guard re-enables it (0.5s tick).
-   - movement.luau:223: canJump=false -> JumpPower=0 in the same callback.
-   - Anti-Ragdoll heartbeat forces Running out of FallingDown/PlatformStanding
-     (not Jumping directly, but same family of frame-level state fights).
-4. Our v1 panel samples at 4 Hz: a frame-level race is INVISIBLE to it. That
-   is why the user saw "all green" while the jump still failed.
+DELIVERABLE: StarterGui/client/danteDebug.client.luau — a READ-ONLY live
+diagnostics system for the jump. Read-only is the design constraint: after
+4 sessions of us WRITING to the character, the debug layer must be unable to
+change behavior; it only explains. It must never be required by anything.
 
-DELIVERABLE: danteDebug.client.luau v2 (same file, still READ-ONLY, verified
-by script: 0 character writes, 0 SetAttribute):
-- FRAME TRACER: on the Jumping signal, captures 22 Heartbeat frames
-  (~0.37s, TRACE_WINDOW 0.4s cap, 0.3s cooldown between traces) recording
-  per frame: humanoid state, Jumping-state-enabled, JumpPower, velocity Y,
-  stats.canJump, on-floor. Also logs state transitions with ms timestamps
-  DURING the trace. One console block per attempt (no per-frame spam).
-- 5-SIGNATURE AUTO-DIAGNOSIS (classifyTrace, pure function, harness-tested):
-  D (liftoff real: velY>=8 or left ground) > C (state ENTERED Jumping/Freefall
-  but velocity never took off — the trampoline bug family) > A (Jumping state
-  DISABLED at frame N — the race: default.luau canJump handler / 1.8s
-  cooldown / copied InputControl; guard re-enables every 0.5s = "rarely
-  jumps") > B (canJump=false or JumpPower=0 AT the jump frame — movement.luau
-  writer) > E (all green and the state machine ignored the signal — suspect
-  input reaching the wrong humanoid). Each signature prints WHO the known
-  writers are, in Spanish, in the console + report.
-- HUD gains a TRAZADOR line (last signature + short verdict); F8 report now
-  includes the full frame-by-frame table; failed-jump auto-report (1s quiet,
-  3s throttle) prints the report including the trace.
+WHAT IT SHOWS (mapped 1:1 from the game's real decision chain):
+- HUD panel (ScreenGui "DanteDebugPanel", DisplayOrder 9000, draggable,
+  ResetOnSpawn=false, IgnoreGuiInset) visible ONLY when the character has
+  the "pursuitcore" tag. Verdict header: "SALTO OK — todas las compuertas
+  abiertas" (green) / "SALTO BLOQUEADO" (red).
+- The 13 GATES in the game's real order, each OK/XX + live value:
+  1 Health>0, 2 no legit tag (downed/stunned/dead/knocked/grabbed/ragdolled
+  — same set as the S18 guard, never invent tags), 3 HRP not Anchored,
+  4 stats.canMove~=false (intro freeze), 5-7 stats.isDead/isDowned/isStunned
+  false (the stuck-flag killers of S21c), 8 UseJumpPower true (S21c blind
+  spot), 9 JumpPower>0 (S21b), 10 stats.canJump true (S21 orphan), 11
+  HumanoidStateType.Jumping enabled (SetJumpCooldown's 1.8s cooldown),
+  12 on floor + no knockback child, 13 PlatformStand/Sit clear.
+  Below the list: ">>> CULPABLE: <gate> (<live value>)" — first failing gate.
+- Event log (ring buffer, 120 entries, timestamps): every jump signal, real
+  liftoff (Freefall within 0.5s of a Jumping signal = "DESPEGUE: salto real
+  ✔"), gate-snapshot transitions, stats.canJump/canMove/isDead/isDowned/
+  isStunned changes, JumpPower/UseJumpPower changes, knockback child added,
+  humanoid Died (flagged as possible golden-rule breach), character spawns.
+  All console lines carry the [DANTE-DEBUG] prefix.
+- FAILED-JUMP AUTO-DETECT: Jumping signal fired + all gates OK + 1s without
+  liftoff = the "sound plays but never leaves the ground" case -> prints the
+  full report automatically (throttled to 1 per 3s).
+- F9 toggles the panel, F8 prints the full report (one line per gate +
+  culprit + last events) formatted for copy-paste into chat.
 
-VERIFICATION: luau-compile OK; harness work/rt21c/run_tests_21f.luau 15
-checks GREEN — all 5 signatures classified correctly, priority order
-(D>C>A>B>E) holds, frame-number naming, canJump=nil not confused with
-false, trace abort (<3 frames) never classifies, oscillating enabled
-(writer off -> guard on) still A. All previous harnesses re-run GREEN
-(12+11+13+24+15 = 75 checks total).
+KEYS: reads stats via PlayerGui:FindFirstChild("stats") (may appear late —
+reconnects via PlayerGui.ChildAdded); wiring per character (CharacterAdded)
+and per Humanoid (ChildAdded if Humanoid not yet present); the main loop is
+pcall-wrapped (an internal error can NEVER break the game — S17/S18 lesson).
 
-S21f zip: StarterGui/client/danteDebug.client.luau, docs/CACHE.md,
-docs/LEARNING.md, GUIA_SESION21F.md. Rollback = delete the file.
+ROJO MAPPING: added to GuardiaSoulHub.project.json under
+StarterGui.client.danteDebug -> StarterGui/client/danteDebug.client.luau.
 
-Acceptance (user-side): with Dante, press Space a few times -> console shows
-one TRACE block per attempt ending in ">>> FIRMA X: ...". The signature IS
-the diagnosis: A = state killed in-frame (canJump writers race), B = dead
-attribute at the jump frame, C = state entered but impulse cancelled
-(trampoline-bug family), D = real jump, E = state machine ignoring input.
-Paste the F8 report; the frame table names the killer and the exact frame.
+VERIFICATION: luau-compile OK; harness work/rt21c/run_tests_21e.luau 24
+checks GREEN — 12 scenarios, each historical bug produces its correct named
+culprit (S21 orphan canJump -> gate 10, S21b post-stun JumpPower=0 -> gate
+9, S21c stuck isDead -> gate 5, S21c UseJumpPower=false -> gate 8, Jumping
+state off -> gate 11) plus legit holds (downed tag, anchored torture, intro
+canMove) reported at the RIGHT gate, knockback, death (golden rule), air,
+and healthy-jump. All 21c/21d harnesses still green (36 checks).
+
+S21e zip: StarterGui/client/danteDebug.client.luau,
+GuardiaSoulHub.project.json, docs/CACHE.md, docs/LEARNING.md,
+GUIA_SESION21E.md. Rollback = delete danteDebug.client.luau + revert
+project.json (nothing depends on it).
+
+Acceptance (user-side): select Dante -> panel appears top-left, "SALTO OK"
+while healthy; press Space -> log "Salto intentado" + "DESPEGUE: salto real
+✔"; get hit by EXE/downed -> gates flip red live with the named culprit;
+jump fails with all gates OK -> console auto-prints the report; F8 anytime
+for the report; paste it to me and the culprit line ends the guessing.
+
+### 19.11 SESSION 22 (2026-12-24) — FIRMA C solved: same-frame Jumping-state kill (SHIPPED)
+User pasted the S21e debug output (2 screenshots). Decoded:
+- TRAZADO DE SALTO (18 frames): `JMP en=0 jp=60 velY=-0.0 canJump=true
+  suelo=si` — jump input alive for 420 ms, JumpPower 60, on floor, Y velocity
+  pinned at -0.0 the WHOLE time.
+- `FIRMA C. ESTADO ENTRO PERO IMPULSO CANCELADO (vel Y max=0.0) — el humanoid
+  paso a Jumping/Freefall pero la velocidad ya fue reseteo. Es el MISMO bug
+  que tuvo el trampolin ('el Humanoid en Running fija su velocidad Y a 0')`.
+  (The user's previous chat shipped this enhanced tracer in danteDebug; the
+  GitHub danteDebug is still the S21e version — the tracer upgrade lived only
+  in that chat/zip. Its findings were the breakthrough.)
+
+ROOT CAUSE (read against code, not a guess): `default.luau` SetJumpCooldown
+(L507) connects to `humanoid.Jumping` (v164, L602). THE SAME FRAME the jump
+signal fires, for any character NOT in keepJumpActive (rouge/eggman/cream/
+tails/shadow/sonic/sally*/vanilla/fiona — DANTE NOT THERE) it runs
+`SetStateEnabled(Jumping, false)` (L552). The state machine never commits the
+liftoff; the humanoid stays/returns to Running; a grounded Running humanoid
+pins AssemblyLinearVelocity.Y to 0 each physics step ("gana el pulso"). The
+jump SOUND plays (TD's own audio pipeline), the state briefly enters
+Jumping/Freefall (FIRMA C "estado entro") but the impulse is cancelled the
+same frame (velY max 0.0). This is EXACTLY the trampoline bug family: the
+spring was fixed by writing the impulse OUTSIDE the state machine
+(springHandler_HILLTOP L71 AssemblyLinearVelocity + acPhysGrace tag).
+
+FIX LAYER 1 — default.luau (root cause, 1 line + comment): `pursuitcore` added
+to the keepJumpActive tag list. TD no longer kills the Jumping state in the
+jump-signal frame for pursuit chars. The 1.8 s landing cooldown still applies
+via the keepJumpActive branch (state disabled only after Landed, re-enabled
+when canJump==true) — jump cadence stays bounded, no infinite bunny-hop.
+TD natives: byte-identical behavior (verified: knuckles/amy still false).
+
+FIX LAYER 2 — pursuitMovementGuard.client.luau (belt & suspenders, the
+trampoline solution): JUMP EXECUTOR. Listens to humanoid.Jumping (per
+character, re-wired on CharacterAdded + a 0.5 s tick fallback because the
+proxy's Humanoid can appear after CharacterAdded — S12 race lesson). On the
+next Heartbeat after a jump signal, if there was NO physical liftoff
+(FloorMaterial ~= Air, velY < 5) and ALL gates are green (health>0, no legit
+tag, HRP not anchored, no knockback child, not frozen by intro canMove,
+JumpPower>0), it executes the jump BY HAND exactly like the spring fix:
+`hrp.AssemblyLinearVelocity = Vector3.new(vel.X, JumpPower, vel.Z)` +
+`humanoid:ChangeState(Freefall)` (Freefall releases Running's velY pin so the
+impulse is not re-zeroed next frame). JumpPower sourced from stats.jumpPower
+(official 60/75 OM) with humanoid fallback + floor 60. Anti-abuse: one rescue
+per attempt (signal expires after 0.25 s), 0.4 s rescue cooldown, warn
+throttled. pursuitcore-gated: TD natives NEVER touched.
+
+VERIFICATION (Golden Rule 6):
+- luau-compile --binary (rebuilt official toolchain from luau-lang master at
+  tools/luau — the old 0.751 binaries were lost with the sandbox): 2/2 OK.
+- Runtime harness (scripts/s22_harness.py, executes the REAL patched guard
+  source via lupa with Roblox mocks + fake advancing clock): 18/18 PASS —
+  FIRMA C rescue (impulse 60 + Freefall), no double-impulse when velY>=5,
+  mid-air/frozen/downed/knockback/dead/JumpPower-0 all correctly NOT rescued,
+  stale signal dropped, rescue cooldown enforced, stats.jumpPower 75 honored,
+  TD native untouched, CharacterAdded rewiring, nil character safe, zero
+  internal errors.
+- keepJumpActive behavior test (1:1 transcription): Dante true / knuckles
+  false / sonic true / amy false — fix surgical, natives unchanged.
+- HARNESS CAUGHT A REAL BUG: lastJumpRescue initialized to 0 blocked the
+  first rescue whenever os.clock() < 0.4 (Studio client uptime is big so
+  production would not hit it, but the init was fragile) -> changed to
+  -math.huge. Lesson re-confirmed: always run the harness, not just compile.
+
+S22 zip: StarterGui/client/default.luau (modified),
+StarterGui/client/pursuitMovementGuard.client.luau (modified, cumulative over
+S18+S21+S21c), docs/CACHE.md, docs/LEARNING.md, GUIA_SESION22.md.
+Apply over the S21..S21e zips (cumulative).
+
+Acceptance: select Dante, jump — lifts off normally, repeatedly; console may
+show "...salto de <jugador> RESCATADO a mano..." at most during the first
+jumps if any OTHER writer still kills the impulse (the executor then
+guarantees the jump anyway and the warn names it); TD characters jump exactly
+as before; after EXE stun/downed/revive the jump keeps working.
+
+### 19.12 SESSION 23 (2026-12-24) — jump FIRMA C: full trampoline recipe (SHIPPED)
+User: debug STILL shows FIRMA C after applying S22; Dante still won't lift off;
+"make a full sweep, review the tiniest detail, TD characters DO jump normally,
+could it be the R15?"; then "test it yourself over and over until you find the
+failure".
+
+FULL SWEEP RESULT (read against code, every velocity/state writer in repo):
+- movementGuard.server (AC): whitelists + 5-sample sustain -> NOT the killer.
+- movement.server / setMovementReplication: others-only replication -> no.
+- downed.server: zeroes X/Z, KEEPS Y -> no.
+- stunning knockback LinearVelocity: Debris-limited, has canJump gate -> no.
+- animator/movement.luau Heartbeat forcer: preserves velY (L345) -> no.
+- dante rig Physics state + re-force: rig Humanoid, not the proxy's -> no.
+- CRITICAL DISCOVERY: TD natives (knuckles/amy) have keepJumpActive=FALSE —
+  SetJumpCooldown kills the Jumping state in the signal frame FOR THEM TOO and
+  they still jump fine. Frame simulation (scripts/s23_jump_sim.luau + python
+  twin) proves the native impulse applies ON STATE ENTRY, before the disable.
+  => the S22 same-frame-kill theory was INSUFFICIENT as the root cause.
+- The real killer: a writer that re-clamps velY to 0 AFTER the impulse and
+  runs ONLY for pursuit chars. The 3 Dante-only differentiators NOT in this
+  repo (live in the user's Studio): the copied CharacterMovesets.InputControl
+  (Backpack), the CharacterScripts embedded in the rig, the rig's 2nd Humanoid
+  welded to the assembly. We cannot read or edit those — so we OUT-MUSCLE
+  them with physics.
+- PROOF BY PRECEDENT: the working trampoline fix (objects.luau L236-260) uses
+  a 3-part recipe: persistent LinearVelocity (MaxAxesForce high) + immediate
+  write + ChangeState(Freefall). S22 had only parts 2-3: a one-frame write
+  any ghost writer eats next frame. Missing part 1 was the gap.
+
+FIX (1 file: StarterGui/client/pursuitMovementGuard.client.luau, cumulative):
+jump executor rescue now applies the FULL recipe:
+- LinearVelocity "PursuitJumpRescue" on HRP: Y-only (MaxAxesForce (0,100000,0)),
+  VectorVelocity (0, jp, 0), RelativeTo World, Vector mode, PerAxis limits;
+  reuses existing attachment (creates "PursuitJumpRootAttachment" si-falta).
+- Lifetime 0.18 s (~11 frames) via task.delay -> :Destroy() always. No
+  infinite flight possible; healthy liftoff hands over to normal physics.
+- Immediate write + ChangeState(Freefall) kept from S22.
+- NEW hardening: if AssemblyLinearVelocity (or vel.Y) is unreadable, executor
+  returns (retry next Heartbeat while signal alive) instead of erroring —
+  an error there would kill ALL future rescues (found by the stress harness).
+- Gates/cooldown/one-shot-per-attempt/TD-native-untouched all unchanged.
+default.luau NOT touched this session (S22's pursuitcore keepJumpActive entry
+stays: harmless, keeps the 1.8 s cadence via the landing branch).
+
+VERIFICATION (Golden Rule 6, run over and over as the user demanded):
+- luau-compile OK.
+- scripts/s23_harness.py (REAL guard source via lupa + Roblox mocks incl. a
+  physics-accurate LinearVelocity mock that re-applies velocity every frame):
+  18/18 — GHOST WRITER (re-clamps velY=0 every frame, the exact FIRMA C from
+  the screenshots) still lifts off at 60; boost dies at 0.18s; no stacking;
+  stats.jumpPower 75 honored; all 6 legit gates block; TD native untouched;
+  healthy jump not rescued; stale signal dropped; Freefall called; attachment
+  reused; zero internal errors.
+- scripts/s23_stress.py (fresh env per scenario, adversarial): 8/8 — ghost
+  DESTROYER (kills the constraint every frame) self-heals on next attempt;
+  30 consecutive jumps vs ghost: 30/30 lift off; button mash: max 1 boost,
+  lifts off, fresh mash after cooldown rescued; ghost re-clamping Running
+  state: velY stays 60; boost lifetime bounded.
+- 5 consecutive rounds of BOTH harnesses: 10/10 ALL GREEN.
+- Harness itself caught 2 real bugs during development: fragile f-string
+  brace escaping in the stress mock (test bug) and the unreadable-velocity
+  crash path (guard bug, now hardened).
+
+S23 zip: StarterGui/client/pursuitMovementGuard.client.luau (cumulative
+S18+S21+S21c+S22+S23), docs/CACHE.md, docs/LEARNING.md, GUIA_SESION23.md.
+Rollback = restore previous pursuitMovementGuard (single file, nothing else
+depends on the new code paths).
+
+Acceptance (user-side): select Dante -> Space -> LIFTS OFF (ghost or no ghost);
+10 jumps in a row all lift; console may show "RESCATADO con impulso
+persistente" while the Studio-side killer lives (the rescue beats it); TD
+natives identical; post-stun/downed/revive jump keeps working. If it STILL
+fails after this, the only remaining suspects DESTROY the constraint or
+anchor the HRP — both would be named in console, and the copied InputControl
+itself becomes the file to inspect in Studio (grep for AssemblyLinearVelocity
+there).
+
+### 19.13 SESSION 24 (2026-12-24) — "why are there 2 jump buttons?": raw-input trigger + anti-destroyer + alien-button hider (SHIPPED)
+User: "Aun sigue pasando... supongo que el InputControl es el que esta
+causando problemas... LA verdad no entenderia xq hay 2 botones de salto o si?"
+(The S23 rescue was verified 39/39+11/11 green yet the jump still failed.
+The user's observation — TWO jump buttons on screen — was the missing clue.)
+
+THE TWO BUTTONS (confirmed in code, not a guess):
+1. NATIVE Roblox jump: TouchGui > TouchControlFrame > JumpButton — the one
+   the TD itself styles (default.setCustomJumpButton L69: adds icon/stains/
+   ring, sets ImageTransparency=1; mobileButtons.getJumpButton reads the
+   same). Talks to ControlModule -> proxy Humanoid. WORKS.
+2. The COPIED PursuitCore InputControl's own jump UI (GameGUI). Original
+   CharModule.luau L148: game.ReplicatedStorage.CharacterMovesets.
+   InputControl:Clone().Parent = p8.Backpack — the InputControl is the source
+   game's COMPLETE control system, and per S19 knowledge it reads
+   GameGUI.JumpCooldown.LocalScript.Event etc. In the TD world its jump
+   executes against the wrong Humanoid (rig, not physics proxy) -> the
+   attempt dies with FIRMA C and, critically, humanoid.Jumping of the proxy
+   NEVER FIRES for that press.
+WHY S23 COULD NOT CATCH IT: the executor listened ONLY to the proxy's
+humanoid.Jumping. Pressing the alien button = an attempt our rescue never
+saw. Perfect rescue, blind trigger.
+
+FIX (1 file: StarterGui/client/pursuitMovementGuard.client.luau, cumulative
+S18+S21+S21c+S22+S23+S24; default.luau S22 re-shipped unchanged for users
+who skipped that zip):
+a) RAW-INPUT TRIGGER — UserInputService.InputBegan (wired once, frame 1,
+   no character needed):
+   * Space / ButtonA with gameProcessed==false -> jumpInputAt = clock.
+     (chat-typed space correctly ignored)
+   * Touch with gameProcessed==true (a GuiButton is always gameProcessed):
+     resolve playerGui.TouchGui.TouchControlFrame.JumpButton; if the touch's
+     Position falls inside its AbsolutePosition/AbsoluteSize -> jumpInputAt.
+     (touch outside the button ignored)
+   * Attempt window 0.9 s (vs 0.25 s for the humanoid signal). The executor
+     now runs on EITHER source; all 6 gates (health, legit tags, anchored,
+     knockback children, intro canMove, JumpPower>0) apply identically to
+     raw attempts. TD natives untouched (pursuitcore-gated as always).
+   * State vars: jumpInputAt, attemptStartAt (first source of the current
+     attempt; distinguishes "first rescue" from "re-creation").
+b) ANTI-DESTROYER RESCUE — if the boost we created is gone and the character
+   is STILL grounded with velY < 5, a ghost destroyed it: re-create (min
+   interval 0.12 s) while the 0.9 s attempt lives. First rescue of an
+   attempt still honors the 0.4 s cooldown (anti-spam); re-creations bypass
+   it (the 0.4 s cooldown was a gift to the destroyer ghost). Attempt
+   closes on: FloorMaterial==Air, OR velY >= 5 from ANY source (native
+   healthy jump, spring, launch — we never stack our 60 on top of, say, a
+   100-velocity launch), OR window expiry. Max 1 boost alive at any time
+   (verified). New warn: "boost de salto ... DESTRUIDO antes de despegar
+   (ghost writer) -> RE-CREADO".
+c) ALIEN-JUMP-BUTTON HIDER — for pursuit chars only:
+   * hides GuiButtons whose Name or Text matches jump/salto (case-insensitive
+     substring) EXCEPT the native one (identified by its exact route
+     TouchGui>TouchControlFrame>JumpButton; the whole TouchGui is skipped by
+     path so native controls are untouchable).
+   * Throttle: forced sweep at spawn/respawn + CharacterAdded; Heartbeat
+     sweep at 0.5 s idle; if a sweep hides something, every Heartbeat for
+     1 s after the LAST hide (a ghost re-showing every 3 frames never sees
+     us idle) then back to 0.5 s. First clean sweep does NOT disarm (that
+     was a real bug the stress harness caught: fast mode disengaged after
+     one clean sweep, leaving the alien visible up to 27 frames).
+   * One-shot inventory of ALL GameGUI buttons printed once per session
+     ("[PursuitCore] Inventario de botones del GameGUI") — if the duplicate
+     has a name that does not match jump/salto, the log names it and the
+     next session adds it to the filter.
+   * Warn on each hide: "2do botón de salto DETECTADO y ocultado ...
+     '<name>' (hijo de '<parent>' en '<gui>')" — names the exact culprit.
+   * Non-jump GameGUI buttons (Drop, Ability clones) NEVER touched (tested).
+
+VERIFICATION (Golden Rule 6):
+- luau-compile OK (guard + default).
+- scripts/s24_harness.py (REAL guard source, lupa + Roblox mocks incl.
+  native TouchGui tree + GameGUI with alien jumpButton/Drop/Ability):
+  39/39 — raw Space/ButtonA rescue with the humanoid signal DEAD (the exact
+  alien-button scenario); all 6 gates block raw input; chat-space ignored;
+  touch outside button ignored; native touch inside button registers;
+  anti-destroyer (ghost kills boosts 18 frames -> still grounded -> ghost
+  stops -> boost re-created -> velY 60, no stacking); attempt expiry 0.9 s;
+  alien hidden + native intact + Drop/Ability untouched; re-show re-hidden;
+  FULL S23 regression (G1..G10) green; zero internal errors.
+- scripts/s24_stress.py (fresh env per scenario): 11/11 — 30 consecutive
+  jumps vs destroyer ghost (kills boosts on 70% of frames): 30/30 lift;
+  60-press mash: max 1 boost, lifts off; ghost re-shows alien every 3 frames
+  for 5 s: hidden at every sweep, native never touched; held Space expires
+  quietly; TouchGui tree removed/rebuilt nil-safe; stats missing (jumpPower
+  fallback 60); zero internal errors.
+- 5 consecutive rounds of BOTH suites: 10/10 ALL GREEN.
+- Bugs the testing caught (fixed): harness tag leakage between scenarios
+  (S18 lesson recurring), orphan boost instances surviving reset() in the
+  mock physics, fast-mode disarm-after-one-clean-sweep, harness type
+  stripper missing optional types (force: boolean?).
+
+S24 zip: StarterGui/client/pursuitMovementGuard.client.luau (cumulative),
+StarterGui/client/default.luau (S22 re-ship, only for users who skipped it),
+docs/CACHE.md, docs/LEARNING.md, GUIA_SESION24.md. Rollback = restore the
+previous pursuitMovementGuard (single file; nothing else depends on the new
+code paths).
+
+Acceptance (user-side): select Dante -> ONE jump button visible (native,
+bottom-right); if the alien one existed, console names it "DETECTADO y
+ocultado". Space / native button -> lifts off, 10/10 times, even under the
+ghost. Pressing the InputControl's own button (if it somehow survives) also
+lifts off — the attempt is registered from raw input BEFORE its system dies.
+TD natives identical. Post-stun/downed/revive jump keeps working. If it
+STILL fails, the console now has everything: RESCATADO / RE-CREADO /
+2do botón DETECTADO lines name the exact failure mode.

@@ -540,9 +540,17 @@ function default.SetJumpCooldown(v148, v149, v150)
                         local keepJumpActive = false
                         if char then
                                 local cs = game:GetService("CollectionService")
+                                        -- [FIX SESION 22] FIRMA C ("estado entro pero impulso cancelado"):
+                                        -- para personajes FUERA de esta lista el cooldown apagaba el estado
+                                        -- Jumping EN EL MISMO FRAME de la senal de salto; el humanoid volvia a
+                                        -- Running antes de confirmar el despegue y Running clava la velocidad
+                                        -- Y en 0 (el mismo bug que tuvo el trampolin). Dante (tag "pursuitcore")
+                                        -- queda dentro de keepJumpActive: el impulso ya no se mata a mitad de
+                                        -- frame y el cooldown 1.8s sigue aplicando por la rama de aterrizaje.
                                 if cs:HasTag(char, "rouge") or cs:HasTag(char, "eggman") or cs:HasTag(char, "cream")
                                         or cs:HasTag(char, "tails") or cs:HasTag(char, "shadow") or cs:HasTag(char, "sonic")
-                                        or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona") then
+                                        or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona")
+                                        or cs:HasTag(char, "pursuitcore") then -- [FIX SESION 22] Dante: ver comentario abajo
                                         keepJumpActive = true
                                 end
                         end

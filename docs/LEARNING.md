@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-24 (Session 21f)
+> Last updated: 2026-12-24 (Session 22)
 
 ---
 
@@ -657,25 +657,152 @@
   claiming "respawn automático de Roblox" was the original wrong model).
 
 
-### Session 21f (2026-12-24) — when the instrument says "all green" but the bug lives
-- A 4 Hz instrument cannot see a frame-level race. "Signal fired, gates
-  green, no liftoff" + "rarely works" is the signature of same-frame
-  contention — the tool must sample per FRAME around the event (event-
-  triggered burst capture), not on a slow loop.
-- The user's own game already documented the bug class: the trampoline fix
-  comment ("el Humanoid en Running fija su velocidad Y a 0 y le ganaba el
-  pulso") is the SAME disease the jump has. When a system works while a
-  sibling system fails, diff them: the working one bypasses the state
-  machine (direct velocity + ChangeState), the failing one goes through it.
-- Roblox specifics learned: the Jumping SIGNAL fires even when the Jumping
-  STATE never enters (already proven in 21c); SetJumpCooldown's canJump
-  handler disables the Jumping state on ANY attribute change while its 1.8s
-  cooldown flag is set — even on a change TO true; an attribute-writing
-  black box (the copied InputControl) plus that handler equals an
-  intermittent state kill that a 0.5s re-enabling guard turns into a
-  race the player experiences as "rarely jumps".
-- Diagnose by SIGNATURE, not by single value: classify the whole capture
-  (liftoff? state entered? state disabled at frame N? attribute dead at
-  frame N?) in a fixed priority order and attach the known-writers list to
-  each signature. The user does not need to interpret frames — the tool
-  names the disease and its usual suspects.
+### Session 21e (2026-12-24) — after 4 different culprits, ship observability
+- When the SAME symptom survives multiple root-cause-verified fixes, stop
+  shipping fix #5 blind. The jump failed through S21 (orphan canJump), S21b
+  (post-stun JumpPower=0), S21c (stuck isDead + UseJumpPower blind spot) —
+  each fix was correct for ITS bug and the jump still fails. The next move
+  is an instrument that names the failing gate IN THE LIVE GAME, because the
+  user can test and we cannot.
+- The debug layer must be strictly READ-ONLY and optional: after sessions of
+  writing to the character, the observer cannot perturb the observed. No
+  writes to Humanoid/stats, pcall-wrapped loop, delete-to-rollback, nothing
+  may depend on it. An instrument that can heal can also break.
+- Mirror the game's REAL decision chain, not our model of it: the 13 gates
+  are read in the exact order default.luau (SetJumpCooldown), movement
+  chains and the S18 guard evaluate them. Same LEGIT_TAGS set as the guard —
+  never invent state names in a diagnostic tool.
+- UX of a diagnostic for a non-programmer: big verdict first (SALTO OK /
+  SALTO BLOQUEADO), then ONE named culprit line (">>> CULPABLE: ..."), plain
+  Spanish, a copy-paste report (F8) they can hand back, and auto-report on
+  the exact failure signature (jump signal + gates OK + no liftoff). The
+  report must arrive without the user needing to know it exists.
+
+### Session 22 (2026-12-24) — FIRMA C: the jump died in the same frame it was born
+- The S21e debug investment PAID OFF: user pasted the 18-frame trace +
+  FIRMA C line, which named the mechanism (state entered, impulse cancelled,
+  Running pins velY=0 — same as the trampoline). LESSON: after N failed
+  guesses, ship instrumentation; the data ended the guessing.
+- ROOT CAUSE CHAIN (verified in code): default.luau SetJumpCooldown's
+  Jumping-signal handler disables the Jumping state IN THE SIGNAL FRAME for
+  chars outside keepJumpActive. Dante was outside. State machine reverts to
+  Running; grounded Running humanoid pins velocity Y to 0 -> "suena el salto
+  pero no despega". The TRAMPOLINE had the identical signature and its fix
+  (write AssemblyLinearVelocity outside the state machine, springHandler
+  L71) was the blueprint for the executor layer.
+- Fix layer 1 (root): pursuitcore into keepJumpActive — 1 line. Fix layer 2
+  (guarantee): client-side jump EXECUTOR in pursuitMovementGuard (signal ->
+  next Heartbeat -> no liftoff + gates green -> impulse + ChangeState(Freefall)).
+- TOOLCHAIN REBUILT: luau-compile built from luau-lang/luau master (make
+  config=release luau-compile; ~5 min). NOTE: new CLI's `luau` binary RUNS
+  scripts (do not use on Roblox globals); `luau-compile --binary file` is the
+  syntax gate (exit 1 on error). tools/luau persists in the repo sandbox.
+- HARNESS LESSONS (new):
+  * Lua colon-call in mocks: `obj:GetService(name)` passes obj as FIRST arg —
+    mock service getters must accept (self, name). Two hours lost to this
+    twice (game:GetService and cs:HasTag). WRITE IT DOWN.
+  * lupa os.clock() starts near 0 and barely advances between Python calls:
+    any cooldown logic under test needs a FAKE controllable clock exported
+    from the mock (FAKE_NOW + _g_advance(dt)).
+  * Guard-file locals are invisible to later lua.execute calls — export
+    accessor functions (_g_setJumpSignalAt etc.) appended INSIDE the same
+    chunk, after the source under test.
+  * The harness found a real latent bug: lastJumpRescue=0 init vs 0.4 s
+    cooldown blocked the first rescue while os.clock()<0.4. Fixed to
+    -math.huge. ALWAYS run the behavioral harness, compile is not enough.
+- Type-annotation stripper for lupa (plain Lua): parameter lists, `local x: T
+  =`, and return annotations `): T` — three targeted regexes; NEVER a global
+  `(\w+):(\w+)` regex (it eats method calls like obj:Method()).
+- Mock mkinstance needs children wired explicitly (character._children =
+  {HumanoidRootPart=..., Humanoid=...}); declaring them as separate locals is
+  not enough — FindFirstChildOfClass iterates the children table.
+
+## 20. Sesión 23 — cuando no puedes leer al asesino, gánale con física
+
+1. **Una teoría puede ser "confirmada por el código" y aun así insuficiente.**
+   El S22 leyó SetJumpCooldown y el barrido de tags y concluyó "same-frame
+   state kill". Era real pero NO letal: los TD nativos con keepJumpActive=false
+   saltan igual (impulso nativo = al ENTRAR al estado, antes del disable).
+   LECCIÓN: antes de culpar a un mecanismo, verifícalo contra los personajes
+   que SÍ funcionan con ese mismo mecanismo activo. El control negativo
+   (knuckles/amy saltan) valía más que cualquier lectura de código.
+
+2. **Los escritores que no están en el repo también matan.** InputControl
+   copiado, scripts embebidos del rig: viven en Studio. Cuando el sospechoso
+   es ilegible, la estrategia correcta no es adivinar su código sino elegir
+   un fix que GANE contra cualquier escritor posible: un constraint de física
+   persistente (LinearVelocity + MaxAxesForce) re-aplica la fuerza cada frame
+   y le gana a cualquier escritura puntual de velocidad. Es exactamente la
+   receta del trampolín que ya funcionaba en este juego.
+
+3. **Una escritura de un frame pierde contra un escritor de todos los frames.**
+   El S22 escribió el impulso UNA vez; cualquier fantasma lo borra al frame
+   siguiente. Si el oponente escribe cada frame, tu fix también debe sostener
+   cada frame (constraint vivo, no write-and-forget).
+
+4. **El harness de estrés adversarial paga por sí solo.** Destapó el crash
+   por velocidad ilegible (blindaje agregado) y un bug del propio mock
+   (f-string de llaves dobles generó tablas Lua anidadas sin .Y — un
+   "vel.Y = nil" que simulaba un fantasma que ni existía). Cuando el test
+   falla, PRIMERO prueba al test (chunk exacto, paso a paso, dump de tablas)
+   antes de culpar al código bajo prueba.
+
+5. **Barrido completo = inventario de escritores + control negativo + precedente
+   dentro del propio juego.** El orden que funcionó: (a) inventariar TODOS los
+   escritores de velY/estado/anclaje, (b) descartar los que tienen gates que
+   los eximen, (c) comparar contra los personajes sanos que comparten cada
+   mecanismo, (d) buscar en el MISMO juego un sistema que ya resolvió el bug
+   (trampolín) y copiar su receta completa, no la mitad.
+
+## Sesión 24 — "¿por qué hay 2 botones de salto?"
+
+1. **La observación del usuario es dato de primera clase.** "Hay 2 botones
+   de salto" no era una confusión: era el mapa del crimen. El InputControl
+   copiado de PursuitCore no es "un script más" — es el sistema de controles
+   COMPLETO del juego original (CharModule lo clona al Backpack de cada
+   jugador), con SU PROPIA UI de salto (GameGUI). Dos sistemas de salto
+   simultáneos = dos rutas de ejecución = el fix que escucha una sola ruta
+   es ciego a la otra.
+
+2. **Un rescate perfecto con un disparador ciego es un rescate inútil.**
+   El S23 ganaba cualquier pulso de física... pero solo se activaba si la
+   señal `humanoid.Jumping` del proxy llegaba. Cuando el intento muere en el
+   SISTEMA AJENO (ni toca tu Humanoid), tu escucha nunca se dispara. Lección
+   de disparadores: registra la intención del USUARIO (input crudo), no solo
+   el efecto en tu objeto. El input crudo (Espacio/ButtonA/botón nativo) es
+   la fuente que ningún writer intermedio puede matar.
+
+3. **Los gates del rescate deben viajar con el disparador.** Input crudo =
+   más superficie de abuso potencial. Las mismas 6 compuertas que filtraban
+   la señal (estados legítimos, anclado, knockback, intro, vida, JumpPower)
+   se aplican idénticas al intento crudo: el disparador cambia, la política
+   no.
+
+4. **El cooldown anti-spam puede ser un regalo para el enemigo.** El
+   cooldown de 0.4 s entre rescates existía para frenar el martilleo del
+   usuario; contra un ghost que DESTRUYE el boost, ese mismo cooldown
+   bloqueaba la re-creación legítima dentro del mismo intento. Distinguir
+   "primer rescate del intento" (cooldown completo) de "re-creación dentro
+   del intento vivo" (solo throttle corto) — las defensas anti-abuso deben
+   modelar QUIÉN dispara, no solo cuán seguido.
+
+5. **El modo rápido de un watcher se diseña contra el ritmo del atacante.**
+   Primera versión del ocultador: modo rápido que se apagaba tras UN barrido
+   limpio. Un ghost que re-muestra cada 3 frames nos veía volver a reposo
+   entre golpes (botón visible hasta 27 frames). Fix: mantener el modo
+   rápido 1 s tras el ÚLTIMO hallazgo. La persistencia de un estado
+   defensivo debe superar el intervalo del atacante, no el intervalo promedio.
+
+6. **Luau-only syntax rompe harnesses Lua 5.x.** `continue` y `+=` compilan
+   en Roblox pero revientan lupa/Lua 5.5: escribir el código entregable en
+   el subconjunto portable (if anidado en vez de continue, `x = x + 1`)
+   ahorra una capa de transpilación frágil. Y el stripper de tipos debe
+   cubrir opcionales (`boolean?`), no solo tipos cerrados.
+
+7. **El leak de estado entre escenarios del harness produce falsos
+   negativos en cascada.** Un tag `downed` que sobrevive al reset() tumbó
+   6 tests seguidos (R7, G1, G2, G3...) que individualmente funcionaban. La
+   lección S18 se repite en el nivel del PROPIO harness: el reset debe
+   limpiar TODO el estado mutable (tags, boosts huérfanos en la física del
+   mock, clock, variables del guard), o los tests posteriores testean
+   fantasmas.

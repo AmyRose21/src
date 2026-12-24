@@ -8,6 +8,56 @@
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local dataStorage = {}
+
+-- [SESION 20 — MUNDO B] Registro central del mundo PursuitCore =================
+-- "Dos mundos, un server": si el ModuleScript pursuitWorld esta instalado,
+-- los personajes del mundo B se agregan solos a las listas de abajo
+-- (names/survivors, stats, iconos). Sin el modulo, todo funciona igual con
+-- las entradas hardcodeadas (dante) que ya estaban.
+-- [SESION 20b] UBICACION: el registro se lee de ReplicatedStorage (ahi lo
+-- pega el usuario o lo auto-publica el host desde la carpeta del puente).
+-- ServerScriptService NO se replica al cliente: leerlo desde un LocalScript
+-- no funciona nunca. Mantenemos el fallback por si el modulo corre del lado
+-- server (dataStorage tambien se usa alli).
+local pursuitWorld = nil
+do
+        local okw, w = pcall(function()
+                -- 1) ReplicatedStorage (la ruta que ven cliente y server)
+                local rs = game:GetService("ReplicatedStorage")
+                local worldModule = rs:FindFirstChild("pursuitWorld")
+                if worldModule and worldModule:IsA("ModuleScript") then
+                        return require(worldModule)
+                end
+                -- 2) carpeta del puente (solo visible si esto corre en server)
+                local sss = game:GetService("ServerScriptService")
+                local gameFolder = sss:FindFirstChild("game")
+                if not gameFolder then return nil end
+                local misc = gameFolder:FindFirstChild("misc")
+                if not misc then return nil end
+                local bridgeFolder = misc:FindFirstChild("pursuitBridge")
+                if bridgeFolder and bridgeFolder:IsA("Folder") then
+                        local worldModule2 = bridgeFolder:FindFirstChild("pursuitWorld")
+                        if worldModule2 and worldModule2:IsA("ModuleScript") then
+                                return require(worldModule2)
+                        end
+                end
+                return nil
+        end)
+        if okw and type(w) == "table" and w.REGISTRY then
+                pursuitWorld = w
+        end
+end
+-- Lista dinamica de nombres del mundo B (para consumo interno de este modulo)
+local worldBNames = {}
+if pursuitWorld then
+        for name, entry in pairs(pursuitWorld.REGISTRY) do
+                if entry == nil or entry.membership ~= false then
+                        table.insert(worldBNames, name)
+                end
+        end
+        table.sort(worldBNames)
+end
+
 local dataTable = {
         characters = {
                 names = { 
@@ -16,19 +66,26 @@ local dataTable = {
                         "amy", "cream", "sally", 
                         "shadow", "rouge", "metalsonic",
                         "silver", "blaze", "sonic", "amylegacy", "amyrosefrontier", "vanilla", "fiona", "maria", "whisper",     
-                        "tangle", "amyspectr", "sallyspect", "lilac"
+                        "tangle", "amyspectr", "sallyspect", "lilac",
+                        "dante" -- [NUEVO: PURSUITCORE] Dante (findCurrentCharacter lo necesita)
                 }, 
 
                 survivors = {
                         "tails", "knuckles", "eggman",
                         "amy", "cream", "sally",
                         "shadow", "rouge", "metalsonic",
-                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy"
+                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy",
+                        "dante" -- [NUEVO: PURSUITCORE] Dante en el carrusel de seleccion
                 }, 
 
                 exes = {
                         "sonicexe", "kolossos", "tailsdoll"
-                }, 
+                },
+
+                -- [SESION 20 — MUNDO B] Personajes del mundo B (PursuitCore)
+                -- agregados en caliente desde el registro central pursuitWorld:
+                -- van SIEMPRE al final de names y survivors (carrusel).
+                survivorsWorldB = worldBNames,
 
                 sonicexe = { -0.2, 10, 6, 30 }, 
 
@@ -81,7 +138,28 @@ local dataTable = {
                 amylegacy = { -0.2, 34, 16, 50 }, 
 
                 amyrosefrontier = { -0.2, 21, 6, 22 },
-        }, 
+
+                dante = { -0.2, 16, 6, 30 }, -- [NUEVO: PURSUITCORE] fiel al origen: Walk 16 / Run 30 (CharacterDescriptions). Jump 6 como el resto. El rig visible lo animan los CharScripts copiados; esta entrada alimenta al proxy invisible + al carrusel.
+        },
+
+        -- [SESION 20 — MUNDO B] merge: extiende names/survivors con el mundo B
+        -- (hoja de dataTable; funciona igual: self.characters)
+        mergeWorldB = function(self)
+                local chars = self.characters
+                for _, name in ipairs(chars.survivorsWorldB) do
+                        local already = false
+                        for _, existing in ipairs(chars.names) do
+                                if existing == name then already = true break end
+                        end
+                        if not already then table.insert(chars.names, name) end
+                        already = false
+                        for _, existing in ipairs(chars.survivors) do
+                                if existing == name then already = true break end
+                        end
+                        if not already then table.insert(chars.survivors, name) end
+                end
+                chars.survivorsWorldB = nil -- ya mergueado; no dejar basura
+        end, 
 
         mobileButtons = {
                 button1 = { UDim2.new(0.08, 0, 0.173, 0), UDim2.new(0.787, 0, 0.672, 0) },
@@ -267,6 +345,8 @@ local dataTable = {
                 sallyspect = { 132270169506652, 89776928421990, 77436716531210, 119693913286935 }, 
                 
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
+
+        dante = { 93128054651045, 13456497554, 93128054651045, 13456497554 }, -- [NUEVO: PURSUITCORE] iconos oficiales de Dante (Quick Swing / Wingbeat, del juego de origen)
         }, 
 
         characterIconStats = {
@@ -871,9 +951,14 @@ local dataTable = {
                 sonicPeelOut = 18520324476,   -- Mismo icono que Shadow Boost (temporal)
 
                 -- vanilla
-                vanillaGrab = 11112462748
-                
-                
+                vanillaGrab = 11112462748,
+
+                -- dante [NUEVO: PURSUITCORE] iconos oficiales del juego de origen
+                -- (CharacterDescriptions.luau: Quick Swing / Wingbeat)
+                danteQuickSwing = 93128054651045,
+                danteWingbeat = 13456497554
+
+
         }, 
 
         animations = {
@@ -1400,6 +1485,24 @@ local dataTable = {
                         dead = { 119860625469763 },
                         stunned = { 120901300892348 },
                         hallucinating = { 121608455022003 }
+                },
+
+                dante = {
+                        -- [NUEVO: PURSUITCORE] Placeholders en 0 = "sin animacion TD":
+                        -- el rig visible de Dante lo animan los CharScripts copiados de
+                        -- PursuitCore (script.Parent = rig). Si quieres animar tambien el
+                        -- proxy o el dummy de seleccion, rellena con IDs reales de tu copia.
+                        idle = { 0, 0, 0 },
+                        walk = { 0, 0, 0 },
+                        run = { 0, 0, 0, 0 }, -- [SESION 17] 4o placeholder (exeRun): la tabla TD lee run[1..4]; con 3, exeRun quedaba nil
+                        jump = { 0 },
+                        fall = { 0 },
+                        land = { 0 },
+                        grabbed = { 0 },
+                        downed = { 0, 0 },
+                        dead = { 0 },
+                        stunned = { 0 },
+                        hallucinating = { 0 }
                 }
         },
 
@@ -1493,6 +1596,16 @@ function dataStorage.requestAsset(category: string, key1: string?, key2: number?
                 end
         end
         -- [FIN INTERCEPCIONES]
+
+        -- [SESION 20 — MUNDO B] merge lazy: la primera vez que alguien pide
+        -- "characters" (carrusel, findCurrentCharacter), mezclar el registro
+        -- central del mundo B en names/survivors. Si ya se mezclo, no hace nada.
+        if category == "characters" and not dataTable._worldBMerged then
+                if type(dataTable.mergeWorldB) == "function" then
+                        dataTable:mergeWorldB()
+                end
+                dataTable._worldBMerged = true
+        end
 
         local result = targetStorage[category]
         if not result then

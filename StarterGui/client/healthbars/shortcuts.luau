@@ -3,7 +3,7 @@ local cooldownListener = nil
 v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
 	
 	v0.setDataTable = function()
-        return {
+        local dataTable = {
             characterInfo = {
 				tails = {
 					"tailsGlide", "tailsArmCannon", 
@@ -60,8 +60,58 @@ v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
 				fiona = {
                     nil, nil, 
                     nil, UDim2.new(-0.03, 0, -0.1, 0)
-                }
+                },
+				dante = {
+                    -- [NUEVO: PURSUITCORE] iconos de sus movimientos oficiales
+                    "danteQuickSwing", "danteWingbeat",
+                    nil, UDim2.new(-0.03, 0, -0.1, 0)
+                },
+
+				-- [SESION 20 — MUNDO B] Resto de personajes del mundo B desde
+				-- el registro central pursuitWorld (healthbarIcons por personaje).
+				-- Sin el modulo o sin iconos propios: la barra queda sin iconos de
+				-- movimiento (nil, nil) — igual que fiona, no rompe nada.
+				-- Devuelve una tabla { nombre = {icon1, icon2, nil, UDim2} } que
+				-- se mezcla en characterInfo abajo (mergeWorldBIcons), NO un campo.
 			},
+
+			-- [SESION 20 — MUNDO B] merge: inyectar los iconos del mundo B a
+			-- characterInfo despues de construir la tabla (los personajes TD no
+			-- se tocan; solo se agregan los que falten).
+			worldBIcons = (function()
+				local okw, worldModule = pcall(function()
+					-- [SESION 20b] ReplicatedStorage primero: ServerScriptService
+					-- no se replica al cliente (leerlo desde un LocalScript no
+					-- funciona). El host auto-publica pursuitWorld a RS al arrancar.
+					local rs = game:GetService("ReplicatedStorage")
+					local w = rs:FindFirstChild("pursuitWorld")
+					if w and w:IsA("ModuleScript") then return require(w) end
+					local sss = game:GetService("ServerScriptService")
+					local gameFolder = sss:FindFirstChild("game")
+					if not gameFolder then return nil end
+					local misc = gameFolder:FindFirstChild("misc")
+					if not misc then return nil end
+					local bridgeFolder = misc:FindFirstChild("pursuitBridge")
+					if bridgeFolder and bridgeFolder:IsA("Folder") then
+						local w2 = bridgeFolder:FindFirstChild("pursuitWorld")
+						if w2 and w2:IsA("ModuleScript") then return require(w2) end
+					end
+					return nil
+				end)
+				if not (okw and type(worldModule) == "table" and worldModule.REGISTRY) then
+					return nil
+				end
+				local icons = {}
+				for name, entry in pairs(worldModule.REGISTRY) do
+					if type(entry) == "table" and type(entry.healthbarIcons) == "table" then
+						icons[name] = {
+							entry.healthbarIcons[1], entry.healthbarIcons[2],
+							nil, UDim2.new(-0.03, 0, -0.1, 0)
+						}
+					end
+				end
+				return icons
+			end)(),
 			
 			specialNames = {
 				-- Outlaik
@@ -187,7 +237,21 @@ v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
                 { "...", "Zeith", "vip" }
 			} 
 		}
-	end
+
+		-- [SESION 20 — MUNDO B] Mezcla final: los iconos del mundo B (campo
+			-- worldBIcons calculado arriba) entran a characterInfo. Los personajes
+			-- TD no se tocan; solo se agregan los que falten.
+			local worldIcons = dataTable.worldBIcons
+			if type(worldIcons) == "table" then
+				for name, icons in pairs(worldIcons) do
+					if dataTable.characterInfo[name] == nil then
+						dataTable.characterInfo[name] = icons
+					end
+				end
+			end
+			dataTable.worldBIcons = nil -- ya mezclado; no dejar basura
+			return dataTable
+		end
 	
 	v0.disconnectStuff = function(v12)
         for _, v14 in pairs(v12) do

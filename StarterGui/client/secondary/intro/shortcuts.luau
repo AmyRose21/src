@@ -117,8 +117,49 @@ local tips = {
 		"Hammer spin can hit multiple targets.",
 		"Don't be afraid to throw your hammer! It will magically return to you if it falls off the map.",
 		"Amy is the most versatile stunner in the game."
+	},
+	-- [SESION 17 — PURSUITCORE] Tips de Dante para la pantalla de intro.
+	-- Antes a Dante le faltaba la entrada: requestTips("dante") devolvia nil
+	-- y el intro fallaba al intentar leer tips inexistentes (el famoso error
+	-- rojo del intro). Fieles al moveset de origen: Quick Swing / Wingbeat /
+	-- Last Man Surge (LMS).
+	dante = {
+		"Quick Swing is fast and cheap: use it to interrupt an exe mid-attack.",
+		"Wingbeat launches Dante into the air — it can save you from grabs and dives.",
+		"Last Man Surge activates when you're the last survivor standing: fight harder."
 	}
 }
+
+-- [SESION 20 — MUNDO B] merge: tips del resto del mundo B desde el registro
+-- central pursuitWorld (entry.tips por personaje). Sin el modulo o sin tips
+-- propios: el intro ya sabe saltar personajes sin entrada en tips.
+do
+	local okw, worldModule = pcall(function()
+		-- [SESION 20b] ReplicatedStorage primero: ServerScriptService no se
+		-- replica al cliente. El host auto-publica pursuitWorld a RS al arrancar.
+		local rs = game:GetService("ReplicatedStorage")
+		local w = rs:FindFirstChild("pursuitWorld")
+		if w and w:IsA("ModuleScript") then return require(w) end
+		local sss = game:GetService("ServerScriptService")
+		local gameFolder = sss:FindFirstChild("game")
+		if not gameFolder then return nil end
+		local misc = gameFolder:FindFirstChild("misc")
+		if not misc then return nil end
+		local bridgeFolder = misc:FindFirstChild("pursuitBridge")
+		if bridgeFolder and bridgeFolder:IsA("Folder") then
+			local w2 = bridgeFolder:FindFirstChild("pursuitWorld")
+			if w2 and w2:IsA("ModuleScript") then return require(w2) end
+		end
+		return nil
+	end)
+	if okw and type(worldModule) == "table" and worldModule.REGISTRY then
+		for name, entry in pairs(worldModule.REGISTRY) do
+			if tips[name] == nil and type(entry) == "table" and type(entry.tips) == "table" then
+				tips[name] = entry.tips
+			end
+		end
+	end
+end
 
 function shortcuts.requestTips(v2)
     return tips[v2]

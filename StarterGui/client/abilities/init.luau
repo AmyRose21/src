@@ -22,13 +22,19 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                 if v55 == v3 then
                         local v56 = v15.findCurrentCharacter(v3, v12)
                         local l_v7_FirstChild_0 = v7:FindFirstChild(v3.Name) -- Carpeta del jugador en DisplayPlayers
+                        -- [SESION 17 — PURSUITCORE] Guard: rigs PursuitCore (Dante,
+                        -- R15) no tienen las carpetas R6 arm/leg/head/torso del TD.
+                        -- Antes los WaitForChild se colgaban para siempre y mataban
+                        -- todo el cableado de habilidades del cliente. Con guard:
+                        -- Dante no usa el HUD de habilidades TD (lo maneja su propio
+                        -- sistema, abilityBasics/init salta "dante"), el resto sigue.
                         local v58 = {
-                                arm1 = v3:WaitForChild("arm1"),
-                                arm2 = v3:WaitForChild("arm2"),
-                                leg1 = v3:WaitForChild("leg1"),
-                                leg2 = v3:WaitForChild("leg2"),
-                                head = v3:WaitForChild("head"),
-                                torso = v3:WaitForChild("torso")
+                                arm1 = v3:FindFirstChild("arm1"),
+                                arm2 = v3:FindFirstChild("arm2"),
+                                leg1 = v3:FindFirstChild("leg1"),
+                                leg2 = v3:FindFirstChild("leg2"),
+                                head = v3:FindFirstChild("head"),
+                                torso = v3:FindFirstChild("torso")
                         }
                         v54:Disconnect()
                         v54 = nil

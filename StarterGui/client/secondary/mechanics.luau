@@ -213,17 +213,28 @@ function module.setShieldsMechanic(v4, v5, v6, _, v8, v9, _, v11, v12, v13, v14)
     end
 
     -- Inyección de lógica (Si ya está morpheado o cuando lo esté)
+    -- [SESION 17 — PURSUITCORE] Guard: rigs PursuitCore (Dante, R15 anidado)
+    -- no tienen la carpeta R6 "torso" con la parte "torso" adentro. Antes el
+    -- WaitForChild se colgaba para siempre y mataba el resto del cableado del
+    -- cliente para Dante (agua/ahogo, etc). Con guard: Dante simplemente no
+    -- tiene escudo-agarrable (no es un personaje con escudo), todo lo demas
+    -- sigue cableandose.
+    local function tryInitializeShieldListeners()
+        local torsoFolder = v5:FindFirstChild("torso")
+        local torsoPart = torsoFolder and torsoFolder:FindFirstChild("torso")
+        if torsoPart then
+            initializeShieldListeners(torsoPart)
+        end
+    end
     if v9:HasTag(v5, "morphed") then
-        local torsoPart = v5:WaitForChild("torso"):WaitForChild("torso")
-        initializeShieldListeners(torsoPart)
+        tryInitializeShieldListeners()
     else
         local morphConn = nil
         morphConn = v9:GetInstanceAddedSignal("morphed"):Connect(function(char)
             if char == v5 then
                 morphConn:Disconnect()
                 morphConn = nil
-                local torsoPart = v5:WaitForChild("torso"):WaitForChild("torso")
-                initializeShieldListeners(torsoPart)
+                tryInitializeShieldListeners()
             end
         end)
     end
@@ -258,7 +269,12 @@ function module.setMapMechanics(v79, v80, v81, v82, v83, v84, v85, v86, v87, v88
     local v126 = false
     local v127 = false
     if v87:HasTag(v83, "morphed") then
-        v104 = v83:WaitForChild("torso"):WaitForChild("collision")
+        -- [SESION 17 — PURSUITCORE] Guard: rigs PursuitCore (Dante) no tienen
+        -- la carpeta R6 "torso" ni su "collision". FindFirstChild en vez de
+        -- WaitForChild: sin torso-colision el mapa simplemente no dispara el
+        -- minijuego de colisiones para ese rig, sin colgar el hilo.
+        local torsoFolder = v83:FindFirstChild("torso")
+        v104 = torsoFolder and torsoFolder:FindFirstChild("collision")
 		local headFolder = v83:FindFirstChild("head")
 		local nosePart = nil
 
@@ -292,12 +308,22 @@ function module.setMapMechanics(v79, v80, v81, v82, v83, v84, v85, v86, v87, v88
                 if v130 == v83 then
                     l_v128_0:Disconnect()
                     l_v128_0 = nil
-                    v103 = v83:WaitForChild("torso")
-                    v104 = v103:WaitForChild("collision")
-                    v105 = v83:WaitForChild("head")
-                    v106 = v105:WaitForChild("face")
-                    v107 = v106:WaitForChild("nose")
-                    v107.CanQuery = true
+                    -- [SESION 17 — PURSUITCORE] Guard: rig PursuitCore (Dante)
+                    -- sin estructura R6 torso/head/face/nose -> sin minijuego de
+                    -- colisiones, pero el hilo NO se cuelga y el resto del mapa
+                    -- (agua/ahogo, timers) sigue cableandose.
+                    v103 = v83:FindFirstChild("torso")
+                    v104 = v103 and v103:FindFirstChild("collision")
+                    v105 = v83:FindFirstChild("head")
+                    local headSubFolder = v105 and v105:FindFirstChild("head")
+                    local faceFolder = v105 and v105:FindFirstChild("face")
+                    local noseCandidate = (headSubFolder and headSubFolder:FindFirstChild("nose"))
+                        or (faceFolder and faceFolder:FindFirstChild("nose"))
+                        or (v105 and v105:FindFirstChild("nose", true))
+                    v107 = noseCandidate or v83:FindFirstChild("Head") or headSubFolder
+                    if v107 then
+                        v107.CanQuery = true
+                    end
                 end
             end)
         end

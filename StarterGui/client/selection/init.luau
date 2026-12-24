@@ -176,8 +176,44 @@ selection.setSelectionScreen --[[ Line: 3 ]] --[[ Name: setSelectionScreen ]] = 
 
 		amyspectr = 4,       -- Misma altura que Amy
 
-		sallyspect = 4       -- Misma altura que Sally
+		sallyspect = 4,       -- Misma altura que Sally
+
+		lilac = 4,       -- [FIX SESION 12] faltaba: sin entrada, setSelectionDummy crashea (Vector3.new(0, nil, 0))
+
+		dante = 5        -- [NUEVO: PURSUITCORE] altura del dummy de Dante en el escenario (humanoide R15; ajustable)
 	}
+
+	-- [SESION 20 — MUNDO B] Alturas del resto del mundo B desde el registro
+	-- central pursuitWorld (selection.dummyHeight por personaje). Sin el
+	-- modulo o sin entrada: dummyHeight = 5 (default mundo B, humanoide R15).
+	do
+		local okw, worldModule = pcall(function()
+			-- [SESION 20b] ReplicatedStorage primero: ServerScriptService no se
+			-- replica al cliente. El host auto-publica pursuitWorld a RS al arrancar.
+			local rs = game:GetService("ReplicatedStorage")
+			local w = rs:FindFirstChild("pursuitWorld")
+			if w and w:IsA("ModuleScript") then return require(w) end
+			local sss = game:GetService("ServerScriptService")
+			local gameFolder = sss:FindFirstChild("game")
+			if not gameFolder then return nil end
+			local misc = gameFolder:FindFirstChild("misc")
+			if not misc then return nil end
+			local bridgeFolder = misc:FindFirstChild("pursuitBridge")
+			if bridgeFolder and bridgeFolder:IsA("Folder") then
+				local w2 = bridgeFolder:FindFirstChild("pursuitWorld")
+				if w2 and w2:IsA("ModuleScript") then return require(w2) end
+			end
+			return nil
+		end)
+		if okw and type(worldModule) == "table" and worldModule.REGISTRY then
+			for name, entry in pairs(worldModule.REGISTRY) do
+				if v67[name] == nil then
+					local sel = (type(entry) == "table" and entry.selection) or nil
+					v67[name] = (sel and sel.dummyHeight) or 5
+				end
+			end
+		end
+	end
 	
 	local v68 = nil
 	

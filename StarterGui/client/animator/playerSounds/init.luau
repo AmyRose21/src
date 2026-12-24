@@ -25,8 +25,18 @@ v0.setPlayerSounds = function(v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, _, v13, 
 	end
 	_G.ActiveAudioConns = {}
 
-    local l_leg1_0 = v2:WaitForChild("leg1")
-    local l_leg2_0 = v2:WaitForChild("leg2")
+    -- [SESION 17 — PURSUITCORE] leg1/leg2 son carpetas del rig R6 del TD.
+    -- Dante (y cualquier OC PursuitCore) es un rig R15 anidado que NUNCA las
+    -- tiene: el WaitForChild sin timeout se colgaba para siempre y mataba en
+    -- silencio todo lo que el callback "morphed" del animator cablea despues
+    -- (movimiento, sprint, saltos, agua/ahogo). Timeout corto + nil-safe:
+    -- sin las carpetas simplemente no hay efectos de fuego en los pies,
+    -- TODO lo demas del animator sigue cableandose.
+    local l_leg1_0 = v2:FindFirstChild("leg1")
+    local l_leg2_0 = v2:FindFirstChild("leg2")
+    if not (l_leg1_0 and l_leg2_0) then
+        l_leg1_0, l_leg2_0 = nil, nil
+    end
     local v18 = nil
     local v19 = nil
     local v20 = nil
@@ -202,7 +212,7 @@ v0.setPlayerSounds = function(v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, _, v13, 
 	end)
 	
     v26 = v6.run.Changed:Connect(function()
-        if v5:HasTag(v2, "shadow") then
+        if v5:HasTag(v2, "shadow") and l_leg1_0 and l_leg2_0 then
             if v6.run.IsPlaying then
                 v23 = true
                 v18.SoundId = "rbxassetid://" .. 121349029137435

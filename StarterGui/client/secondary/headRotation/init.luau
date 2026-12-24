@@ -62,9 +62,17 @@ v0.setHeadRotation = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) --[[ Line
         if v32 == v3 then
             v17:Disconnect()
             v17 = nil
-            local l_torso_0 = v3:WaitForChild("torso")
-            local l_head_0 = v3:WaitForChild("head")
-            local _ = v3:WaitForChild("head")
+            -- [SESION 17 — PURSUITCORE] Guard: rigs PursuitCore (Dante, R15)
+            -- no tienen las carpetas R6 "torso"/"head" del TD. Antes los dos
+            -- WaitForChild sin timeout colgaban este callback para siempre.
+            -- Con FindFirstChild: si no hay estructura R6, se salta la
+            -- rotacion de cabeza TD (Dante la trae del juego de origen) y el
+            -- resto del cableado del cliente sigue.
+            local l_torso_0 = v3:FindFirstChild("torso")
+            local l_head_0 = v3:FindFirstChild("head")
+            if not (l_torso_0 and l_head_0) then
+                return
+            end
                         local l_head_2 = l_torso_0:FindFirstChild("main") and l_torso_0.main:FindFirstChild("head")
 
                         if not l_head_2 then
@@ -83,6 +91,13 @@ v0.setHeadRotation = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) --[[ Line
                         if not l_head_2 then
                                 -- Fallback con timeout para evitar congelar el script si el personaje no tiene cabeza
                                 l_head_2 = l_torso_0:WaitForChild("main", 5) and l_torso_0.main:WaitForChild("head", 5)
+                        end
+
+                        if not l_head_2 then
+                                -- [SESION 17 — PURSUITCORE] Sin Motor6D de cabeza
+                                -- (rig R15 como Dante): saltar la rotacion de
+                                -- cabeza del TD sin romper el resto del callback.
+                                return
                         end
             local v37 = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
             local l_C0_0 = l_head_2.C0

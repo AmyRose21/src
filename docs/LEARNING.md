@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-24 (Session 21e)
+> Last updated: 2026-12-24 (Session 21f)
 
 ---
 
@@ -657,23 +657,25 @@
   claiming "respawn automático de Roblox" was the original wrong model).
 
 
-### Session 21e (2026-12-24) — after 4 different culprits, ship observability
-- When the SAME symptom survives multiple root-cause-verified fixes, stop
-  shipping fix #5 blind. The jump failed through S21 (orphan canJump), S21b
-  (post-stun JumpPower=0), S21c (stuck isDead + UseJumpPower blind spot) —
-  each fix was correct for ITS bug and the jump still fails. The next move
-  is an instrument that names the failing gate IN THE LIVE GAME, because the
-  user can test and we cannot.
-- The debug layer must be strictly READ-ONLY and optional: after sessions of
-  writing to the character, the observer cannot perturb the observed. No
-  writes to Humanoid/stats, pcall-wrapped loop, delete-to-rollback, nothing
-  may depend on it. An instrument that can heal can also break.
-- Mirror the game's REAL decision chain, not our model of it: the 13 gates
-  are read in the exact order default.luau (SetJumpCooldown), movement
-  chains and the S18 guard evaluate them. Same LEGIT_TAGS set as the guard —
-  never invent state names in a diagnostic tool.
-- UX of a diagnostic for a non-programmer: big verdict first (SALTO OK /
-  SALTO BLOQUEADO), then ONE named culprit line (">>> CULPABLE: ..."), plain
-  Spanish, a copy-paste report (F8) they can hand back, and auto-report on
-  the exact failure signature (jump signal + gates OK + no liftoff). The
-  report must arrive without the user needing to know it exists.
+### Session 21f (2026-12-24) — when the instrument says "all green" but the bug lives
+- A 4 Hz instrument cannot see a frame-level race. "Signal fired, gates
+  green, no liftoff" + "rarely works" is the signature of same-frame
+  contention — the tool must sample per FRAME around the event (event-
+  triggered burst capture), not on a slow loop.
+- The user's own game already documented the bug class: the trampoline fix
+  comment ("el Humanoid en Running fija su velocidad Y a 0 y le ganaba el
+  pulso") is the SAME disease the jump has. When a system works while a
+  sibling system fails, diff them: the working one bypasses the state
+  machine (direct velocity + ChangeState), the failing one goes through it.
+- Roblox specifics learned: the Jumping SIGNAL fires even when the Jumping
+  STATE never enters (already proven in 21c); SetJumpCooldown's canJump
+  handler disables the Jumping state on ANY attribute change while its 1.8s
+  cooldown flag is set — even on a change TO true; an attribute-writing
+  black box (the copied InputControl) plus that handler equals an
+  intermittent state kill that a 0.5s re-enabling guard turns into a
+  race the player experiences as "rarely jumps".
+- Diagnose by SIGNATURE, not by single value: classify the whole capture
+  (liftoff? state entered? state disabled at frame N? attribute dead at
+  frame N?) in a fixed priority order and attach the known-writers list to
+  each signature. The user does not need to interpret frames — the tool
+  names the disease and its usual suspects.

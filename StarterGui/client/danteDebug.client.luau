@@ -1,51 +1,45 @@
--- [SESION 21E] SISTEMA DEBUG DE DANTE (CLIENTE) — "¿por qué no salto?"
+-- [SESION 21E→21F] SISTEMA DEBUG DE DANTE v2 (CLIENTE) — "¿por qué no salto?"
+-- v2: TRAZADOR DE FRAMES. El panel v1 (4 Hz) no puede ver una carrera a nivel
+--     frame: la señal Jumping dispara (por eso "detecta el salto" y suena) pero
+--     el ESTADO puede ser deshabilitado/revertido en el mismo frame y el impulso
+--     nunca se aplica. El trampolín sube porque escribe velocidad POR FUERA de
+--     la máquina de estados (su propio comentario: "el Humanoid en Running fija
+--     su velocidad Y a 0 y le ganaba el pulso" — MISMO bug, otra puerta).
 -- ==============================================================================
--- QUÉ ES: un diagnóstico EN VIVO del salto de Dante. Muestra TODAS las
--- compuertas que el juego atraviesa para permitir un salto, con veredicto
--- en español, y un log con timestamps de cada evento relevante (cada salto
--- intentado, cada cambio de canJump, cada muerte/revive, cada respawn).
+-- QUÉ ES: diagnóstico EN VIVO del salto de Dante, 100% SOLO LECTURA (jamás
+-- escribe en el Humanoid, en stats ni en nada del personaje; verificado por
+-- script: 0 escrituras). No arregla: EXPLICA. Nada depende de él.
 --
--- ES 100% SOLO LECTURA: este script JAMÁS escribe en el Humanoid, en stats
--- ni en nada del personaje. No puede romper el juego ni "ayudar" a saltar;
--- solo EXPLICA por qué el salto funciona o no (el fix lo hacen los demás
--- sistemas: movementGuard, el puente, el propio TD).
+-- CAPAS:
+--  1. PANEL HUD (arriba-izquierda, arrastrable, solo con tag "pursuitcore"):
+--     veredicto SALTO OK / SALTO BLOQUEADO + las 13 compuertas + CULPABLE.
+--  2. TRAZADOR DE FRAMES [NUEVO v2]: al dispararse la señal Jumping captura
+--     22 frames de Heartbeat (~0.37 s) con TODO lo que decide el salto:
+--     estado del humanoid, estado Jumping habilitado, JumpPower, velocidad Y,
+--     canJump y suelo. Al terminar, AUTODIAGNÓSTICO por firma:
+--       FIRMA A: el estado Jumping fue DESACTIVADO a nivel frame (writers
+--                conocidos: default.luau handler de canJump — deshabilita en
+--                CUALQUIER cambio con cooldown activo — y el cooldown 1.8 s).
+--                El guard re-habilita cada 0.5 s: salto solo cuando el input
+--                cae en la ventana habilitada ("rara ocasión sí salta").
+--       FIRMA B: canJump=false o JumpPower=0 JUSTO en el frame del salto
+--                (writers: movement.luau canJump=false→JumpPower=0; el
+--                InputControl copiado de PursuitCore, caja negra).
+--       FIRMA C: el estado SÍ entró (Jumping/Freefall) pero la velocidad Y
+--                nunca despegó — impulso cancelado en el frame (el bug del
+--                trampolín: Running clava Y=0).
+--       FIRMA D: salto REAL (velocidad Y máxima > 8).
+--       FIRMA E: señal disparada, todo en verde, y la máquina de estados
+--                ignoró el salto (input no llegó al Humanoid correcto).
+--  3. LOG de eventos con hora (ring 120): saltos, despegues, cambios de
+--     canJump/canMove/isDead/isDowned/isStunned, JumpPower/UseJumpPower,
+--     knockback, muertes, transiciones de estado durante el trazado.
+--     Prefijo [DANTE-DEBUG] en consola.
 --
--- CÓMO SE USA (PC):
---   * Panel HUD: aparece arriba-izquierda SOLO con Dante (tag "pursuitcore").
---     Veredicto grande: "SALTO OK" (verde) o "SALTO BLOQUEADO" (rojo) +
---     la lista de compuertas con OK/BLOQUEO y el valor real de cada una.
---   * Tecla F9: ocultar/mostrar el panel (F9 también abre la consola de
---     Roblox: si te molesta, mirá el panel; el toggle igual funciona).
---   * Tecla F8: imprimir el REPORTE COMPLETO en consola (formato de una
---     línea por compuerta, listo para copiar/pegar al chat). También se
---     imprime automáticamente cuando se detecta un salto fallido.
---   * Consola: todo evento lleva el prefijo [DANTE-DEBUG].
+-- TECLAS: F9 ocultar/mostrar panel · F8 imprimir REPORTE COMPLETO (compuertas
+-- + último trazado frame a frame + eventos, listo para copiar/pegar).
 --
--- LAS 13 COMPUERTAS (la MISMA lógica que usa el juego, en orden):
---  1. Vida > 0 (un muerto no salta; el downed es legítimo y no es "vida 0")
---  2. Sin tag de estado legítimo: downed/stunned/dead/knocked/grabbed/ragdolled
---  3. HRP sin anclar (anclado = tortura/Requiem/downed: el juego lo clavó)
---  4. stats.canMove ~= false (false = congelado por intro/cutscene)
---  5. stats.isDead = false (flag pegado: mataba el salto para siempre, S21c)
---  6. stats.isDowned = false (ídem)
---  7. stats.isStunned = false (ídem)
---  8. Humanoid.UseJumpPower = true (false = salta por JumpHeight, S21c)
---  9. Humanoid.JumpPower > 0 (0 = el stun lo puso en 0 y nadie lo subió)
--- 10. stats.canJump = true (false = cooldown de salto del TD o writer muerto;
---     el intro que moría antes de cerrarse dejaba esto en false — S21)
--- 11. Estado Jumping HABILITADO (SetJumpCooldown lo apaga 1.8 s tras saltar
---     y lo re-habilita solo si canJump=true)
--- 12. En suelo (FloorMaterial ~= Air) y sin knockback activo (el LinearVelocity
---     del knockback apaga canJump)
--- 13. PlatformStand/Sit = false y controles activos (ControlModule apagado =
---     ni caminás ni saltás, S17)
---
--- Por qué existe: el salto de Dante lleva 4 sesiones fallándose y cada vez
--- el culpable fue una compuerta DISTINTA (canJump huérfano S21, JumpPower=0
--- post-stun S21b, isDead pegado + UseJumpPower S21c). En vez de adivinar,
--- este panel dice EN CADA INSTANTE cuál compuerta está roja.
---
--- Rollback: borrar este archivo. Nada más (no lo requiere nadie).
+-- Rollback: borrar este archivo. Nada más.
 -- ==============================================================================
 
 local Players = game:GetService("Players")
@@ -56,45 +50,69 @@ local localPlayer = Players.LocalPlayer
 
 -- ============================== CONFIG ======================================
 local PREFIX = "[DANTE-DEBUG] "
-local PANEL_REFRESH = 0.25 -- s: refresco del HUD (4 veces/seg: fluido y barato)
-local LOG_MAX = 120 -- eventos en memoria (el reporte usa los últimos)
-local FAIL_QUIET = 1.0 -- s sin despegarse del suelo, con todo OK, = salto fallido
+local PANEL_REFRESH = 0.25 -- s: refresco del HUD (4/seg)
+local LOG_MAX = 120 -- eventos en memoria
+local FAIL_QUIET = 1.0 -- s sin despegarse = salto fallido
 
--- Mismos estados legítimos que el guardián de movimiento (S18): NO inventar.
+-- Trazador: 22 frames ~ 0.37 s a 60 fps (cubre la señal + impulso + pifia)
+local TRACE_FRAMES = 22
+local TRACE_WINDOW = 0.4 -- s (tope de tiempo por si los fps caen)
+local TRACE_COOLDOWN = 0.3 -- s entre trazados (mantener Space no spamea)
+local LIFTOFF_VEL = 8 -- velocidad Y que cuenta como despegue real
+
 local LEGIT_TAGS = { "downed", "stunned", "dead", "knocked", "grabbed", "ragdolled" }
 
 -- ============================== ESTADO ======================================
-local logRing = {} -- eventos: { t = os.clock(), text = "..." }
+local logRing = {}
 local logIdx = 0
-local panel, panelRoot = nil, nil -- ScreenGui / Frame
-local verdictLabel, gatesLabel, hintLabel = nil, nil, nil
+local panel, panelRoot = nil, nil
+local verdictLabel, gatesLabel, hintLabel, traceLabel = nil, nil, nil, nil
 local panelVisible = true
 local lastGateSnapshot = ""
-local jumpAttemptAt = nil -- cuándo se disparó la señal Jumping
-local lastFailReport = 0 -- throttle del reporte automático
+local jumpAttemptAt = nil
+local lastFailReport = 0
+local lastTraceVerdict = "— (todavía no saltaste con el panel activo)"
+local lastTraceLines = {} -- frames del último trazado (para el reporte F8)
 
-local function logEvent(text: string)
+local function logEvent(text: string, silent: boolean?)
 	logIdx += 1
 	logRing[(logIdx % LOG_MAX) + 1] = { t = os.clock(), text = text }
-	print(PREFIX .. text)
+	if not silent then
+		print(PREFIX .. text)
+	end
+end
+
+-- Nombre corto de estado para las líneas del trazado
+local STATE_SHORT = {
+	[Enum.HumanoidStateType.Running] = "RUN",
+	[Enum.HumanoidStateType.Jumping] = "JMP",
+	[Enum.HumanoidStateType.Freefall] = "FALL",
+	[Enum.HumanoidStateType.Landed] = "LAND",
+	[Enum.HumanoidStateType.Climbing] = "CLMB",
+	[Enum.HumanoidStateType.Physics] = "PHYS",
+	[Enum.HumanoidStateType.Swimming] = "SWIM",
+	[Enum.HumanoidStateType.Ragdoll] = "RAGD",
+	[Enum.HumanoidStateType.FallingDown] = "FALLDN",
+	[Enum.HumanoidStateType.GettingUp] = "GETUP",
+	[Enum.HumanoidStateType.Dead] = "DEAD",
+	[Enum.HumanoidStateType.Seated] = "SIT",
+	[Enum.HumanoidStateType.PlatformStanding] = "PSTAND",
+}
+local function stateShort(state): string
+	return STATE_SHORT[state] or (tostring(state):match("%w+%.?%w*$") or "?")
 end
 
 -- ====================== LECTURA DE COMPUERTAS (solo lectura) ================
--- Cada compuerta: { name, ok (boolean), detail (string con el valor real) }.
--- El ORDEN es el orden real de decisión del juego (ver cabecera).
 local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 	local gates = {}
-
 	local stats = localPlayer.PlayerGui:FindFirstChild("stats")
 
-	-- [1] vida
 	table.insert(gates, {
 		name = "1. Vida > 0",
 		ok = humanoid.Health > 0,
 		detail = string.format("Health=%.1f", humanoid.Health),
 	})
 
-	-- [2] tags legítimos (el que esté presente es el culpable nombrado)
 	local activeLegit = {}
 	for _, tag in ipairs(LEGIT_TAGS) do
 		if character:HasTag(tag) then
@@ -107,14 +125,12 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 		detail = #activeLegit > 0 and ("tag: " .. table.concat(activeLegit, ",")) or "sin tags",
 	})
 
-	-- [3] anclaje
 	table.insert(gates, {
 		name = "3. Cuerpo sin anclar",
 		ok = not hrp.Anchored,
 		detail = "HRP.Anchored=" .. tostring(hrp.Anchored),
 	})
 
-	-- [4] canMove (intro/cutscene)
 	local canMove = stats and stats:GetAttribute("canMove")
 	table.insert(gates, {
 		name = "4. Movimiento habilitado",
@@ -122,9 +138,7 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 		detail = "stats.canMove=" .. (canMove == nil and "nil" or tostring(canMove)),
 	})
 
-	-- [5-7] flags pegados (los de la S21c)
-	local flagAttrs = { "isDead", "isDowned", "isStunned" }
-	for _, attrName in ipairs(flagAttrs) do
+	for _, attrName in ipairs({ "isDead", "isDowned", "isStunned" }) do
 		local v = stats and stats:GetAttribute(attrName)
 		table.insert(gates, {
 			name = string.format("5. stats.%s = false", attrName),
@@ -133,14 +147,12 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 		})
 	end
 
-	-- [8] UseJumpPower
 	table.insert(gates, {
 		name = "8. UseJumpPower = true",
 		ok = humanoid.UseJumpPower ~= false,
 		detail = "UseJumpPower=" .. tostring(humanoid.UseJumpPower),
 	})
 
-	-- [9] JumpPower
 	local jpAttr = stats and stats:GetAttribute("jumpPower")
 	table.insert(gates, {
 		name = "9. JumpPower > 0",
@@ -149,7 +161,6 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 			jpAttr == nil and "nil" or string.format("%.0f", jpAttr)),
 	})
 
-	-- [10] canJump
 	local canJump = stats and stats:GetAttribute("canJump")
 	table.insert(gates, {
 		name = "10. stats.canJump = true",
@@ -157,7 +168,6 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 		detail = "canJump=" .. (canJump == nil and "nil" or tostring(canJump)),
 	})
 
-	-- [11] estado Jumping habilitado
 	local jumpingEnabled = humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping)
 	table.insert(gates, {
 		name = "11. Estado Jumping activo",
@@ -165,7 +175,6 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 		detail = "Jumping=" .. (jumpingEnabled and "ON" or "OFF (cooldown 1.8s o canJump=false)"),
 	})
 
-	-- [12] suelo + knockback
 	local onFloor = humanoid.FloorMaterial ~= Enum.Material.Air
 	local kb = hrp:FindFirstChild("knockback") or hrp:FindFirstChild("knockbackOrientation")
 	table.insert(gates, {
@@ -174,7 +183,6 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 		detail = string.format("suelo=%s knockback=%s", onFloor and "sí" or "aire", kb and "ACTIVO" or "no"),
 	})
 
-	-- [13] PlatformStand/Sit + controles
 	table.insert(gates, {
 		name = "13. De pie, controles OK",
 		ok = not humanoid.PlatformStand and not (humanoid.Sit and humanoid.SeatPart == nil),
@@ -182,6 +190,80 @@ local function readGates(character: Instance, humanoid: Humanoid, hrp: BasePart)
 	})
 
 	return gates, stats
+end
+
+-- ====================== CLASIFICADOR DE FIRMAS (puro) =======================
+-- Analiza los frames capturados y devuelve { firma, veredicto, ayuda }.
+-- ORDEN de decisión: D (real) > C (entró pero cancelado) > A (estado apagado)
+-- > B (atributos a 0 en frame) > E (ignorado con todo verde).
+local function classifyTrace(frames)
+	local enteredJumpState = false
+	local maxVelY = 0
+	local disabledAtFrame = nil -- primer frame con estado Jumping DEShabilitado
+	local canJumpFalseAtFrame = nil
+	local jpZeroAtFrame = nil
+	local leftGround = false
+
+	for i, f in ipairs(frames) do
+		if f.state == Enum.HumanoidStateType.Jumping or f.state == Enum.HumanoidStateType.Freefall then
+			enteredJumpState = true
+		end
+		if f.velY > maxVelY then
+			maxVelY = f.velY
+		end
+		if not f.floor then
+			leftGround = true
+		end
+		if disabledAtFrame == nil and f.enabled == false then
+			disabledAtFrame = i
+		end
+		if canJumpFalseAtFrame == nil and f.canJump == false then
+			canJumpFalseAtFrame = i
+		end
+		if jpZeroAtFrame == nil and (f.jp or 0) <= 0 then
+			jpZeroAtFrame = i
+		end
+	end
+
+	if maxVelY >= LIFTOFF_VEL or leftGround then
+		return {
+			firma = "D",
+			veredicto = string.format("SALTO REAL ✔ (vel Y máx=%.1f)", maxVelY),
+			ayuda = "El impulso físico se aplicó. Si aun así no lo ves subir, es colisión/anclaje visual, no el salto.",
+		}
+	end
+
+	if enteredJumpState then
+		return {
+			firma = "C",
+			veredicto = string.format("ESTADO ENTRÓ PERO IMPULSO CANCELADO (vel Y máx=%.1f)", maxVelY),
+			ayuda = "El humanoid pasó a Jumping/Freefall pero la velocidad Y nunca despegó. Es el MISMO bug que tuvo el trampolín ('el Humanoid en Running fija su velocidad Y a 0 y le gana el pulso'): algo fuerza el estado/velocidad en el mismo frame. El trampolín lo resolvió por fuera de la máquina de estados; el salto normal no puede esquivarla.",
+		}
+	end
+
+	if disabledAtFrame ~= nil then
+		return {
+			firma = "A",
+			veredicto = string.format("ESTADO JUMPING DESACTIVADO EN EL FRAME %d DE %d", disabledAtFrame, #frames),
+			ayuda = "La señal de salto se disparó, pero el estado Jumping fue apagado a nivel frame. Writers conocidos: (1) default.luau — su handler de canJump deshabilita el estado en CUALQUIER cambio del atributo una vez que saltaste (aunque el cambio sea a true, si el cooldown 1.8 s está activo); (2) el cooldown de 1.8 s post-aterrizaje del propio TD; (3) el InputControl copiado de PursuitCore (Backpack) escribe canJump. El guard re-habilita cada 0.5 s: por eso salta SOLO a veces — el input gana la carrera únicamente cuando cae en la ventana habilitada.",
+		}
+	end
+
+	if canJumpFalseAtFrame ~= nil or jpZeroAtFrame ~= nil then
+		return {
+			firma = "B",
+			veredicto = string.format("ATRIBUTO MUERTO EN EL FRAME DEL SALTO (canJump=false en f%s, JumpPower=0 en f%s)",
+				canJumpFalseAtFrame and tostring(canJumpFalseAtFrame) or "-",
+				jpZeroAtFrame and tostring(jpZeroAtFrame) or "-"),
+			ayuda = "canJump se puso en false o JumpPower en 0 justo en el frame del impulso. Writers conocidos: movement.luau (canJump=false → JumpPower=0 en el mismo callback) y el InputControl copiado de PursuitCore (ReplicatedStorage.CharacterMovesets, caja negra) que escribe canJump.",
+		}
+	end
+
+	return {
+		firma = "E",
+		veredicto = "SEÑAL DISPARADA Y MÁQUINA DE ESTADOS LA IGNORÓ (todo verde)",
+		ayuda = "Todo estaba habilitado y aún así el humanoid nunca entró a Jumping. Sospechar del input: ¿llega al Humanoid del proxy o lo está recibiendo otro humanoid (el rig titere)? Revisar que la cámara/controles apunten al Character real.",
+	}
 end
 
 -- ============================ PANEL HUD =====================================
@@ -197,11 +279,11 @@ local function buildPanel()
 	frame.Name = "Main"
 	frame.AnchorPoint = Vector2.new(0, 0)
 	frame.Position = UDim2.new(0, 8, 0, 8)
-	frame.Size = UDim2.new(0, 320, 0, 380)
+	frame.Size = UDim2.new(0, 320, 0, 412)
 	frame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
 	frame.BackgroundTransparency = 0.15
 	frame.BorderSizePixel = 0
-	frame.Active = true -- permite arrastrar
+	frame.Active = true
 	frame.Parent = gui
 
 	local corner = Instance.new("UICorner")
@@ -227,7 +309,7 @@ local function buildPanel()
 
 	gatesLabel = Instance.new("TextLabel")
 	gatesLabel.Name = "Compuertas"
-	gatesLabel.Size = UDim2.new(1, -16, 1, -80)
+	gatesLabel.Size = UDim2.new(1, -16, 1, -142)
 	gatesLabel.Position = UDim2.new(0, 8, 0, 44)
 	gatesLabel.BackgroundTransparency = 1
 	gatesLabel.Font = Enum.Font.Code
@@ -239,6 +321,21 @@ local function buildPanel()
 	gatesLabel.TextColor3 = Color3.fromRGB(210, 210, 220)
 	gatesLabel.Text = ""
 	gatesLabel.Parent = frame
+
+	-- [v2] Último trazado: firma + veredicto (2 líneas)
+	traceLabel = Instance.new("TextLabel")
+	traceLabel.Name = "Trazador"
+	traceLabel.Size = UDim2.new(1, -16, 0, 46)
+	traceLabel.Position = UDim2.new(0, 8, 1, -78)
+	traceLabel.BackgroundTransparency = 1
+	traceLabel.Font = Enum.Font.Code
+	traceLabel.TextSize = 11
+	traceLabel.TextXAlignment = Enum.TextXAlignment.Left
+	traceLabel.TextYAlignment = Enum.TextYAlignment.Top
+	traceLabel.TextWrapped = true
+	traceLabel.TextColor3 = Color3.fromRGB(255, 210, 120)
+	traceLabel.Text = "TRAZADOR: —"
+	traceLabel.Parent = frame
 
 	hintLabel = Instance.new("TextLabel")
 	hintLabel.Name = "Hint"
@@ -252,7 +349,6 @@ local function buildPanel()
 	hintLabel.Text = "F9 ocultar · F8 reporte en consola"
 	hintLabel.Parent = frame
 
-	-- Arrastrar el panel (táctil/mouse); PC también puede usar F9 para ocultar.
 	local dragging, dragStart, startPos = false, nil, nil
 	frame.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -286,7 +382,6 @@ local function buildPanel()
 end
 
 local function renderGates(gates)
-	-- Veredicto: TODAS OK = verde; alguna roja = rojo + la primera culpable
 	local allOk, firstBad = true, nil
 	for _, g in ipairs(gates) do
 		if not g.ok then
@@ -308,7 +403,6 @@ local function renderGates(gates)
 	local lines = {}
 	for _, g in ipairs(gates) do
 		local mark = g.ok and "OK" or "XX"
-		local color = g.ok and "rgb(130,220,140)" or "rgb(255,110,110)"
 		table.insert(lines, string.format(
 			'<font color="#%s">%s</font> %s <font color="#888899">— %s</font>',
 			(g.ok and "82dc8c" or "ff6e6e"), mark, g.name, g.detail
@@ -327,7 +421,6 @@ local function renderGates(gates)
 end
 
 -- ============================ REPORTE =======================================
--- Una línea por compuerta + los últimos eventos: listo para pegar al chat.
 local function buildReport(gates, firstBad): string
 	local parts = { "[DANTE-DEBUG REPORTE] " .. localPlayer.Name .. " — " .. os.date("%H:%M:%S") }
 	for _, g in ipairs(gates) do
@@ -335,8 +428,13 @@ local function buildReport(gates, firstBad): string
 			g.ok and "OK" or "XX", g.name, g.detail, g.ok and "" or "<-- CULPABLE"))
 	end
 	if not firstBad then
-		table.insert(parts, "VEREDICTO: TODAS ABIERTAS — si no salta, mirá la señal de salto (¿el sonido suena?)")
+		table.insert(parts, "VEREDICTO COMPUERTAS: TODAS ABIERTAS")
 	end
+	table.insert(parts, "--- Último trazado de frames (firma " .. (lastTraceVerdict:match("^FIRMA (%a)") or "?") .. ") ---")
+	for _, line in ipairs(lastTraceLines) do
+		table.insert(parts, line)
+	end
+	table.insert(parts, lastTraceVerdict)
 	table.insert(parts, "--- Últimos eventos ---")
 	local shown = math.min(LOG_MAX, logIdx)
 	for i = shown, 1, -1 do
@@ -368,8 +466,82 @@ local function printReport()
 		logEvent("REPORTE: sin personaje activo (¿en respawn?)")
 		return
 	end
-	local _, firstBad = renderGates(gates) -- aprovecha para refrescar el HUD
+	local _, firstBad = renderGates(gates)
 	print(PREFIX .. "REPORTE COMPLETO (copiá y pegá esto al chat):\n" .. buildReport(gates, firstBad))
+end
+
+-- ============================ TRAZADOR DE FRAMES ============================
+local tracing = false
+local traceCooldownUntil = 0
+
+local function startTrace(character: Instance, humanoid: Humanoid, hrp: BasePart)
+	if tracing or os.clock() < traceCooldownUntil then
+		return
+	end
+	tracing = true
+	local traceStart = os.clock()
+	local stats = localPlayer.PlayerGui:FindFirstChild("stats")
+	local frames = {}
+	local finished = false
+
+	local function finish()
+		if finished then
+			return
+		end
+		finished = true
+		traceCooldownUntil = os.clock() + TRACE_COOLDOWN
+		tracing = false
+
+		if #frames < 3 then
+			-- personaje destruido a mitad de trazado: no concluye nada
+			return
+		end
+
+		local result = classifyTrace(frames)
+		lastTraceVerdict = string.format("FIRMA %s: %s — %s", result.firma, result.veredicto, result.ayuda)
+
+		-- líneas frame a frame (para el HUD corto y el reporte F8 completo)
+		lastTraceLines = {}
+		for i, f in ipairs(frames) do
+			table.insert(lastTraceLines, string.format(
+				"f%02d +%03dms %s en=%d jp=%.0f velY=%+.1f canJump=%s suelo=%s",
+				i, math.floor((f.t - traceStart) * 1000), stateShort(f.state),
+				f.enabled and 1 or 0, f.jp or 0, f.velY,
+				f.canJump == nil and "n/d" or tostring(f.canJump),
+				f.floor and "sí" or "no"
+			))
+		end
+
+		-- consola: un bloque por trazado (nada de spam por frame)
+		print(PREFIX .. "TRAZADO DE SALTO (" .. #frames .. " frames):")
+		for _, line in ipairs(lastTraceLines) do
+			print(PREFIX .. "  " .. line)
+		end
+		print(PREFIX .. ">>> " .. lastTraceVerdict)
+		logEvent(string.format("Trazado: FIRMA %s — %s", result.firma, result.veredicto), true)
+	end
+
+	local conn
+	conn = RunService.Heartbeat:Connect(function()
+		if not character.Parent or not humanoid.Parent then
+			conn:Disconnect()
+			finish()
+			return
+		end
+		table.insert(frames, {
+			t = os.clock(),
+			state = humanoid:GetState(),
+			enabled = humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping),
+			jp = humanoid.JumpPower,
+			velY = hrp.AssemblyLinearVelocity.Y,
+			canJump = stats and stats:GetAttribute("canJump"),
+			floor = humanoid.FloorMaterial ~= Enum.Material.Air,
+		})
+		if #frames >= TRACE_FRAMES or os.clock() - traceStart > TRACE_WINDOW then
+			conn:Disconnect()
+			finish()
+		end
+	end)
 end
 
 -- ============================ EVENTOS =======================================
@@ -385,41 +557,33 @@ local function wireCharacterEvents(character: Instance)
 	end
 	local hrp = character:WaitForChild("HumanoidRootPart", 5)
 
-	-- Señal de salto del humanoid: el intento EXISTE aunque el estado esté
-	-- deshabilitado (por eso "suena el salto" sin despegarse).
-	humanoid.Jumping:Connect(function()
+	humanoid.Jumping:Connect(function(isActive)
+		if isActive ~= true then
+			return
+		end
 		jumpAttemptAt = os.clock()
-		local gates = currentGates()
-		if gates then
-			local blocked = false
-			for _, g in ipairs(gates) do
-				if not g.ok then
-					blocked = true
-					break
-				end
-			end
-			logEvent(blocked and "SALTO INTENTADO (bloqueado — ver panel)" or "Salto intentado")
-		else
-			logEvent("Salto intentado")
+		logEvent("Señal de salto (Space/A)")
+		if hrp then
+			startTrace(character, humanoid, hrp)
 		end
 	end)
 
-	-- Despegue real: solo esto es un salto de verdad.
-	humanoid.StateChanged:Connect(function(_, new)
+	humanoid.StateChanged:Connect(function(old, new)
 		if new == Enum.HumanoidStateType.Freefall then
 			if jumpAttemptAt and os.clock() - jumpAttemptAt < 0.5 then
-				logEvent("DESPEGUE: salto real ✔")
+				logEvent("DESPEGUE: Freefall tras señal de salto ✔")
 			end
 			jumpAttemptAt = nil
+		elseif tracing then
+			-- durante un trazado, cada transición importa (con milisegundos)
+			logEvent(string.format("Estado %s -> %s", stateShort(old), stateShort(new)), true)
 		end
 	end)
 
-	-- Muerte / respawn del humanoid (regla de oro S21d: no debe pasar solo)
 	humanoid.Died:Connect(function()
 		logEvent("!! HUMANOID MURIÓ (si nadie lo pidió, es la REGLA DE ORO rota — S21d)")
 	end)
 
-	-- Cambios de las compuertas críticas (con throttle por valor repetido)
 	local stats = localPlayer.PlayerGui:FindFirstChild("stats")
 	if stats then
 		for _, attrName in ipairs({ "canJump", "canMove", "isDead", "isDowned", "isStunned" }) do
@@ -428,15 +592,13 @@ local function wireCharacterEvents(character: Instance)
 			end)
 		end
 	else
-		-- stats puede aparecer tarde (el TD lo crea al morfear)
 		localPlayer.PlayerGui.ChildAdded:Connect(function(child)
-			if child.Name == "stats" and child ~= stats then
-				wireCharacterEvents(character) -- re-conectar con stats ya presente
+			if child.Name == "stats" then
+				wireCharacterEvents(character)
 			end
 		end)
 	end
 
-	-- Cambios de JumpPower / UseJumpPower (el stun pone 0; S21b/S21c)
 	humanoid:GetPropertyChangedSignal("JumpPower"):Connect(function()
 		logEvent(string.format("JumpPower -> %.1f", humanoid.JumpPower))
 	end)
@@ -444,7 +606,6 @@ local function wireCharacterEvents(character: Instance)
 		logEvent(string.format("UseJumpPower -> %s", tostring(humanoid.UseJumpPower)))
 	end)
 
-	-- Knockback (apaga canJump mientras dure)
 	if hrp then
 		hrp.ChildAdded:Connect(function(child)
 			if child.Name == "knockback" or child.Name == "knockbackOrientation" then
@@ -455,8 +616,6 @@ local function wireCharacterEvents(character: Instance)
 end
 
 -- ============================ DETECCIÓN DE SALTO FALLIDO ====================
--- Señal Jumping disparada + todo OK + 1 s sin despegar = salto fallido real
--- (el caso "suena pero no salta"). Imprime el reporte automático.
 local function detectFailedJump()
 	if not jumpAttemptAt then
 		return
@@ -466,22 +625,8 @@ local function detectFailedJump()
 		jumpAttemptAt = nil
 		if now - lastFailReport > 3 then
 			lastFailReport = now
-			local gates = currentGates()
-			if gates then
-				local allOk = true
-				for _, g in ipairs(gates) do
-					if not g.ok then
-						allOk = false
-						break
-					end
-				end
-				if allOk then
-					logEvent("SALTO FALLIDO: señal disparada, compuertas OK, pero NO despegó. Reporte:")
-					printReport()
-				else
-					logEvent("SALTO FALLIDO con compuertas bloqueadas (culpable en el panel)")
-				end
-			end
+			logEvent("SALTO FALLIDO: 1 s sin despegar tras la señal. Reporte:")
+			printReport()
 		end
 	end
 end
@@ -489,8 +634,6 @@ end
 -- ============================ BUCLE PRINCIPAL ===============================
 local function tick()
 	local character = localPlayer.Character
-
-	-- El panel SOLO existe para personajes pursuit (Dante y futuros).
 	local isPursuit = character and character.Parent and character:HasTag("pursuitcore")
 	if panelRoot then
 		panelRoot.Enabled = panelVisible and (isPursuit == true)
@@ -508,7 +651,6 @@ local function tick()
 		return
 	end
 
-	-- Refresco del HUD + detección de cambio (log de transiciones)
 	local allOk, firstBad = renderGates(gates)
 	local snapshot = table.concat((function()
 		local marks = {}
@@ -527,6 +669,13 @@ local function tick()
 			end
 		end
 		lastGateSnapshot = snapshot
+	end
+
+	-- [v2] línea del trazador en el HUD (firma + veredicto, sin la ayuda larga)
+	if traceLabel then
+		local firma = lastTraceVerdict:match("^(FIRMA %a)") or "TRAZADOR"
+		local corto = lastTraceVerdict:match("^FIRMA %a: ([^—]+)") or lastTraceVerdict
+		traceLabel.Text = firma .. " · " .. corto:gsub("%s+$", "")
 	end
 
 	detectFailedJump()
@@ -548,11 +697,12 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
--- Conectar al personaje actual y a cada respawn/morph
 local function onCharacter(character: Instance)
 	lastGateSnapshot = ""
 	jumpAttemptAt = nil
-	logEvent("Personaje nuevo: " .. character.Name .. " (conectando eventos...)")
+	lastTraceVerdict = "— (todavía no saltaste con el panel activo)"
+	lastTraceLines = {}
+	logEvent("Personaje nuevo: " .. character.Name)
 	wireCharacterEvents(character)
 end
 
@@ -566,11 +716,9 @@ task.spawn(function()
 		task.wait(PANEL_REFRESH)
 		local ok, err = pcall(tick)
 		if not ok then
-			-- El debug JAMÁS puede romper el juego: un error interno se traga
-			-- con aviso (misma lección que el guardián S17/S18).
 			warn(PREFIX .. "error interno no fatal: " .. tostring(err))
 		end
 	end
 end)
 
-logEvent("Sistema debug de Dante activo (F9 panel, F8 reporte). Solo lectura.")
+logEvent("Sistema debug de Dante v2 activo (trazador de frames + F9 panel + F8 reporte). Solo lectura.")

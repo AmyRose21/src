@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 21e — death fixed (21d confirmed by user) but Dante's jump STILL broken after 4 fix attempts with a different culprit each time; shipped danteDebug.client.luau, a READ-ONLY live diagnostics system: HUD panel with the 13 jump gates + named culprit, timestamped event log, [DANTE-DEBUG] console prefix, F9 toggle, F8 copy-paste report; see §19.10)
+> Last updated: 2026-12-24 (Session 21f — user re-tested 21e: the debug panel WORKS (detects the jump attempt, all gates green) yet Dante still never leaves the ground except RARELY; trampoline launches him fine => the physics is alive, only the JUMP impulse dies, and at FRAME level — invisible to the 4 Hz panel. Shipped danteDebug v2 with a FRAME TRACER: 22 Heartbeat frames per jump attempt + 5-signature auto-diagnosis; see §19.11)
 
 ---
 
@@ -1516,68 +1516,69 @@ auto-respawn; Dante downed/revive flows keep working; the only resets are
 the player's own and the server's (round end).
 
 
-### 19.10 SESSION 21e (2026-12-24) — jump still broken: ship diagnostics, not a 5th guess (SHIPPED)
-User: "lo de morir ya esta arreglado pero el salto no. Hagamos algo: añade un
-sistema debug para el apartado de dante, para que este explique a detalle y
-te pueda decir lo que este informa." (Death/21d confirmed FIXED by the user.
-The jump has now failed through S21, S21b, S21c — each a DIFFERENT culprit:
-orphan canJump, post-stun JumpPower=0, stuck stats.isDead + UseJumpPower
-blind spot. A 5th blind fix would be guessing.)
+### 19.11 SESSION 21f (2026-12-24) — the jump dies at FRAME level: frame tracer + 5 signatures (SHIPPED)
+User re-tested 21e: "el debug literal si detecta el salto y todo eso pero
+dante nunca deja el suelo. En muy rara ocasiones si abandona el suelo. No es
+que este atascado: probe un trampolin y este si me elevo al aire. El problema
+es del salto o el sistema lo esta bloqueando (¿condicion de carrera?) — todo
+lo demas de dante funciona como debe."
 
-DELIVERABLE: StarterGui/client/danteDebug.client.luau — a READ-ONLY live
-diagnostics system for the jump. Read-only is the design constraint: after
-4 sessions of us WRITING to the character, the debug layer must be unable to
-change behavior; it only explains. It must never be required by anything.
+EVIDENCE FROM CODE (the trampoline was the key):
+1. objects.luau (trampoline fix, own comment): "El Humanoid en estado Running
+   fija su velocidad Y a 0 y le ganaba el pulso al LinearVelocity" — THE GAME
+   ITSELF already fought this exact fight. Their fix BYPASSES the state
+   machine: ChangeState(Freefall) + direct AssemblyLinearVelocity write.
+   That is why the trampoline launches Dante but Space does not: the
+   trampoline never goes through the Jumping state.
+2. CACHE §19.8 already proved the Jumping SIGNAL fires while the state never
+   enters ("jump sound plays but the state engine never enters Jumping").
+   A firing signal + sound + no liftoff = the impulse is being killed IN THE
+   SAME FRAME, and "rarely jumps" = the input occasionally wins the race.
+3. Frame-level writers that can kill the impulse in-frame:
+   - default.luau:513-518 (SetJumpCooldown's canJump handler): with the 1.8s
+     cooldown active (v153), ANY canJump attribute change — even to TRUE —
+     hits the else branch and does SetStateEnabled(Jumping, false). Dante's
+     copied InputControl (black box, from the original game) writes canJump;
+     each write kills the state until our guard re-enables it (0.5s tick).
+   - movement.luau:223: canJump=false -> JumpPower=0 in the same callback.
+   - Anti-Ragdoll heartbeat forces Running out of FallingDown/PlatformStanding
+     (not Jumping directly, but same family of frame-level state fights).
+4. Our v1 panel samples at 4 Hz: a frame-level race is INVISIBLE to it. That
+   is why the user saw "all green" while the jump still failed.
 
-WHAT IT SHOWS (mapped 1:1 from the game's real decision chain):
-- HUD panel (ScreenGui "DanteDebugPanel", DisplayOrder 9000, draggable,
-  ResetOnSpawn=false, IgnoreGuiInset) visible ONLY when the character has
-  the "pursuitcore" tag. Verdict header: "SALTO OK — todas las compuertas
-  abiertas" (green) / "SALTO BLOQUEADO" (red).
-- The 13 GATES in the game's real order, each OK/XX + live value:
-  1 Health>0, 2 no legit tag (downed/stunned/dead/knocked/grabbed/ragdolled
-  — same set as the S18 guard, never invent tags), 3 HRP not Anchored,
-  4 stats.canMove~=false (intro freeze), 5-7 stats.isDead/isDowned/isStunned
-  false (the stuck-flag killers of S21c), 8 UseJumpPower true (S21c blind
-  spot), 9 JumpPower>0 (S21b), 10 stats.canJump true (S21 orphan), 11
-  HumanoidStateType.Jumping enabled (SetJumpCooldown's 1.8s cooldown),
-  12 on floor + no knockback child, 13 PlatformStand/Sit clear.
-  Below the list: ">>> CULPABLE: <gate> (<live value>)" — first failing gate.
-- Event log (ring buffer, 120 entries, timestamps): every jump signal, real
-  liftoff (Freefall within 0.5s of a Jumping signal = "DESPEGUE: salto real
-  ✔"), gate-snapshot transitions, stats.canJump/canMove/isDead/isDowned/
-  isStunned changes, JumpPower/UseJumpPower changes, knockback child added,
-  humanoid Died (flagged as possible golden-rule breach), character spawns.
-  All console lines carry the [DANTE-DEBUG] prefix.
-- FAILED-JUMP AUTO-DETECT: Jumping signal fired + all gates OK + 1s without
-  liftoff = the "sound plays but never leaves the ground" case -> prints the
-  full report automatically (throttled to 1 per 3s).
-- F9 toggles the panel, F8 prints the full report (one line per gate +
-  culprit + last events) formatted for copy-paste into chat.
+DELIVERABLE: danteDebug.client.luau v2 (same file, still READ-ONLY, verified
+by script: 0 character writes, 0 SetAttribute):
+- FRAME TRACER: on the Jumping signal, captures 22 Heartbeat frames
+  (~0.37s, TRACE_WINDOW 0.4s cap, 0.3s cooldown between traces) recording
+  per frame: humanoid state, Jumping-state-enabled, JumpPower, velocity Y,
+  stats.canJump, on-floor. Also logs state transitions with ms timestamps
+  DURING the trace. One console block per attempt (no per-frame spam).
+- 5-SIGNATURE AUTO-DIAGNOSIS (classifyTrace, pure function, harness-tested):
+  D (liftoff real: velY>=8 or left ground) > C (state ENTERED Jumping/Freefall
+  but velocity never took off — the trampoline bug family) > A (Jumping state
+  DISABLED at frame N — the race: default.luau canJump handler / 1.8s
+  cooldown / copied InputControl; guard re-enables every 0.5s = "rarely
+  jumps") > B (canJump=false or JumpPower=0 AT the jump frame — movement.luau
+  writer) > E (all green and the state machine ignored the signal — suspect
+  input reaching the wrong humanoid). Each signature prints WHO the known
+  writers are, in Spanish, in the console + report.
+- HUD gains a TRAZADOR line (last signature + short verdict); F8 report now
+  includes the full frame-by-frame table; failed-jump auto-report (1s quiet,
+  3s throttle) prints the report including the trace.
 
-KEYS: reads stats via PlayerGui:FindFirstChild("stats") (may appear late —
-reconnects via PlayerGui.ChildAdded); wiring per character (CharacterAdded)
-and per Humanoid (ChildAdded if Humanoid not yet present); the main loop is
-pcall-wrapped (an internal error can NEVER break the game — S17/S18 lesson).
+VERIFICATION: luau-compile OK; harness work/rt21c/run_tests_21f.luau 15
+checks GREEN — all 5 signatures classified correctly, priority order
+(D>C>A>B>E) holds, frame-number naming, canJump=nil not confused with
+false, trace abort (<3 frames) never classifies, oscillating enabled
+(writer off -> guard on) still A. All previous harnesses re-run GREEN
+(12+11+13+24+15 = 75 checks total).
 
-ROJO MAPPING: added to GuardiaSoulHub.project.json under
-StarterGui.client.danteDebug -> StarterGui/client/danteDebug.client.luau.
+S21f zip: StarterGui/client/danteDebug.client.luau, docs/CACHE.md,
+docs/LEARNING.md, GUIA_SESION21F.md. Rollback = delete the file.
 
-VERIFICATION: luau-compile OK; harness work/rt21c/run_tests_21e.luau 24
-checks GREEN — 12 scenarios, each historical bug produces its correct named
-culprit (S21 orphan canJump -> gate 10, S21b post-stun JumpPower=0 -> gate
-9, S21c stuck isDead -> gate 5, S21c UseJumpPower=false -> gate 8, Jumping
-state off -> gate 11) plus legit holds (downed tag, anchored torture, intro
-canMove) reported at the RIGHT gate, knockback, death (golden rule), air,
-and healthy-jump. All 21c/21d harnesses still green (36 checks).
-
-S21e zip: StarterGui/client/danteDebug.client.luau,
-GuardiaSoulHub.project.json, docs/CACHE.md, docs/LEARNING.md,
-GUIA_SESION21E.md. Rollback = delete danteDebug.client.luau + revert
-project.json (nothing depends on it).
-
-Acceptance (user-side): select Dante -> panel appears top-left, "SALTO OK"
-while healthy; press Space -> log "Salto intentado" + "DESPEGUE: salto real
-✔"; get hit by EXE/downed -> gates flip red live with the named culprit;
-jump fails with all gates OK -> console auto-prints the report; F8 anytime
-for the report; paste it to me and the culprit line ends the guessing.
+Acceptance (user-side): with Dante, press Space a few times -> console shows
+one TRACE block per attempt ending in ">>> FIRMA X: ...". The signature IS
+the diagnosis: A = state killed in-frame (canJump writers race), B = dead
+attribute at the jump frame, C = state entered but impulse cancelled
+(trampoline-bug family), D = real jump, E = state machine ignoring input.
+Paste the F8 report; the frame table names the killer and the exact frame.

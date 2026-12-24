@@ -54,7 +54,7 @@ local CHECK_INTERVAL = 0.5 -- 0.5 s: gana la carrera a casi cualquier congelamie
 local WARN_COOLDOWN = 5 -- un aviso por tema cada 5 s (consola limpia)
 local CONTROLS_GRACE = 1.5 -- s de teclas presionadas sin respuesta antes de tocar el ControlModule
 
-local lastWarn = { floor = 0, controls = 0, stand = 0, diag = 0, err = 0 }
+local lastWarn = { floor = 0, controls = 0, stand = 0, diag = 0, err = 0, jumpstate = 0 }
 local stillSince = nil -- cuándo empezó "teclas presionadas + MoveDirection en 0"
 
 local function throttled(topic: string): boolean
@@ -221,6 +221,36 @@ local function tick()
 				warn(string.format(
 					"[PursuitCore] Guardián de movimiento (cliente): JumpPower de %s estaba en 0 sin estado legítimo -> restaurado a %.1f.",
 					localPlayer.Name, jp))
+			end
+		end
+
+		-- [FIX SESION 21] ESTADO DE SALTO: el TD apaga HumanoidStateType.Jumping
+		-- tras cada salto (cooldown 1.8 s) y lo re-habilita solo si
+		-- stats.canJump == true. Si un writer huérfano dejó canJump=false (la
+		-- causa raíz del bug del salto de Dante: el intro moría antes de
+		-- cerrarse), el estado queda OFF para siempre y el personaje no salta
+		-- (solo "salta" spameando junto a un borde por la ventana de aterrizaje).
+		-- Re-habilitación defensiva: con suelo bajo los pies, sin knockback
+		-- activo (el knockback legítimo apaga canJump), sin congelado del
+		-- juego y con JumpPower > 0. El intro legítimo mantiene prioridad
+		-- porque escribe canMove=false a la vez (frozenByGame ya retornó arriba).
+		if humanoid.JumpPower > 0
+			and humanoid.FloorMaterial ~= Enum.Material.Air
+			and not hrp:FindFirstChild("knockback")
+			and not hrp:FindFirstChild("knockbackOrientation")
+			and humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping) == false
+		then
+			-- ¿canJump sigue en false por un writer muerto? Doble puerta:
+			-- lo arreglamos Y avisamos (si el intro legítimo lo puso false a
+			-- propósito, frozenByGame ya nos sacó de este bloque antes).
+			local canJumpAttr = st and st:GetAttribute("canJump")
+			if canJumpAttr == false then
+				st:SetAttribute("canJump", true)
+			end
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+			if throttled("jumpstate") then
+				warn("[PursuitCore] Guardián de movimiento (cliente): estado de salto (Jumping) deshabilitado sin razón legítima -> re-habilitado" ..
+					(canJumpAttr == false and " (stats.canJump estaba en false: corregido también)." or "."))
 			end
 		end
 

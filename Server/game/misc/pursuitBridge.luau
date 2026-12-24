@@ -2473,13 +2473,35 @@ function characterBridge.attach(player: Player, tdName: string)
                         or character:HasTag("ragdolled")
                         or humanoid.Health <= 0
                 if not legitHold and not rootPart.Anchored then
+                        -- [FIX SESION 21] Restauracion INDEPENDIENTE: antes ambas
+                        -- valores vivian en condiciones separadas PERO el bug real
+                        -- era que el guard cliente (0.5 s) restauraba el WalkSpeed
+                        -- antes que este hook (0.25 s tras el tag, pero con espera
+                        -- de replicacion) y el JumpPower=0 del stun quedaba vivo
+                        -- para siempre ("camina pero no salta"). Ahora cada valor
+                        -- se restaura por su cuenta, sin importar el otro.
                         if humanoid.WalkSpeed <= 0 then
                                 humanoid.WalkSpeed = config.walkSpeed or 16
                                 print("[PursuitCore] Post-stun de " .. displayName .. ": WalkSpeed restaurado a " .. tostring(humanoid.WalkSpeed) .. " (lo restaura el servidor porque el cliente no lo hizo).")
                         end
+                        -- [FIX SESION 21] El salto SIEMPRE se restaura tras un stun:
+                        -- el stun lo pone en 0 (stunning.luau) y el restaurador TD
+                        -- (movement.luau) solo reacciona a CAMBIOS de canJump/jumpPower,
+                        -- que no ocurren aqui. Usamos el jumpPower oficial de stats
+                        -- (morphs lo setea: 60, o 75 en mapa OM) con fallback 60.
                         if humanoid.JumpPower <= 0 then
-                                humanoid.JumpPower = 60
-                                print("[PursuitCore] Post-stun de " .. displayName .. ": JumpPower restaurado a 60.")
+                                local jp = 60
+                                local pg = player:FindFirstChild("PlayerGui")
+                                local stf = pg and pg:FindFirstChild("stats")
+                                if stf then
+                                        local attr = stf:GetAttribute("jumpPower")
+                                        if type(attr) == "number" and attr > 0 then
+                                                jp = attr
+                                        end
+                                end
+                                humanoid.UseJumpPower = true
+                                humanoid.JumpPower = jp
+                                print("[PursuitCore] Post-stun de " .. displayName .. ": JumpPower restaurado a " .. tostring(jp) .. ".")
                         end
                 end
         end)

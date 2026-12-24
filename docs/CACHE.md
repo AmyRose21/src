@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 19 — Dante's REAL movesets runtime: adapted GameModules shipped, R6 clamps removed, GameGUI si-falta; see §18)
+> Last updated: 2026-12-24 (Session 21 — Dante's jump fixed: post-stun JumpPower restore independent, Jumping-state guard, intro nil-safe; see §19)
 
 ---
 
@@ -1212,3 +1212,106 @@ docs/CACHE.md, docs/LEARNING.md, GUIA_SESION19.md.
 3. Moveset buttons render in the provisioned GameGUI (name/keybind/icon) and
    count down as cooldowns tick. On a phone the ClickPrompt shows MobileFrame.
 4. If anything errors, the console lines prefixed [PursuitCore] pinpoint it.
+
+
+---
+
+## 19. SESSION 21 (2026-12-24) — "Dante no salta" FIXED (SHIPPED)
+
+> User report: Dante walks and runs fine, but normal jump fails; spamming
+> jump near a ledge sometimes makes him fall/jump. Movement was already OK
+> (S17/S18) — this session was jump-ONLY.
+
+### 19.1 Root cause (verified in code — the exact mechanism)
+The TD stun (`Server/game/stunning.luau:472` applyStunEffectsToCharacter)
+sets BOTH `WalkSpeed = 0` AND `JumpPower = 0` on the proxy Humanoid while
+the tag "stunned" is on (watcher re-applies every 0.1s, line ~840). When the
+stun ENDS, `removeStunEffectsFromCharacter` (line ~484) only restores
+`AutoRotate` — NOTHING restores the two zeros. The official TD restorer is
+CLIENT-side (`animator/movement.luau:221-236`): it writes JumpPower ONLY in
+reaction to GetAttributeChangedSignal("canJump"/"jumpPower") — if those
+attributes never change (they don't on stun end), the JumpPower=0 SURVIVES.
+The S18 safety net (pursuitCharacter post-stun hook) DID restore JumpPower,
+but only inside the same `if` chain as WalkSpeed — and the S18 client guard
+(pursuitMovementGuard, 0.5s tick) usually restores WalkSpeed BEFORE the
+server hook fires (0.25s after tag removal + replication). Result: server
+hook sees WalkSpeed>0, skips the whole restore, JumpPower stays 0 forever.
+Symptom match: "walks/runs fine (WalkSpeed restored), never jumps normally"
+— spamming near a ledge works because the landing window re-checks the
+HumanoidStateType.Jumping state (default.SetJumpCooldown 1.8s cycle) and
+occasionally slips a real jump through.
+
+### 19.2 Fix layers (defense in depth — 4 code files)
+1. **pursuitCharacter.luau + pursuitBridge.luau (BOTH editions)** [server,
+   root fix]: post-stun hook now restores WalkSpeed and JumpPower
+   INDEPENDENTLY (two separate `if`s). JumpPower restore reads the official
+   `PlayerGui.stats.jumpPower` attribute (morphs sets it: 60, or 75 on OM
+   maps) with fallback 60, and re-asserts `UseJumpPower = true`.
+2. **pursuitMovementGuard.client.luau** [client, net]: new block — if the
+   HumanoidStateType.Jumping STATE is disabled while: JumpPower > 0, feet on
+   ground (FloorMaterial ~= Air), no active knockback (hrp children
+   "knockback"/"knockbackOrientation") and no legit game freeze
+   (stats.canMove false returns earlier), then re-enable the Jumping state
+   AND repair an orphan `stats.canJump = false` back to true. Throttled
+   warn topic "jumpstate". This heals the OTHER half of the jump pipeline
+   (TD's default.SetJumpCooldown disables the Jumping state after every
+   jump and re-enables it ONLY if canJump == true at landing+1.8s).
+3. **intro/init.luau** [client, prevention]: dummy lookup nil-safe
+   (FindFirstChild + continue instead of indexing
+   `selectionDummy[name .. " dummy"]` which ERRORS for characters without a
+   TD dummy — dante when provisionSelectionDummies lost the race) and tips
+   nil-safe (generic "Survive." fallback). An error inside the dummy parade
+   loop killed the intro's task.delay(3) thread; the visible=false closer
+   runs in a SEPARATE task.delay(13) thread, but any error before the
+   parade (tips indexing) could keep canJump=false for the whole round.
+
+### 19.3 Jump pipeline map (TD, verified this session — keep for future)
+- morphs.server.luau:1110-1119 sets `stats.jumpPower` attr (60/75 OM) AND
+  `humanoid.UseJumpPower=true, JumpPower=60/75, JumpHeight=8.5/10`.
+- default.SetJumpCooldown (bootstrap, ALL chars incl. Dante): on
+  Humanoid.Jumping → wait land → Jumping state OFF → 1.8s → ON only if
+  stats.canJump==true. canJump=false also sets state OFF immediately
+  (attribute listener). knockback ChildAdded sets canJump=false, restores
+  on knockback Destroying.
+- movement.setMovementAttributes (animator, morphed chain, runs for Dante):
+  canJump=false → JumpPower=0; canJump=true → UseJumpPower=true,
+  JumpPower=stats.jumpPower or 63. Only fires on ATTRIBUTE CHANGES.
+- intro/init.luau: introFrame.Visible=true → canMove=false + canJump=false;
+  Visible=false → both true. Two separate delays (3s open thread with the
+  parade, 13s closer thread).
+- Copied PursuitCore InputControl has its OWN jump cooldown (StateChanged →
+  wait land → Jumping OFF → 1.5s → ON) on the same proxy Humanoid — the two
+  cooldown systems coexist (both re-enable; last writer wins, both end ON).
+- keepJumpActive list (default.luau): rouge/eggman/cream/tails/shadow/sonic/
+  sally/sallytrue/sallyspect/vanilla/fiona — Dante NOT in it (irrelevant:
+  that list only softens the 1.8s cooldown for double-jump chars).
+
+### 19.4 Verification (all green)
+- luau-compile --binary: 4/4 modified files compile clean.
+- Runtime harness (work/rt21/run_tests.luau, 8 tests / 14 checks GREEN):
+  post-stun restores JumpPower when WalkSpeed already restored (THE bug),
+  legit states (downed) untouched, guard re-enables Jumping state + repairs
+  orphan canJump, guard does NOT act mid-air or during knockback, intro
+  survives missing dummy, tips fallback works, real dante tips intact.
+- git diff reviewed per file; both bridge editions byte-equivalent in the
+  patched region; intro continue is inside the inner for loop (valid Luau).
+
+### 19.5 Session 21 zip contents (ONLY these)
+StarterGui/client/secondary/intro/init.luau (modified),
+StarterGui/client/pursuitMovementGuard.client.luau (modified),
+Server/game/misc/pursuitBridge/pursuitCharacter.luau (modified),
+Server/game/misc/pursuitBridge.luau (modified),
+docs/CACHE.md, docs/LEARNING.md, GUIA_SESION21.md.
+
+### 19.6 Acceptance test (user — see GUIA_SESION21.md)
+1. Select Dante, join a round: jump works normally (Space / A button),
+   repeatedly, no spam needed.
+2. Get stunned by the EXE (M1): after the stun ends, walk AND jump both
+   work again (console may show `[PursuitCore] Post-stun de Dante:
+   JumpPower restaurado a 60`).
+3. Knockback (hammer etc.): no jump DURING the knockback (correct), jump
+   works right after.
+4. Intro screen: parade still shows all TD dummies; console may show one
+   `[PursuitCore] intro: sin dummy de selección para 'dante'` (harmless,
+   means the provisioned dummy lost the replication race — the round is
+   NOT affected anymore).

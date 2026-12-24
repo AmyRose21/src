@@ -177,6 +177,13 @@ function module.setIntroStuff()
             for _, name in pairs(characterNames) do
                 if CollectionService:HasTag(character, name) then
                     local tips = shortcuts.requestTips(name)
+                    -- [FIX SESION 21] Tips nil-safe: si un personaje no tiene
+                    -- tips (nuevo OC sin entrada), usa uno genérico en vez de
+                    -- morir el hilo del intro (eso dejaba canJump=false para
+                    -- siempre: el bug del salto de Dante).
+                    if type(tips) ~= "table" or #tips == 0 then
+                        tips = { "Survive." }
+                    end
                     tipsFrame.Text = tips[math.random(1, #tips)]
                     break
                 end
@@ -188,8 +195,20 @@ function module.setIntroStuff()
                 print(playerCharacter)
                 for _, name in pairs(characterNames) do
                     if CollectionService:HasTag(playerCharacter, name) then
+                        -- [FIX SESION 21] Dummy nil-safe: los personajes de
+                        -- PursuitCore (dante) NO tienen dummy TD en
+                        -- dummies.selection. Antes esta línea lanzaba un error
+                        -- que MATABA el hilo del intro -> introFrame.Visible
+                        -- jamás pasaba a false -> canJump quedaba en false
+                        -- PARA SIEMPRE (Dante no podía saltar). Ahora: sin
+                        -- dummy, ese personaje simplemente no desfila.
+                        local dummyModel = selectionDummy:FindFirstChild(name .. " dummy")
+                        if not dummyModel then
+                            warn("[PursuitCore] intro: sin dummy de selección para '" .. name .. "' (se salta su desfile).")
+                            continue
+                        end
                         local playerTemplate = dummiesFrame.playerTemplate:Clone()
-                        local dummyModel = selectionDummy[name .. " dummy"]:Clone()
+                        dummyModel = dummyModel:Clone()
 						local runSpeed = dataStorage.requestAsset("characters", name, 2)
 						local animNameForIntro = name
 						if animNameForIntro == "amyspectr" then animNameForIntro = "amy" end

@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-24 (Session 19)
+> Last updated: 2026-12-24 (Session 21)
 
 ---
 
@@ -545,3 +545,36 @@
   victimModel.Parent); Humanoid mock needs Health + TakeDamage.
 - luau binaries re-downloaded (sandbox recycle confirmed again): keep at
   work/td/tools/luau/, download from luau-lang releases (luau-ubuntu.zip).
+
+
+### Session 21 (2026-12-24) — "Dante can't jump" root cause & fix
+- LESSON (state restoration): a restorer that only reacts to ATTRIBUTE
+  CHANGES (GetAttributeChangedSignal) will never fire for values that were
+  changed on a DIFFERENT property (Humanoid.JumpPower set to 0 by the server
+  without touching stats.canJump/jumpPower). When a system has multiple
+  writers (server stun watcher, client attr listeners, guards), ALWAYS have
+  one unconditional floor-restore path per property, independent of the
+  others. The S18 bug: WalkSpeed and JumpPower restores were logically
+  paired but raced against the client guard — one property got healed, the
+  other didn't. Independence beats coupling for recovery code.
+- LESSON (symptom reading): "walks fine but can't jump; spamming near a
+  ledge works" was the signature of JumpPower=0 + state-machine windows:
+  the TD jump cooldown re-checks canJump at landing+1.8s, and edge-fall
+  transitions (Freefall) bypass the Jumping state — that's why spam at a
+  ledge occasionally produced a jump. Always map the FULL jump pipeline
+  (JumpPower value, UseJumpPower, Jumping STATE enabled, canJump attr)
+  before fixing; a jump can be blocked at any of those 4 layers.
+- LESSON (thread autopsy): task.delay threads are independent — an error in
+  the dummy-parade thread (task.delay 3s) would NOT have killed the
+  introFrame closer (task.delay 13s). I initially mis-blamed the missing
+  "dante dummy"; the REAL killer was that provisionSelectionDummies (S12)
+  usually DOES create it in time (selection screen worked). Verify which
+  thread each line lives in before claiming a root cause. The nil-safe
+  patch stays as prevention (races are real), but the shipped root-cause
+  fix is the independent post-stun JumpPower restore.
+- LESSON (tooling): luau-compile CLI modes are POSITIONAL (`luau-compile
+  --binary file` works; `--compile=null` / `null file` do NOT). Compile
+  check = `--binary` with stderr empty + rc 0.
+- Process kept: fixes in 3 independent layers (server root fix, client
+  guard net, prevention), harness before delivery (8 tests), both bridge
+  editions patched identically, [FIX SESION 21] comment convention.

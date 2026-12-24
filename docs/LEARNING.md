@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-24 (Session 21)
+> Last updated: 2026-12-24 (Session 21c)
 
 ---
 
@@ -578,3 +578,58 @@
 - Process kept: fixes in 3 independent layers (server root fix, client
   guard net, prevention), harness before delivery (8 tests), both bridge
   editions patched identically, [FIX SESION 21] comment convention.
+
+
+### Session 21b (2026-12-24) — the fix that never ran: bridge crash
+- BIGGEST LESSON OF THE PROJECT: I shipped S21's fix WITHOUT verifying the
+  execution path reached it. The post-stun JumpPower restore lived in
+  characterBridge.attach AFTER statsProvider.attach — which CRASHED on an
+  invalid API call (`character:GetInstanceAddedSignal` — not a Model method,
+  it's CollectionService's). The user's screenshots (console errors) proved
+  the fix never executed. RULE: when a user reports "your fix did nothing",
+  FIRST ask for/hunt console errors — a runtime crash upstream silently
+  disables everything downstream. Verify the fix's own code path runs, not
+  just that it compiles.
+- API fact engraved: `GetInstanceAddedSignal`/`GetInstanceRemovedSignal`
+  exist ONLY on CollectionService (global tag signals, callback receives the
+  tagged instance). Models/Instances have no per-instance tag signals. The
+  correct per-instance filter is inside the callback: `if inst ~= character
+  then return end`.
+- DEFENSE IN DEPTH against cross-module crashes: integration points between
+  big systems (morphs ↔ pursuit bridge) must be pcall-wrapped in the CALLER
+  — a bug in one subsystem should degrade to a warning, never kill the
+  other's main flow. This is the 2nd time a bridge bug broke core TD morphs
+  (S15 was syntax, this was API). Both editions (folder + single-file) MUST
+  always be patched together — kept in sync this time.
+- Console-noise triage: `ContentId: rbxassetid://0 failed` looked like a bug
+  but the id-0 tracks are load-bearing (playerSounds binds IsPlaying on them
+  — that's the jump SOUND). "Fixing" it with nil returns would break the
+  animator. Check consumers before removing seemingly-broken behavior.
+- The jump-sound-but-no-jump symptom signature = state/animations pipeline
+  alive (client) + physics/bridge pipeline dead (server crash). Split
+  diagnosis along that line.
+
+
+### Session 21c (2026-12-24) — read the enemy's code (the game's own downed flow)
+- THE debugging pattern that cracked it: when a symptom survives a fix, MAP
+  THE FULL EXECUTION CHAIN in the OTHER system's code (the TD's own
+  downed/death/jump systems), not just mine. The bug was never in "my" jump
+  code: it was TD's downed write order (health=0 THEN blood=300) hitting my
+  mirror's read timing.
+- Same-frame write order matters: `health.Value = 0; blood.Value = 300`
+  sequentially means any Changed listener sees a window where both are 0.
+  When bridging two systems, a mirror must understand the SOURCE's state
+  machine (downed = blood IS the life), not just mirror fields blindly.
+  "health=0" meant dead in my model, but "downed, waiting for blood" in TD's.
+- The user's symptom report ("el humanoid se resetea con isDead") was the
+  key datapoint — a literal description of the proxy dying to the mirror.
+  User-observed behavior > my model of what should happen. Ask for and USE
+  what players actually see.
+- Jump-sound-but-no-jump (round 2, different root cause than round 1):
+  sound = humanoid.Jumping signal fires (gesture layer); no liftoff =
+  state engine (SetStateEnabled(Jumping,false)) or physics (JumpPower 0 /
+  UseJumpPower=false). Enumerate ALL gates before trusting a single fix.
+- Blind spots in a "guardian" script are found by listing what the ACTUAL
+  jump pipeline reads: JumpPower, UseJumpPower, JumpHeight,
+  SetStateEnabled(Jumping), stats.canJump, stats.isDead/isDowned/isStunned,
+  knockback children. The guardian must watch every gate the engine checks.

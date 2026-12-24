@@ -223,6 +223,43 @@ local function tick()
 					localPlayer.Name, jp))
 			end
 		end
+		-- [FIX SESION 21c] Punto ciego UseJumpPower: con UseJumpPower=false el
+		-- humanoid salta según JumpHeight; si algo lo apagó dejando JumpHeight
+		-- en 0, JumpPower=60 era un espejismo (el salto físico seguía muerto).
+		-- El TD siempre opera con UseJumpPower=true (morphs lo setea así).
+		if humanoid.UseJumpPower == false then
+			humanoid.UseJumpPower = true
+			local jp2 = st and st:GetAttribute("jumpPower")
+			if type(jp2) == "number" and jp2 > 0 then
+				humanoid.JumpPower = jp2
+			end
+			if throttled("usejp") then
+				warn("[PursuitCore] Guardián de movimiento (cliente): UseJumpPower estaba en false (salto por JumpHeight, punto ciego) -> restaurado a true.")
+			end
+		end
+		-- [FIX SESION 21c] stats de muerte pegados: isDead/isDowned/isStunned en
+		-- true hacen que movement.luau NUNCA re-aplique jumpPower y que
+		-- SetJumpCooldown no re-habilite el estado Jumping (salto muerto para
+		-- siempre). Tras un respawn/revive la vida real vuelve, pero el atributo
+		-- puede quedar huérfano. Con vida >0, sin tags legítimos y sin congelado
+		-- del juego, se limpian (aviso una sola vez por tipo).
+		if st and humanoid.Health > 0 and not frozenByGame then
+			local staleAttrs = {}
+			for _, attrName in ipairs({ "isDead", "isDowned", "isStunned" }) do
+				if st:GetAttribute(attrName) == true then
+					table.insert(staleAttrs, attrName)
+				end
+			end
+			if #staleAttrs > 0 then
+				for _, attrName in ipairs(staleAttrs) do
+					st:SetAttribute(attrName, false)
+				end
+				if throttled("stale") then
+					warn("[PursuitCore] Guardián de movimiento (cliente): atributos de estado pegados en true con vida > 0 -> limpiados: "
+						.. table.concat(staleAttrs, ", ") .. ". (Causa típica: la ventana health=0+blood=0 del downed los marcó y nadie los levantó; saltaban el sonido pero el salto físico quedaba bloqueado.)")
+				end
+			end
+		end
 
 		-- [FIX SESION 21] ESTADO DE SALTO: el TD apaga HumanoidStateType.Jumping
 		-- tras cada salto (cooldown 1.8 s) y lo re-habilita solo si

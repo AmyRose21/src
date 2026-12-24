@@ -61,7 +61,7 @@ if not zoneChangedRemote then
 end
 
 -- // CONFIGURACIÓN //
-local disableStudioTest = false
+local disableStudioTest = true
 local isStudio = not disableStudioTest and RunService:IsStudio()
 
 local CHARACTER_NAMES = {

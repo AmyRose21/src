@@ -64,6 +64,17 @@ local function effectiveHealth(displayFolder: Instance): number
         if type(temporal) == "number" and temporal > 0 then
                 total += temporal
         end
+        -- [FIX SESION 21c] DOWNED: health llega a 0 ANTES de que el servidor
+        -- ponga blood=300 (handlePlayerDowned escribe health primero). Sin
+        -- esto, el espejo mataba al proxy al entrar en downed (muerte +
+        -- respawn no deseados: "el humanoid se resetea"). Con blood>0 el
+        -- personaje sigue vivo, igual que un TD nativo downeado.
+        if total <= 0 then
+                local bloodValue = displayFolder:FindFirstChild("blood")
+                if bloodValue and bloodValue:IsA("NumberValue") and bloodValue.Value > 0 then
+                        return bloodValue.Value
+                end
+        end
         return math.max(0, total)
 end
 
@@ -100,6 +111,41 @@ local function applyMirror(state: any): boolean
 
         if humanoid.MaxHealth < target then
                 humanoid.MaxHealth = target
+        end
+
+        -- [FIX SESION 21c] VENTANA DOWNED: handlePlayerDowned escribe
+        -- health=0 y LUEGO blood=300 (mismo frame, secuencial). Este
+        -- callback corre en el instante intermedio (blood aún 0) y sin
+        -- esta guardia escribiriamos proxy.Health=0 -> el proxy muere al
+        -- ENTRAR en downed y Roblox lo respawnea ("el humanoid se resetea").
+        -- Con isDowned activo (o blood a punto de llegar), re-leemos 0.2 s
+        -- después: si para entonces blood>0 el espejo toma ese valor; si
+        -- sigue todo en 0 es una muerte real y se escribe normalmente.
+        if target <= 0 then
+                local downedNow = displayFolder:GetAttribute("isDowned") == true
+                local bloodNow = displayFolder:FindFirstChild("blood")
+                local bloodVal = bloodNow and bloodNow:IsA("NumberValue") and bloodNow.Value or 0
+                if downedNow or bloodVal > 0 then
+                        task.delay(0.2, function()
+                                if state.dead or state.busy then
+                                        return
+                                end
+                                local reTarget = effectiveHealth(displayFolder)
+                                if reTarget <= 0 then
+                                        state.busy = true
+                                        state.events += 1
+                                        humanoid:SetAttribute("__tdMirrorBusy", true)
+                                        pcall(function()
+                                                humanoid.Health = 0
+                                        end)
+                                        humanoid:SetAttribute("__tdMirrorBusy", false)
+                                        state.busy = false
+                                else
+                                        applyMirror(state)
+                                end
+                        end)
+                        return true
+                end
         end
 
         state.busy = true
@@ -211,6 +257,17 @@ function healthBridge.attach(player: Player)
         state.conns[#state.conns + 1] = healthValue.Changed:Connect(function()
                 applyMirror(state)
         end)
+        -- [FIX SESION 21c] DESANGRADO: durante el downed el espejo vive de
+        -- blood (effectiveHealth). Sin esta conexión, bajar la sangre no
+        -- movía el espejo y la muerte por desangrado (blood->0) dejaba al
+        -- proxy vivo para siempre. El revivedown tambien re-applya (health
+        -- vuelve >0 y blood deja de contar).
+        local bloodMirror = displayFolder:FindFirstChild("blood")
+        if bloodMirror and bloodMirror:IsA("NumberValue") then
+                state.conns[#state.conns + 1] = bloodMirror.Changed:Connect(function()
+                        applyMirror(state)
+                end)
+        end
         state.conns[#state.conns + 1] = healthValue:GetAttributeChangedSignal("temporalHealth"):Connect(function()
                 applyMirror(state)
         end)

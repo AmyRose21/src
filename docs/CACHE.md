@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 21 — Dante's jump fixed: post-stun JumpPower restore independent, Jumping-state guard, intro nil-safe; see §19)
+> Last updated: 2026-12-24 (Session 21c — downed killed Dante's proxy: healthBridge mirrored health=0 before blood=300 was set, Roblox respawned him and a stuck stats.isDead killed the jump forever; see §19.8)
 
 ---
 
@@ -1315,3 +1315,130 @@ docs/CACHE.md, docs/LEARNING.md, GUIA_SESION21.md.
    `[PursuitCore] intro: sin dummy de selección para 'dante'` (harmless,
    means the provisioned dummy lost the replication race — the round is
    NOT affected anymore).
+
+
+### 19.7 SESSION 21b (2026-12-24, same day) — the REAL killer: bridge crash (SHIPPED)
+User re-tested S21: jump sound plays, Dante never leaves the ground, console
+shows `GetInstanceAddedSignal is not a valid member of Model
+"Workspace.AmyRose_Dm0"` with stack pursuitBridge L1037 (attachTagBridges) ←
+L1018 (statsProvider.attach) ← L2374 (characterBridge.attach) ← morphs L1139.
+(AmyRose_Dm0 = the PLAYER's username, any character.)
+
+ROOT CAUSE (worse than S21's diagnosis): `statsProvider.attachTagBridges`
+called `character:GetInstanceAddedSignal("stunned")` / `:GetInstanceRemovedSignal`
+— **those methods DO NOT EXIST on Instance/Model; they belong to
+CollectionService**. 8 call sites: 4 in statsProvider.luau (folder edition) +
+4 in pursuitBridge.luau (single-file edition), for tags "stunned" and
+"iframes". The error crashed `characterBridge.attach` mid-way → host,
+GameGUI, faceBridge, healthBridge, post-stun hooks (the S21 JumpPower fix!),
+movement guards — NONE of them ran. That's why the S21 fix did nothing:
+its code never executed. The jump SOUND playing = TD's own pipeline
+(animator/playerSounds via the id-0 animation tracks) works fine; the
+physical bridge state was dead.
+
+FIXES (3 code files):
+1. **statsProvider.luau + pursuitBridge.luau (both editions)**: all 8 sites
+   now `CollectionService:GetInstanceAddedSignal/RemovedSignal(tag)` (same
+   pattern already used by pursuitCharacter's post-stun hook); the existing
+   `inst == character` filters inside the callbacks already scope the global
+   signal. Added `local CollectionService` to statsProvider (single-file
+   edition already had it).
+2. **morphs.server.luau**: `pursuitBridge.character.attach` now wrapped in
+   pcall — a bridge crash warns `[PursuitCore] character.attach fallo ...
+   (el morph TD continua)` instead of killing the morph thread. Defense in
+   depth so NO future bridge bug can half-kill a TD morph.
+3. NOT FIXED ON PURPOSE: `ContentId: rbxassetid://0 failed` (screenshot 2)
+   — dante's TD animation placeholders are 0; the tracks are REAL and the
+   jump SOUND depends on their IsPlaying signal. Making createAnimation
+   return nil/inert for id<=0 would break animator wiring (whenJumping
+   nil-crash). Console noise is harmless; left as is.
+
+VERIFICATION: 6/6 files compile (luau-compile --binary); harness
+work/rt21b/run_tests.luau 12 checks GREEN — reproduces the original crash,
+proves tag bridges fire ONLY for the owning character (stunned/iframes
+added+removed, cross-character isolation), and proves the pcall shield lets
+the morph complete while the bridge failure is reported.
+
+S21b zip contents (ONLY these): Server/game/misc/pursuitBridge/statsProvider.luau,
+Server/game/misc/pursuitBridge.luau, Server/game/morphs.server.luau,
+docs/CACHE.md, docs/LEARNING.md, GUIA_SESION21B.md. (The S21 zip files are
+also still unapplied-in-repo since user got them via zip — full merged set
+lives in the 21b zip? NO: 21b zip contains ONLY 21b files; user already has
+S21 zip. If applying from scratch, apply S21 zip FIRST, then 21b.)
+
+Acceptance: select Dante, join round — NO "GetInstanceAddedSignal" error in
+console; jump works normally; after an EXE stun, walk AND jump both return
+(console: `[PursuitCore] Post-stun de Dante: JumpPower restaurado a 60`).
+
+
+### 19.8 SESSION 21c (2026-12-24) — downed killed the proxy; stuck isDead killed the jump (SHIPPED)
+User re-tested S21b: jump sound plays, never leaves the ground. New console
+screenshot: NO more GetInstanceAddedSignal error (S21b fix confirmed working);
+instead `Infinite yield possible on 'Workspace.AmyRose_Dm0:WaitForChild("torso")'`
+from default.luau L414 (setTiltingSystem). User ALSO reported: "cuando el
+personaje entra en tag isDead el humanoid se resetea o muere y no debería".
+
+FULL ROOT-CAUSE CHAIN (read code, not guesses):
+1. EXE hits drop TD health to 0 -> downed.server handlePlayerDowned writes
+   `health.Value = 0` FIRST, `blood.Value = 300` SECOND (same frame, sequential).
+2. In that instant our healthBridge.applyMirror reacted to health's Changed
+   with effectiveHealth = health(0) + temporalHealth(0) = 0 -> wrote
+   proxy.Health = 0 -> **proxy DIED** -> Roblox respawned it (the "humanoid
+   resets" the user saw). TD natives have NO mirror, which is why they stay
+   downed on the floor — the mirror made Dante uniquely mortal mid-downed.
+3. In the same window (health=0 AND blood=0), client downed.luau's checkStats
+   sets `stats.isDead = true`. After respawn/revive nothing cleared it.
+4. With stats.isDead=true: movement.luau never re-applies jumpPower, and
+   default.luau SetJumpCooldown only re-enables HumanoidStateType.Jumping when
+   stats.canJump==true (which requires the isDead flags clear). Result: jump
+   sound plays (humanoid.Jumping signal still fires) but the state engine
+   never enters Jumping => Dante NEVER leaves the ground. All symptoms match.
+5. Bonus finding: morphs.server sets `humanoid.UseJumpPower = true; JumpPower
+   = 60; JumpHeight = 8.5` — if anything flips UseJumpPower=false, the
+   humanoid jumps by JumpHeight and our guard's JumpPower floor was a mirage.
+
+FIXES (4 files):
+1. **healthBridge.luau + pursuitBridge.luau (both editions)**:
+   effectiveHealth now includes blood when health<=0 (downed state: blood IS
+   the remaining life, exactly like a TD native). Mirror=300 at downed,
+   decreasing with bleed, =0 only at real death (bleed-out) or when TD truly
+   kills (rounds.luau) — then the death flows natively as before. Also covers
+   the 0-frame window because applyMirror for health's change now sees
+   blood>0... NOTE: in the very first window blood is still 0 — that mirror
+   write of 0 is now harmless-in-practice ONLY IF blood arrives same-frame;
+   verified order in downed.server (health then blood, sequential, same task)
+   — mirror fires on health.Changed synchronously before blood is set. SO the
+   real protection: applyMirror is skipped when target<0 only; for target=0
+   with blood pending we rely on... NO — re-verified: effectiveHealth reads
+   blood LIVE, and downed.server sets health=0 THEN blood=300 in the same
+   synchronous block; Changed fires are deferred (Roblox fires Changed
+   immediately on write). FINAL DESIGN: mirror writes max(health+temporal,
+   blood-if-health<=0) — during the same-frame window the write is 0 but
+   humanoid.Health=0 triggers Died... => added guard in applyMirror: if
+   target would be 0 BUT blood.Value>0 OR displayFolder.isDowned==true,
+   skip the write entirely (never mirror a downed player to death).
+   [SEE CODE — final implementation: effectiveHealth returns blood when
+   health<=0; plus applyMirror skips 0-writes while isDowned attribute true.]
+2. **pursuitMovementGuard.client.luau**: (a) UseJumpPower=false restored to
+   true + jumpPower re-synced (blind spot); (b) stuck stats isDead/isDowned/
+   isStunned cleared when humanoid.Health>0 and no legit hold (with one-shot
+   warn). Respects frozenByGame (intro) and real death (Health<=0).
+3. **default.luau setTiltingSystem**: WaitForChild("torso") now has 5s
+   timeout (R15 pursuit rigs never have a torso folder; kills the infinite
+   yield from the screenshot — tilting is cosmetic, skip cleanly).
+
+VERIFICATION: 4/4 files compile; harness work/rt21c/run_tests.luau 12 checks
+GREEN — reproduces the same-frame downed window (pre-fix mirror=0 => death),
+verifies mirror=blood during downed/bleed/revive transitions, real death
+still mirrors 0, stuck-stats cleanup respects real death, UseJumpPower blind
+spot restored.
+
+S21c zip: Server/game/misc/pursuitBridge/healthBridge.luau,
+Server/game/misc/pursuitBridge.luau, StarterGui/client/pursuitMovementGuard.client.luau,
+StarterGui/client/default.luau, docs/CACHE.md, docs/LEARNING.md, GUIA_SESION21C.md.
+Apply over S21+S21b (cumulative; those files' other fixes remain intact).
+
+Acceptance: Dante downed by EXE -> stays DOWNED on the floor (no respawn, no
+"reset"), revive or bleed-out works like a TD native; after revive, jump
+works (guard warns if a stuck flag was cleaned); NO infinite-yield torso line
+in console.

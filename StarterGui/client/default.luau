@@ -411,7 +411,19 @@ end
 function default.setTiltingSystem(v126, v127, v128, v129, v130)
         v128:GetInstanceAddedSignal("morphed"):Connect(function(v131)
                 if v131 == v126 then
-                        local l_torso_0 = v126:WaitForChild("torso"):WaitForChild("torso")
+                        -- [FIX SESION 21c] Rigs sin folder "torso" (Dante/PursuitCore R15):
+                        -- el WaitForChild infinito colgaba este hilo para siempre
+                        -- ("Infinite yield possible on 'Workspace.<jugador>:WaitForChild("torso")'",
+                        -- la línea 414 de la consola). El tilting es cosmético: si no
+                        -- hay torso en 5s, no hay inclinación y el juego sigue igual.
+                        local torsoFolder = v126:WaitForChild("torso", 5)
+                        if not torsoFolder then
+                                return
+                        end
+                        local l_torso_0 = torsoFolder:WaitForChild("torso", 5)
+                        if not l_torso_0 then
+                                return
+                        end
 
                         -- [BÚSQUEDA ROBUSTA DE MOTOR6D 'main']:
                         -- Evita congelamiento infinito tanto en Rigs clásicos como en Rigs modernos (torso > Torso > main)

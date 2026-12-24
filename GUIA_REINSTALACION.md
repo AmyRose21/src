@@ -196,7 +196,7 @@ iconos, como fiona.)
 - **Se ve raro/estirado**: alguien escaló el rig — el anti-R15 lo permite
   por tag; revisá que nada llame `ScaleTo` sobre el modelo de Dante.
 
-## Cambios de esta sesión (S20/S20b) respecto al zip S19
+## Cambios de esta sesión (S20/S20b/S20c) respecto al zip S19
 
 1. **NUEVO** `pursuitWorld.luau`: registro central "mundo B" con reglas
    (R15 nativo, nunca escalar, stats de origen) y consultas
@@ -222,6 +222,18 @@ iconos, como fiona.)
    `morphs` y `pursuitStandard` también aceptan la copia de RS. Podés pegar
    el ModuleScript directamente en `ReplicatedStorage/pursuitWorld` y todo
    funciona igual (sin clonación).
+10. **[S20c] FIX del error `attempt to index nil with 'dante'` en
+   `morphs:189`**: la tabla `PURSUITCORE_NAMES` estaba DECLARADA después
+   de los bloques de carga del puente que la llenaban — al arrancar, esos
+   bloques la indexaban ANTES de que existiera → error en consola (dentro
+   de un pcall, así que solo se veía el stack: `Script
+   'ServerScriptService.game.morphs', Line 189`) y la lista de nombres
+   protegidos quedaba incompleta: al elegir a Dante, la selección se
+   cancelaba como si el puente no existiera. Ahora la tabla se declara
+   ANTES de todo uso (línea 152, arriba de los 3 bloques de carga) y el
+   bloque de "carpeta de 7 módulos" distingue carpeta vs ModuleScript
+   (si coexisten, `FindFirstChild` podía traer el módulo sin
+   `pursuitWorld` dentro).
 
 ## Estado de verificación
 

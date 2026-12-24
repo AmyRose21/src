@@ -144,6 +144,12 @@ local function livePursuitDiagnosis()
         add("============================================================")
         return lines
 end
+-- [FIX SESION 20c] La declaracion de PURSUITCORE_NAMES vivia mas abajo,
+-- DESPUES de los bloques de carga del puente que la indexaban ANTES de que
+-- existiera -> "attempt to index nil with 'dante'" (linea 189 en vivo) y la
+-- extension del registro se perdia en silencio dentro del pcall. Declarada
+-- ANTES de todo uso: los 3 bloques de carga de abajo la llenan sin errores.
+local PURSUITCORE_NAMES = { dante = true }
 do
         local miscFolder = serverScript and serverScript:FindFirstChild("misc")
         if not miscFolder then
@@ -242,13 +248,26 @@ do
                                         -- [SESION 20 — MUNDO B] Con la carpeta presente tambien
                                         -- puede estar pursuitWorld: mismo registro central.
                                         do
-                                                local worldModule = miscFolder.pursuitBridge:FindFirstChild("pursuitWorld")
-                                                if worldModule and worldModule:IsA("ModuleScript") then
-                                                        local okw, worldTable = pcall(function() return require(worldModule) end)
-                                                        if okw and type(worldTable) == "table" and worldTable.REGISTRY then
-                                                                for name, entry in pairs(worldTable.REGISTRY) do
-                                                                        if entry == nil or entry.membership ~= false then
-                                                                                PURSUITCORE_NAMES[name] = true
+                                                -- Buscar la CARPETA pursuitBridge (no el ModuleScript
+                                                -- unico: si ambos existen, FindFirstChild puede traer
+                                                -- el modulo, que no tiene a pursuitWorld de hijo).
+                                                local bridgeAsFolder = nil
+                                                for _, c in ipairs(miscFolder:GetChildren()) do
+                                                        if c:IsA("Folder") and string.lower(c.Name) == "pursuitbridge" then
+                                                                bridgeAsFolder = c
+                                                                break
+                                                        end
+                                                end
+                                                local worldModule = bridgeAsFolder
+                                                if worldModule and worldModule:IsA("Folder") then
+                                                        local w = worldModule:FindFirstChild("pursuitWorld")
+                                                        if w and w:IsA("ModuleScript") then
+                                                                local okw, worldTable = pcall(function() return require(w) end)
+                                                                if okw and type(worldTable) == "table" and worldTable.REGISTRY then
+                                                                        for name, entry in pairs(worldTable.REGISTRY) do
+                                                                                if entry == nil or entry.membership ~= false then
+                                                                                        PURSUITCORE_NAMES[name] = true
+                                                                                end
                                                                         end
                                                                 end
                                                         end
@@ -287,15 +306,11 @@ local characterNames = {
         "dante" -- [NUEVO: PERSONAJES DE PURSUITCORE] Dante (rig R15 nativo)
 }
 
--- [FIX SESION 12: PURSUITCORE] Nombres SIEMPRE protegidos: si uno de estos
--- nombres se selecciona y el puente NO esta instalado, la seleccion se cancela
--- con feedback visible (antes: el morph quedaba a medias = jugador fantasma).
 -- [SESION 20 — MUNDO B] "Dos mundos, un server": la fuente de verdad de la
--- membresia del mundo B (PursuitCore) es pursuitWorld.REGISTRY. Este set
--- local se conserva como base (para que morphs siga funcionando aunque el
--- modulo nuevo no este instalado) y se extiende en caliente con el registro
--- central: agregar un personaje en pursuitWorld = morphs lo acepta solo.
-local PURSUITCORE_NAMES = { dante = true }
+-- membresia del mundo B (PursuitCore) es pursuitWorld.REGISTRY. El set
+-- PURSUITCORE_NAMES ya esta declarado ARRIBA (antes de los bloques de
+-- carga del puente); este bloque lo extiende con el registro central:
+-- agregar un personaje en pursuitWorld = morphs lo acepta solo.
 do
         -- [SESION 20b] Orden de lectura del registro central: la copia de
         -- ReplicatedStorage primero (el host la publica ahi), despues la

@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-24 (Session 21c)
+> Last updated: 2026-12-24 (Session 21d)
 
 ---
 
@@ -633,3 +633,25 @@
   jump pipeline reads: JumpPower, UseJumpPower, JumpHeight,
   SetStateEnabled(Jumping), stats.canJump, stats.isDead/isDowned/isStunned,
   knockback children. The guardian must watch every gate the engine checks.
+
+
+### Session 21d (2026-12-24) — the golden rule was already coded in the original
+- User-stated invariants are SPECIFICATIONS, not opinions: "el personaje solo
+  se reinicia si el jugador lo pide o el servidor lo ordena" cracked the case
+  in one message. When the user says "ESTO JAMÁS PASABA / ESTÁ PROHIBIDO",
+  diff the behavior against the ORIGINAL codebase before theorizing.
+- The original devs had coded the exact same rule: DamageModule clamps
+  lethal blows to Health-1 so nothing ever writes a humanoid to 0. A bridge
+  must inherit the host's invariants, not just its data flow. My mirror
+  wrote 0 on death because I modeled TD death as "Died + Roblox respawn" —
+  a flow that DOESN'T EXIST in the original (no LoadCharacter, no
+  CharacterAutoLoads; death is anchored-body + spectate with a LIVING
+  humanoid).
+- "Applies to every player" multiplies blast radius: S21c attached the
+  healthBridge to every morph. A bug in a per-player bridge stops being a
+  Dante bug and becomes a game-wide regression. Same fix rule: verify the
+  invariant for the WORST-CASE scope (all characters), not the reported one.
+- Simplest guard wins: the 21c same-frame window patch (defer + re-read)
+  was replaced by one line — never write <=0. When a new invariant subsumes
+  an older special case, delete the special case (the S16 comment block
+  claiming "respawn automático de Roblox" was the original wrong model).

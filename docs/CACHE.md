@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 21c — downed killed Dante's proxy: healthBridge mirrored health=0 before blood=300 was set, Roblox respawned him and a stuck stats.isDead killed the jump forever; see §19.8)
+> Last updated: 2026-12-24 (Session 21d — GOLDEN RULE: the character NEVER resets itself; healthBridge (our mirror) was the ONLY death writer in the whole game, every TD death wrote proxy.Health=0 -> Roblox respawned = brand-new humanoid on ANY character; mirror now never writes <=0; see §19.9)
 
 ---
 
@@ -1442,3 +1442,75 @@ Acceptance: Dante downed by EXE -> stays DOWNED on the floor (no respawn, no
 "reset"), revive or bleed-out works like a TD native; after revive, jump
 works (guard warns if a stuck flag was cleaned); NO infinite-yield torso line
 in console.
+
+
+### 19.9 SESSION 21d (2026-12-24) — GOLDEN RULE: the character NEVER resets itself (SHIPPED)
+User escalation: "cada que mi personaje muere (YA NO SOLO DANTE, cualquier
+personaje TD normal) se reinicia, se crea un humanoid nuevo. ESO ANTES NUNCA
+PASABA. ESTA SUPER PROHIBIDO: solo se puede reiniciar si el jugador lo pide
+o el servidor manda la orden de reinicio."
+
+THE GOLDEN RULE (user-defined, now a hard invariant of this project):
+**a character reset only ever happens when the PLAYER requests it or the
+SERVER orders it. Never spontaneously.**
+
+Root cause — verified against the ORIGINAL game (nucleo_extract, 365 client
+scripts): NOBODY ever writes Health=0 to a humanoid in the original TD:
+- DamageModule/init.luau L176-178: if a lethal blow would drop Health to 0,
+  it CLAMPS to `Humanoid.Health - 1` (the original devs coded the exact same
+  rule!).
+- No LoadCharacter / CharacterAutoLoads / RespawnTime anywhere.
+- TD death (bleed-out) is INTERNAL: forceGroundAndFreeze anchors the body,
+  spectate GUI shows; the humanoid STAYS ALIVE — which is why a dead TD
+  native never respawns. rounds.luau DOES write hum.Health=0 directly, but
+  that is the SERVER-ordered reset (user's own original code, untouched) —
+  allowed by the rule.
+
+Our healthBridge was THE ONLY death writer in the entire game: it mirrors TD
+health (incl. blood during downed, S21c) into proxy.Health, and on real TD
+death (bleed-out: health=0 AND blood=0) effectiveHealth returns 0 ->
+applyMirror wrote proxy.Health=0 -> humanoid died -> Roblox auto-respawn ->
+brand-new humanoid. It attached to EVERY morphed player (S21c made that
+explicit), which is why the bug now hit ALL characters, not just Dante.
+Also S16's onForeignHealthChange comment claimed "rounds.luau pone Health=0
+... respawn automatico de Roblox" — a wrong model of the original game that
+S16 baked in ("la muerte fluya por la via nativa (downed + Died + respawn
+automatico de Roblox)"). The original has NO such respawn flow.
+
+FIX (both editions: pursuitBridge/healthBridge.luau + pursuitBridge.luau):
+applyMirror now NEVER writes a value <= 0 (early return true). On TD death
+the proxy simply keeps its current health; the TD flow anchors/spectates it
+exactly like a TD native — no death, no respawn, no new humanoid. The S21c
+same-frame downed window block became redundant (target=0 -> never written,
+blood's own Changed re-syncs to 300 when it arrives) and was replaced by the
+simpler golden-rule guard. Header updated with the rule. rounds.luau's
+server-ordered Health=0 and the player's own reset (Roblox button/hotkey,
+which kills the humanoid itself) are the ONLY death paths, as in the
+original. onForeignHealthChange's <=0 branch (accept external kill intent,
+set TD health to 0, stop mirroring) was kept — but note it only triggers
+when something ELSE writes the humanoid to <=0 (e.g. an admin kill), which
+is by definition an external order, allowed; it does not write 0 itself
+anymore via the mirror (it writes the TD NumberValue, not the humanoid).
+Wait — it sets healthValue.Value = 0 which then triggers applyMirror...
+which now refuses to write <=0, so the humanoid survives an external kill
+unless the killer wrote the humanoid directly (they did — that's what
+triggered this branch). Consistent.
+
+VERIFICATION: both editions compile; harness work/rt21c/run_tests_21d.luau
+13 checks GREEN: TD bleed-out death on ANY character never zeroes the proxy
+(proxy keeps 300, no death, no respawn), normal hits/heels still mirror,
+revive works, server-ordered reset (rounds) and player-requested reset still
+die natively, S21c same-frame downed window still safe. (run_tests.luau and
+run_tests_extended.luau from 21c remain green for their scope: their
+"real-death mirrors 0" expectations are superseded by the 21d rule — see
+run_tests_21d.luau TEST 1 which asserts the NEW behavior.)
+
+S21d zip: Server/game/misc/pursuitBridge/healthBridge.luau,
+Server/game/misc/pursuitBridge.luau, docs/CACHE.md, docs/LEARNING.md,
+GUIA_SESION21D.md. Apply over 21c (cumulative; the S21c downed-window block
+was replaced by the golden-rule guard).
+
+Acceptance: any TD character (Sonic, Amy, anyone) dies by bleed-out ->
+body stays anchored on the floor in spectate, NO new humanoid, NO
+auto-respawn; Dante downed/revive flows keep working; the only resets are
+the player's own and the server's (round end).

@@ -537,6 +537,10 @@ local HealthBridge = (function()
 --   * Applies to EVERY morphed character (pursuit AND TD natives): TD
 --     natives never touch Humanoid.Health themselves, so for them the bridge
 --     is a silent no-op until a PursuitCore move writes their Humanoid.
+--   * [SESION 21d] REGLA DE ORO: el espejo NUNCA escribe Health <= 0. El
+--     personaje solo se reinicia por pedido del jugador u orden del servidor
+--     (ver applyMirror). La muerte TD es interna (anclaje + espectate), como
+--     en el juego original.
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -630,39 +634,23 @@ local function applyMirror(state: any): boolean
                 humanoid.MaxHealth = target
         end
 
-        -- [FIX SESION 21c] VENTANA DOWNED: handlePlayerDowned escribe
-        -- health=0 y LUEGO blood=300 (mismo frame, secuencial). Este
-        -- callback corre en el instante intermedio (blood aún 0) y sin
-        -- esta guardia escribiriamos proxy.Health=0 -> el proxy muere al
-        -- ENTRAR en downed y Roblox lo respawnea ("el humanoid se resetea").
-        -- Con isDowned activo (o blood a punto de llegar), re-leemos 0.2 s
-        -- después: si para entonces blood>0 el espejo toma ese valor; si
-        -- sigue todo en 0 es una muerte real y se escribe normalmente.
+        -- [FIX SESION 21d] REGLA DE ORO — el personaje JAMAS se reinicia
+        -- solo: el reset solo existe si el JUGADOR lo pide (boton/hotkey de
+        -- Roblox) o el SERVIDOR lo ordena (rounds.luau escribe Health=0).
+        -- Verificado contra el TD original (365 scripts): NADIE escribe
+        -- Health=0 en un humanoid (el DamageModule clampa el golpe letal a
+        -- Health-1) — la muerte TD es INTERNA (cuerpo anclado + espectate,
+        -- el humanoid sigue vivo; por eso un TD nativo muerto NO respawnea).
+        -- Este espejo era el unico escritor de muerte del juego: cada muerte
+        -- TD escribia 0 y Roblox creaba un humanoid nuevo (prohibido).
+        -- Regla: el espejo NUNCA escribe un valor <= 0. Con la vida TD en 0
+        -- el proxy conserva la suya y queda anclado por el flujo downed/
+        -- muerte del TD, identico a un personaje TD nativo. Esto tambien
+        -- cubre la ventana same-frame del downed de la 21c (health=0 antes
+        -- de blood=300): target=0 -> no se escribe, y cuando blood llega
+        -- dispara su propio Changed -> espejo = blood.
         if target <= 0 then
-                local downedNow = displayFolder:GetAttribute("isDowned") == true
-                local bloodNow = displayFolder:FindFirstChild("blood")
-                local bloodVal = bloodNow and bloodNow:IsA("NumberValue") and bloodNow.Value or 0
-                if downedNow or bloodVal > 0 then
-                        task.delay(0.2, function()
-                                if state.dead or state.busy then
-                                        return
-                                end
-                                local reTarget = effectiveHealth(displayFolder)
-                                if reTarget <= 0 then
-                                        state.busy = true
-                                        state.events += 1
-                                        humanoid:SetAttribute("__tdMirrorBusy", true)
-                                        pcall(function()
-                                                humanoid.Health = 0
-                                        end)
-                                        humanoid:SetAttribute("__tdMirrorBusy", false)
-                                        state.busy = false
-                                else
-                                        applyMirror(state)
-                                end
-                        end)
-                        return true
-                end
+                return true
         end
 
         state.busy = true

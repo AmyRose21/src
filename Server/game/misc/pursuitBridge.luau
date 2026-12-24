@@ -1878,6 +1878,7 @@ local PursuitCharacter = (function()
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
+local CollectionService = game:GetService("CollectionService")
 
 local characterBridge = {}
 
@@ -2227,6 +2228,53 @@ function characterBridge.attach(player: Player, tdName: string)
                 end
         end)
 
+        -- [SESION 18] RESTAURACIÓN POST-STUN (servidor, instantánea) ========
+        -- Causa raíz del "golpeado y congelado para siempre": ApplyStun
+        -- (stunning.luau) deja WalkSpeed=0 y JumpPower=0; al TERMINAR el
+        -- stun, removeStunEffects solo devuelve AutoRotate — la velocidad
+        -- la debe restaurar el CLIENTE (movement.luau via stats.isStunned),
+        -- cadena que para personajes pursuit puede no correr. Resultado con
+        -- WalkSpeed=0: el forzador de velocidad del juego CLAVA al personaje
+        -- en el piso (solo cede ante el LinearVelocity del knockback — por
+        -- eso el EXE/clon te EMPUJA pero las teclas no te mueven).
+        -- Este hook restaura la velocidad DEL LADO SERVIDOR en el instante
+        -- en que el tag "stunned" se quita. Intro-safe: el congelado del
+        -- intro usa stats.canMove (cliente), nunca este tag.
+        local unstunConn
+        unstunConn = CollectionService:GetInstanceRemovedSignal("stunned"):Connect(function(unstunnedChar)
+                if unstunnedChar ~= character then
+                        return
+                end
+                task.wait(0.25)
+                if not character.Parent or not humanoid.Parent then
+                        return
+                end
+                local legitHold = character:HasTag("downed")
+                        or character:HasTag("stunned")
+                        or character:HasTag("dead")
+                        or character:HasTag("knocked")
+                        or character:HasTag("grabbed")
+                        or character:HasTag("ragdolled")
+                        or humanoid.Health <= 0
+                if not legitHold and not rootPart.Anchored then
+                        if humanoid.WalkSpeed <= 0 then
+                                humanoid.WalkSpeed = config.walkSpeed or 16
+                                print("[PursuitCore] Post-stun de " .. displayName .. ": WalkSpeed restaurado a " .. tostring(humanoid.WalkSpeed) .. " (lo restaura el servidor porque el cliente no lo hizo).")
+                        end
+                        if humanoid.JumpPower <= 0 then
+                                humanoid.JumpPower = 60
+                                print("[PursuitCore] Post-stun de " .. displayName .. ": JumpPower restaurado a 60.")
+                        end
+                end
+        end)
+        -- limpieza: el hook muere con el personaje
+        character.AncestryChanged:Connect(function(_, newParent)
+                if not newParent and unstunConn then
+                        unstunConn:Disconnect()
+                        unstunConn = nil
+                end
+        end)
+
         -- [SESION 17] Diagnóstico de movimiento 3 s después del attach: una
         -- línea clara en consola para saber EXACTAMENTE en qué estado quedó el
         -- proxy (si Dante sigue sin moverse, copia esta línea al chat).
@@ -2241,9 +2289,10 @@ function characterBridge.attach(player: Player, tdName: string)
                                 end
                         end
                         print(string.format(
-                                "[PursuitCore] Diagnóstico de movimiento de %s: WalkSpeed=%.1f | PlatformStand=%s | Sit=%s | HRP del proxy anclado=%s | partes del rig ancladas=%d | vida=%.0f",
-                                displayName, humanoid.WalkSpeed, tostring(humanoid.PlatformStand),
-                                tostring(humanoid.Sit), tostring(rootPart.Anchored), anchoredParts, humanoid.Health))
+                                "[PursuitCore] Diagnóstico de movimiento de %s: WalkSpeed=%.1f | JumpPower=%.1f | PlatformStand=%s | Sit=%s | HRP del proxy anclado=%s | partes del rig ancladas=%d | vida=%.0f | tags=[%s]",
+                                displayName, humanoid.WalkSpeed, humanoid.JumpPower, tostring(humanoid.PlatformStand),
+                                tostring(humanoid.Sit), tostring(rootPart.Anchored), anchoredParts, humanoid.Health,
+                                table.concat(CollectionService:GetTags(character), ",")))
                 end
         end)
 

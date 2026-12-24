@@ -213,28 +213,17 @@ function module.setShieldsMechanic(v4, v5, v6, _, v8, v9, _, v11, v12, v13, v14)
     end
 
     -- Inyección de lógica (Si ya está morpheado o cuando lo esté)
-    -- [SESION 17 — PURSUITCORE] Los rigs R15 anidados (Dante) NO tienen carpeta
-    -- "torso": el WaitForChild sin timeout colgaba este closure para siempre
-    -- (infinite yield en consola). Timeout corto + nil-guard: sin torso no hay
-    -- escudo (los PursuitCore no usan el sistema de escudos del TD).
     if v9:HasTag(v5, "morphed") then
-        local torsoFolderS = v5:FindFirstChild("torso") or v5:WaitForChild("torso", 3)
-        local torsoPart = torsoFolderS and (torsoFolderS:FindFirstChild("torso") or torsoFolderS:WaitForChild("torso", 3)) or nil
-        if torsoPart then
-                initializeShieldListeners(torsoPart)
-        end
+        local torsoPart = v5:WaitForChild("torso"):WaitForChild("torso")
+        initializeShieldListeners(torsoPart)
     else
         local morphConn = nil
         morphConn = v9:GetInstanceAddedSignal("morphed"):Connect(function(char)
             if char == v5 then
                 morphConn:Disconnect()
                 morphConn = nil
-                -- [SESION 17] mismo guard: sin torso (PursuitCore) no hay escudo
-                local torsoFolderS = v5:FindFirstChild("torso") or v5:WaitForChild("torso", 3)
-                local torsoPart = torsoFolderS and (torsoFolderS:FindFirstChild("torso") or torsoFolderS:WaitForChild("torso", 3)) or nil
-                if torsoPart then
-                        initializeShieldListeners(torsoPart)
-                end
+                local torsoPart = v5:WaitForChild("torso"):WaitForChild("torso")
+                initializeShieldListeners(torsoPart)
             end
         end)
     end
@@ -268,12 +257,8 @@ function module.setMapMechanics(v79, v80, v81, v82, v83, v84, v85, v86, v87, v88
     local v125 = false
     local v126 = false
     local v127 = false
-    -- [SESION 17 — PURSUITCORE] mismo guard para las mecanicas de mapa: Dante
-    -- no tiene "torso"/"collision" R6; sin timeout este callback moria colgado y
-    -- el sistema de agua/ahogo (la conexion "water" de abajo) nunca se cableaba.
     if v87:HasTag(v83, "morphed") then
-        local torsoFolderM = v83:FindFirstChild("torso") or v83:WaitForChild("torso", 3)
-        v104 = torsoFolderM and (torsoFolderM:FindFirstChild("collision") or torsoFolderM:WaitForChild("collision", 3)) or nil
+        v104 = v83:WaitForChild("torso"):WaitForChild("collision")
 		local headFolder = v83:FindFirstChild("head")
 		local nosePart = nil
 
@@ -307,16 +292,12 @@ function module.setMapMechanics(v79, v80, v81, v82, v83, v84, v85, v86, v87, v88
                 if v130 == v83 then
                     l_v128_0:Disconnect()
                     l_v128_0 = nil
-                    -- [SESION 17] guards: rigs PursuitCore (Dante) no tienen
-                    -- torso/head R6 — seguir sin estas partes en vez de colgar.
-                    v103 = v83:FindFirstChild("torso") or v83:WaitForChild("torso", 3)
-                    v104 = v103 and (v103:FindFirstChild("collision") or v103:WaitForChild("collision", 3)) or nil
-                    v105 = v83:FindFirstChild("head") or v83:WaitForChild("head", 3)
-                    v106 = v105 and (v105:FindFirstChild("face") or v105:WaitForChild("face", 3)) or nil
-                    v107 = v106 and (v106:FindFirstChild("nose") or v106:WaitForChild("nose", 3)) or nil
-                    if v107 then
-                            v107.CanQuery = true
-                    end
+                    v103 = v83:WaitForChild("torso")
+                    v104 = v103:WaitForChild("collision")
+                    v105 = v83:WaitForChild("head")
+                    v106 = v105:WaitForChild("face")
+                    v107 = v106:WaitForChild("nose")
+                    v107.CanQuery = true
                 end
             end)
         end

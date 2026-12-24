@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-23 (Session 17 — "Dante no se mueve": animator chain hang fixed + movement guards; see §16)
+> Last updated: 2026-12-23 (Session 18 — "las teclas no mueven a Dante": post-stun WalkSpeed=0 leftover found & fixed (client watchdog + server hook); see §17)
 
 ---
 
@@ -996,3 +996,102 @@ docs/LEARNING.md, GUIA_SESION17.md.
    dump — if the freeze survives S17, paste its init.client.luau in the next
    chat: a ControlModule:Disable() in it would be the last suspect standing).
 
+## 17. SESSION 18 (2026-12-23) — "keys don't move Dante but pushes do" → post-stun WalkSpeed=0 leftover (SHIPPED)
+
+> User report: Dante STILL cannot move; the exe clone's hits PUSH him around
+> (proving he is NOT anchored), but keyboard movement does nothing. User
+> suspected the hits ("los hip") — CONFIRMED: it IS hit-related.
+
+### 17.1 Root cause (verified in code — the exact symptom mechanism)
+1. `stunning.luau applyStunEffectsToCharacter` (L447) sets `WalkSpeed=0`,
+   `JumpPower=0`, `AutoRotate=false` on stun; a 0.1 s watcher re-applies while
+   the tag "stunned" is on.
+2. `removeStunEffectsFromCharacter` (L481) restores ONLY `AutoRotate` — the
+   WALKSPEED RESTORE IS THE CLIENT'S JOB (animator/movement.luau reacts to
+   stats.isStunned → setWalkSpeed). That chain runs from the animator's
+   "morphed" callback — exactly the chain that breaks for pursuit chars
+   (S17 hang, or any later death of the callback, or the copied InputControl
+   fighting it). With the chain dead, WalkSpeed stays 0 FOREVER after the
+   first stun that ends.
+3. With WalkSpeed=0, movement.luau's Heartbeat velocity-forcer (L322-346)
+   pins the character to ZERO velocity every frame while grounded
+   (targetVel = MoveDirection * 0) — it only yields while a
+   LinearVelocity/BodyVelocity pushes the HRP (isBeingPushed check). That is
+   EXACTLY the reported symptom: the clone's knockback (LinearVelocity
+   "knockback", applyServerSideKnockback L499) pushes Dante, but keys do
+   nothing. "Anchored" is disproved by the pushes; the proxy is fine.
+4. Knockback push while WalkSpeed=0 therefore does NOT mean the stun system
+   is alive — it means physics + the forcer-bypass work and NOTHING restores
+   speed. JumpPower is zeroed the same way (stun) and also never restored.
+NOTE: `hrp.Anchored=true` (downed L94 / torture / KingCrimson) WOULD block
+pushes too — user's evidence rules the anchored family OUT for this bug.
+
+### 17.2 Fix (2 new layers; S17 layers unchanged and still in place)
+- **NEW StarterGui/client/pursuitMovementGuard.client.luau** (LocalScript,
+  standalone — requires NOTHING from the animator, survives any callback
+  death): 0.5 s loop, pursuitcore-gated:
+  a) speed floor: WalkSpeed<=0 / JumpPower<=0 without legit hold → restore
+     (stats.walkingSpeed / stats.jumpPower, defaults 16/60); respects the
+     intro freeze (stats.canMove==false — client-only attribute, that is WHY
+     this layer must live client-side);
+  b) instant PlatformStand / stuck-Sit (no SeatPart) release;
+  c) ControlModule watchdog: move keys held + MoveDirection==0 for >1.5 s →
+     require PlayerModule:GetControls():Enable() + warn naming the copied
+     InputControl as suspect (the S17 "last suspect" is now auto-handled);
+  d) full keyboard diagnostic line every 5 s while immobile-with-input
+     (WalkSpeed/JumpPower/MoveDirection/PlatformStand/Sit/Anchored/canMove/
+     isStunned/controls state/tags) — the line to paste if anything survives;
+  e) whole tick pcall-wrapped: an error can never kill the guard (S17 lesson).
+- **pursuitBridge.luau + pursuitCharacter.luau (BOTH editions, same inserts,
+  +49 lines each)**: [SESION 18] post-stun hook — on tag "stunned" REMOVED,
+  after 0.25 s, if no legit hold and HRP not anchored: WalkSpeed<=0 →
+  config.walkSpeed (16), JumpPower<=0 → 60. Instant, server-side,
+  intro-safe (intro freeze uses canMove, never the tag). Cleanup via
+  AncestryChanged. Diagnostic print 3 s post-attach upgraded: + JumpPower,
+  + full tag list.
+- S17 client files NOT re-delivered (byte-identical to the S17 zip; only the
+  2 bridge files + the new script + docs changed this session).
+
+### 17.3 Verification (all green)
+- luau-compile (official 0.751 binaries, re-downloaded to tools/luau): the 3
+  delivered files + the 9 S17 files still in play: 12/12 OK.
+- Runtime harness (scripts/rt18_guard_test_gen.py → rt18_guard_test.luau):
+  executes the REAL guard source via loadstring with Roblox mocks; 12
+  scenarios: TD untouched / restore 16 / stunned- intro- downed- dead-
+  anchored-respected / PlatformStand+Sit freed / stats 22+75 honored /
+  ControlModule.Enable called + warn + diagnostic printed / no internal
+  errors / 12 ticks: **12/12 PASS**.
+- Post-stun hook 1:1 transcription test (scripts/rt18_poststun_test.luau):
+  restore 16+60, other-char ignored, re-stunned/downed/dead/anchored
+  respected, client-already-restored → no-op, config 22 honored, Parent=nil
+  safe, AncestryChanged disconnect: **12/12 PASS**.
+- Full bridge load test (scripts/rt18_bridge_load.luau, S15-style stub env):
+  module body executes, returns API table 8/8 keys, getConfig("dante").
+  walkSpeed=16, attach present, S18 block + CollectionService local
+  verified: **PASS**.
+- Harness lessons (see LEARNING): fake os.clock must start >5 s (warn
+  throttle) and advance >1.5 s per call (controls grace); LocalPlayer stub
+  needs PlayerScripts→PlayerModule chain for getControls; every scenario
+  step must reset ALL state (tag leakage caused a false alarm that the
+  guard itself was fine).
+
+### 17.4 Session 18 zip contents (ONLY these)
+StarterGui/client/pursuitMovementGuard.client.luau (NEW),
+Server/game/misc/pursuitBridge.luau (modified),
+Server/game/misc/pursuitBridge/pursuitCharacter.luau (modified),
+docs/CACHE.md, docs/LEARNING.md, GUIA_SESION18.md.
+Download: download/sesion18-golpe-congela-a-dante.zip.
+
+### 17.5 Acceptance test (user — see GUIA_SESION18.md)
+1. Apply zip → Play. Select Dante → after ~3 s: Diagnóstico line (now with
+   JumpPower + tags). Walk (WASD) → walks; Shift → runs at 30.
+2. THE test: let the exe (or clone) HIT Dante → after the stun wears off he
+   MUST be able to walk again within ~0.5 s (console may print
+   "[PursuitCore] Post-stun de Dante: WalkSpeed restaurado..." and/or the
+   client guard's "WalkSpeed estaba en 0... restaurado").
+3. While pressing keys and NOT moving (if it ever happens): the
+   "Diagnóstico de teclado" line prints every 5 s — copy it to the chat.
+4. If controls were being disabled by the copied InputControl: warn
+   "ControlModule REACTIVADO (estaba DESACTIVADO...)" — then patch/remove the
+   Disable() call in the user's ReplicatedStorage.CharacterMovesets.
+   InputControl copy (still never seen in any dump).

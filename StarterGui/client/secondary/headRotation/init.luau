@@ -62,16 +62,9 @@ v0.setHeadRotation = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) --[[ Line
         if v32 == v3 then
             v17:Disconnect()
             v17 = nil
-            -- [SESION 17 — PURSUITCORE] rigs R15 anidados (Dante) no tienen
-            -- "torso"/"head" R6: sin timeout este closure quedaba colgado para
-            -- siempre (infinite yield). Sin esas partes no hay rotacion de cabeza
-            -- TD (el rig visible la gestiona con sus propios CharScripts).
-            local l_torso_0 = v3:FindFirstChild("torso") or v3:WaitForChild("torso", 3)
-            local l_head_0 = v3:FindFirstChild("head") or v3:WaitForChild("head", 3)
-            if not l_torso_0 or not l_head_0 then
-                return
-            end
-            local _ = l_head_0
+            local l_torso_0 = v3:WaitForChild("torso")
+            local l_head_0 = v3:WaitForChild("head")
+            local _ = v3:WaitForChild("head")
                         local l_head_2 = l_torso_0:FindFirstChild("main") and l_torso_0.main:FindFirstChild("head")
 
                         if not l_head_2 then

@@ -22,18 +22,6 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                 if v55 == v3 then
                         local v56 = v15.findCurrentCharacter(v3, v12)
                         local l_v7_FirstChild_0 = v7:FindFirstChild(v3.Name) -- Carpeta del jugador en DisplayPlayers
-                        -- [SESION 17 — PURSUITCORE] Los rigs R15 anidados (Dante) NO
-                        -- tienen partes R6 (arm1..torso): el WaitForChild sin timeout
-                        -- colgaba este closure para siempre (infinite yield en consola
-                        -- y HUD de habilidades jamas creado ni liberado). Diseño
-                        -- aceptado desde Sesion 11: los PursuitCore NO usan el HUD de
-                        -- habilidades del TD (sus movimientos vienen del InputControl
-                        -- copiado). Salimos limpio: desconectar y devolver.
-                        if not v3:FindFirstChild("arm1") and not v3:FindFirstChild("torso") then
-                                v54:Disconnect()
-                                v54 = nil
-                                return
-                        end
                         local v58 = {
                                 arm1 = v3:WaitForChild("arm1"),
                                 arm2 = v3:WaitForChild("arm2"),

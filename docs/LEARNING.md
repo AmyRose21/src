@@ -472,3 +472,40 @@
 - [ ] Carry-over from S11-S16 pending lists: real Dante animation IDs,
       LMS stun-doubling hook, future pursuit characters = one REGISTRY entry
       + morphs list + dataStorage + ServerStorage model.
+
+### Session 18 (2026-12-23) — post-stun WalkSpeed=0 leftover ("keys don't move Dante")
+- User's push-evidence (clone's hits push him) was the key that DISPROVED
+  the anchored-family causes and pointed to WalkSpeed=0 + the movement.luau
+  velocity-forcer pinning him (forcer yields to LinearVelocity pushes =
+  knockback still works). LESSON: read symptom physics carefully — "pushable
+  but keys dead" = speed 0 or controls off, NEVER "anchored".
+- TD's stun restore is CLIENT-side by design (stunning.luau
+  removeStunEffects restores only AutoRotate; movement.luau listens to
+  stats.isStunned). Any character whose client chain is fragile (pursuit
+  grafts!) needs a server-side fallback: tag-removal hook = instant +
+  intro-safe (intro uses client-only canMove, never the tag).
+- stats (PlayerGui "stats" folder) attributes are CLIENT-readable but only
+  server-writable via gui.changePlayerStats; canMove/isStunned mirrors are
+  client-local (intro / shortcuts). A server guard CANNOT see canMove —
+  that's why the intro-aware floor MUST be client-side and the tag-based
+  restore can be server-side.
+- TEST HARNESS traps (cost ~4 debug rounds, all fixed):
+  1) fake os.clock starting at 0 silently eats every warn (throttle needs
+     now-lastWarn>5): start the fake clock >5 s AND advance enough per call
+     for time-based graces (1.5 s controls grace) to trigger;
+  2) LocalPlayer mock needs the PlayerScripts→PlayerModule chain for
+     getControls() to find anything;
+  3) every scenario step must reset ALL mutable state — a leaked "downed"
+     tag from step 5 faked a legit-hold exit for ALL later steps (the guard
+     was CORRECT; the test was wrong);
+  4) overriding print in a harness silences your own results — always keep
+     realprint and dump arrays at the end;
+  5) loadstring chunks DO share globals set by the main script in the luau
+     CLI (verified) — stub-then-loadstring is a viable way to run real
+     Roblox scripts in the sandbox.
+- luau binaries are NOT persistent (sandbox recycle) — re-download from
+  GitHub releases latest (luau-ubuntu.zip, works from sandbox), keep at
+  repo/tools/luau/ and copy into the NEXT clone if needed.
+- The S17 delivery zip (download/sesion17-*.zip) was still in download/ —
+  used it to byte-verify the S17 files before deciding NOT to re-ship them
+  (only bridge files + new script changed).

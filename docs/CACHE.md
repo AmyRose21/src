@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 21d — GOLDEN RULE: the character NEVER resets itself; healthBridge (our mirror) was the ONLY death writer in the whole game, every TD death wrote proxy.Health=0 -> Roblox respawned = brand-new humanoid on ANY character; mirror now never writes <=0; see §19.9)
+> Last updated: 2026-12-24 (Session 21e — death fixed (21d confirmed by user) but Dante's jump STILL broken after 4 fix attempts with a different culprit each time; shipped danteDebug.client.luau, a READ-ONLY live diagnostics system: HUD panel with the 13 jump gates + named culprit, timestamped event log, [DANTE-DEBUG] console prefix, F9 toggle, F8 copy-paste report; see §19.10)
 
 ---
 
@@ -1514,3 +1514,70 @@ Acceptance: any TD character (Sonic, Amy, anyone) dies by bleed-out ->
 body stays anchored on the floor in spectate, NO new humanoid, NO
 auto-respawn; Dante downed/revive flows keep working; the only resets are
 the player's own and the server's (round end).
+
+
+### 19.10 SESSION 21e (2026-12-24) — jump still broken: ship diagnostics, not a 5th guess (SHIPPED)
+User: "lo de morir ya esta arreglado pero el salto no. Hagamos algo: añade un
+sistema debug para el apartado de dante, para que este explique a detalle y
+te pueda decir lo que este informa." (Death/21d confirmed FIXED by the user.
+The jump has now failed through S21, S21b, S21c — each a DIFFERENT culprit:
+orphan canJump, post-stun JumpPower=0, stuck stats.isDead + UseJumpPower
+blind spot. A 5th blind fix would be guessing.)
+
+DELIVERABLE: StarterGui/client/danteDebug.client.luau — a READ-ONLY live
+diagnostics system for the jump. Read-only is the design constraint: after
+4 sessions of us WRITING to the character, the debug layer must be unable to
+change behavior; it only explains. It must never be required by anything.
+
+WHAT IT SHOWS (mapped 1:1 from the game's real decision chain):
+- HUD panel (ScreenGui "DanteDebugPanel", DisplayOrder 9000, draggable,
+  ResetOnSpawn=false, IgnoreGuiInset) visible ONLY when the character has
+  the "pursuitcore" tag. Verdict header: "SALTO OK — todas las compuertas
+  abiertas" (green) / "SALTO BLOQUEADO" (red).
+- The 13 GATES in the game's real order, each OK/XX + live value:
+  1 Health>0, 2 no legit tag (downed/stunned/dead/knocked/grabbed/ragdolled
+  — same set as the S18 guard, never invent tags), 3 HRP not Anchored,
+  4 stats.canMove~=false (intro freeze), 5-7 stats.isDead/isDowned/isStunned
+  false (the stuck-flag killers of S21c), 8 UseJumpPower true (S21c blind
+  spot), 9 JumpPower>0 (S21b), 10 stats.canJump true (S21 orphan), 11
+  HumanoidStateType.Jumping enabled (SetJumpCooldown's 1.8s cooldown),
+  12 on floor + no knockback child, 13 PlatformStand/Sit clear.
+  Below the list: ">>> CULPABLE: <gate> (<live value>)" — first failing gate.
+- Event log (ring buffer, 120 entries, timestamps): every jump signal, real
+  liftoff (Freefall within 0.5s of a Jumping signal = "DESPEGUE: salto real
+  ✔"), gate-snapshot transitions, stats.canJump/canMove/isDead/isDowned/
+  isStunned changes, JumpPower/UseJumpPower changes, knockback child added,
+  humanoid Died (flagged as possible golden-rule breach), character spawns.
+  All console lines carry the [DANTE-DEBUG] prefix.
+- FAILED-JUMP AUTO-DETECT: Jumping signal fired + all gates OK + 1s without
+  liftoff = the "sound plays but never leaves the ground" case -> prints the
+  full report automatically (throttled to 1 per 3s).
+- F9 toggles the panel, F8 prints the full report (one line per gate +
+  culprit + last events) formatted for copy-paste into chat.
+
+KEYS: reads stats via PlayerGui:FindFirstChild("stats") (may appear late —
+reconnects via PlayerGui.ChildAdded); wiring per character (CharacterAdded)
+and per Humanoid (ChildAdded if Humanoid not yet present); the main loop is
+pcall-wrapped (an internal error can NEVER break the game — S17/S18 lesson).
+
+ROJO MAPPING: added to GuardiaSoulHub.project.json under
+StarterGui.client.danteDebug -> StarterGui/client/danteDebug.client.luau.
+
+VERIFICATION: luau-compile OK; harness work/rt21c/run_tests_21e.luau 24
+checks GREEN — 12 scenarios, each historical bug produces its correct named
+culprit (S21 orphan canJump -> gate 10, S21b post-stun JumpPower=0 -> gate
+9, S21c stuck isDead -> gate 5, S21c UseJumpPower=false -> gate 8, Jumping
+state off -> gate 11) plus legit holds (downed tag, anchored torture, intro
+canMove) reported at the RIGHT gate, knockback, death (golden rule), air,
+and healthy-jump. All 21c/21d harnesses still green (36 checks).
+
+S21e zip: StarterGui/client/danteDebug.client.luau,
+GuardiaSoulHub.project.json, docs/CACHE.md, docs/LEARNING.md,
+GUIA_SESION21E.md. Rollback = delete danteDebug.client.luau + revert
+project.json (nothing depends on it).
+
+Acceptance (user-side): select Dante -> panel appears top-left, "SALTO OK"
+while healthy; press Space -> log "Salto intentado" + "DESPEGUE: salto real
+✔"; get hit by EXE/downed -> gates flip red live with the named culprit;
+jump fails with all gates OK -> console auto-prints the report; F8 anytime
+for the report; paste it to me and the culprit line ends the guessing.

@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-24 (Session 21d)
+> Last updated: 2026-12-24 (Session 21e)
 
 ---
 
@@ -655,3 +655,25 @@
   was replaced by one line — never write <=0. When a new invariant subsumes
   an older special case, delete the special case (the S16 comment block
   claiming "respawn automático de Roblox" was the original wrong model).
+
+
+### Session 21e (2026-12-24) — after 4 different culprits, ship observability
+- When the SAME symptom survives multiple root-cause-verified fixes, stop
+  shipping fix #5 blind. The jump failed through S21 (orphan canJump), S21b
+  (post-stun JumpPower=0), S21c (stuck isDead + UseJumpPower blind spot) —
+  each fix was correct for ITS bug and the jump still fails. The next move
+  is an instrument that names the failing gate IN THE LIVE GAME, because the
+  user can test and we cannot.
+- The debug layer must be strictly READ-ONLY and optional: after sessions of
+  writing to the character, the observer cannot perturb the observed. No
+  writes to Humanoid/stats, pcall-wrapped loop, delete-to-rollback, nothing
+  may depend on it. An instrument that can heal can also break.
+- Mirror the game's REAL decision chain, not our model of it: the 13 gates
+  are read in the exact order default.luau (SetJumpCooldown), movement
+  chains and the S18 guard evaluate them. Same LEGIT_TAGS set as the guard —
+  never invent state names in a diagnostic tool.
+- UX of a diagnostic for a non-programmer: big verdict first (SALTO OK /
+  SALTO BLOQUEADO), then ONE named culprit line (">>> CULPABLE: ..."), plain
+  Spanish, a copy-paste report (F8) they can hand back, and auto-report on
+  the exact failure signature (jump signal + gates OK + no liftoff). The
+  report must arrive without the user needing to know it exists.

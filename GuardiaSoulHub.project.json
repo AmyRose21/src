@@ -31,6 +31,9 @@
 			"client": {
 				"SoulLogClient": {
 					"$path": "StarterGui/client/SoulLogClient.client.luau"
+				},
+				"danteDebug": {
+					"$path": "StarterGui/client/danteDebug.client.luau"
 				}
 			}
 		}

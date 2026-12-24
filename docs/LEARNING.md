@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-23 (Session 17)
+> Last updated: 2026-12-24 (Session 19)
 
 ---
 
@@ -509,3 +509,39 @@
 - The S17 delivery zip (download/sesion17-*.zip) was still in download/ —
   used it to byte-verify the S17 files before deciding NOT to re-ship them
   (only bridge files + new script changed).
+
+
+### Session 19 (2026-12-24) — adapted GameModules + the local-shadow trap
+- USER'S CLARITY LOCK (recurring, honor it): PursuitCore = minimalist version
+  of this game's lineage. Port = ADAPT THE TD EQUIVALENT, never reinvent; and
+  R6-sized limits (clamps, fixed studs) do not apply to the bigger pursuit
+  rigs. The movesets themselves are NEVER edited — user copies them as-is.
+- The movesets' true runtime deps (from the REAL dump files, not guesses):
+  HitboxModule.createHitbox (returns a PART whose .Parent is the victim model
+  — moveset does damagemodule.Stun(v4.Parent,...)), DamageModule.Stun,
+  AnimHandler.LoadAnimation (prefers same-named Animation inside the rig!),
+  StatusEffectIndicators.Add/Remove, GameData.UserStacks.<Char>.Value (stack
+  scaling: 1.5 - 0.1*(stacks-1)), Stats.Variables/<declared per-move>, and the
+  copied InputControl needs PlayerGui.GameGUI (line 7!) with AbilityFrame.
+  Ability template + JumpCooldown.LocalScript.Event + ExtraControls.Drop —
+  a GUI the TD client never had: provisioned si-falta (respect user's copy).
+- ONE damage path discipline: adapted DamageModule fires the SAME
+  "pursuitDamageRequested" signal the bridge's DealDamage uses (hitReg
+  listener = official TD chain); stun goes through the SAME official
+  ApplyStun. Zero parallel systems -> no double-damage/double-stun bugs.
+- HARNESS TRAP #1 (cost several debug rounds): in the luau CLI, `local game =
+  {...}` followed by `game = game` assigns the LOCAL (shadowing), so
+  loadstring chunks never see the global -> "attempt to index nil". Same trap
+  with `workspace`. FIX: name mocks differently (mockGame, mockWorkspace) and
+  assign the GLOBAL from the differently-named local. Probe with a tiny
+  loadstring("return game ~= nil") before blaming the module.
+- HARNESS TRAP #2: luau CLI has NO io library and require() isolates module
+  env (mock globals invisible inside required files) — but loadstring chunks
+  DO share globals. So: inline module sources as string literals (generated
+  harness), execute via loadstring. typeof() must be overridden to honor mock
+  markers (_robloxType) for CFrame/Vector3 checks; mock IsA needs a BasePart
+  alias table (Part/MeshPart are BasePart in Roblox but not string-equal);
+  Players and characters must be PARENTED (module checks player.Parent and
+  victimModel.Parent); Humanoid mock needs Health + TakeDamage.
+- luau binaries re-downloaded (sandbox recycle confirmed again): keep at
+  work/td/tools/luau/, download from luau-lang releases (luau-ubuntu.zip).

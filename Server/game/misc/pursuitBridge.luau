@@ -871,6 +871,53 @@ local function provisionFromMovesets(statsFolder: Instance, teamFolderName: stri
 			end
 		end
 	end
+
+	-- [SESION 19] Variables por moveset (fuente de verdad: el propio moveset)
+	-- Los movesets reales declaran Stats.Variables = { {name, type, default} } y el
+	-- juego original creaba cada valor en Stats.Variables (Dante: Wingbeat ->
+	-- WingbeatJump/WingbeatReady, leidas por el InputControl y el moveset mismo).
+	-- Requerimos el moveset para leer su tabla Stats (la rama server de los
+	-- movesets de PursuitCore NO ejecuta efectos al requerir: devuelven la tabla
+	-- {Stats, Function}; pcall contiene cualquier excepcion futura y solo se
+	-- perderian LAS variables de ese moveset, nunca el attach).
+	local variables = statsFolder:FindFirstChild("Variables")
+	if not variables then
+		variables = Instance.new("Folder")
+		variables.Name = "Variables"
+		variables.Parent = statsFolder
+	end
+	for _, child in ipairs(charFolder:GetChildren()) do
+		if child:IsA("ModuleScript") and child.Name ~= "init" then
+			local ok, moveset = pcall(function()
+				return require(child)
+			end)
+			if ok and type(moveset) == "table" and type(moveset.Stats) == "table"
+				and type(moveset.Stats.Variables) == "table" then
+				for _, variableSpec in ipairs(moveset.Stats.Variables) do
+					if type(variableSpec) == "table" and type(variableSpec[1]) == "string" then
+						local varName = variableSpec[1]
+						local varType = variableSpec[2]
+						local default = variableSpec[3]
+						if not variables:FindFirstChild(varName) then
+							local inst: Instance
+							if varType == "Bool" then
+								inst = Instance.new("BoolValue")
+								;(inst :: any).Value = default == true
+							elseif varType == "Number" then
+								inst = Instance.new("NumberValue")
+								;(inst :: any).Value = type(default) == "number" and default or 0
+							else
+								inst = Instance.new("StringValue")
+								;(inst :: any).Value = type(default) == "string" and default or ""
+							end
+							inst.Name = varName
+							inst.Parent = variables
+						end
+					end
+				end
+			end
+		end
+	end
 end
 
 function statsProvider.attach(player: Player, teamFolderName: string, charDisplayName: string)
@@ -1383,8 +1430,9 @@ local REMOTE_EVENTS = {
 }
 local REMOTE_FUNCTIONS = { "MakeHitbox" }
 
+-- [SESION 19] DEALDAMAGE_RANGE removed: fixed 25-stud cap was an R6-sized
+-- guard; PursuitCore bodies are larger and their move volumes define range.
 local DEALDAMAGE_COOLDOWN = 0.25
-local DEALDAMAGE_RANGE = 25
 local DAMAGE_MIN, DAMAGE_MAX = 0, 10000
 
 local lastDealDamage = {} -- [player.UserId] = clock
@@ -1490,6 +1538,34 @@ function host.init()
                 roundType.Parent = gameData
         end
 
+        -- [SESION 19] GameData.UserStacks ==========================================
+        -- Los movesets reales de Dante leen game.ReplicatedStorage.GameData.
+        -- UserStacks:FindFirstChild("Dante").Value (los stacks por personaje que
+        -- acumula el jugador, usados para REDUCIR el stun por golpes repetidos:
+        -- v18 = 1.5 - 0.1 * (UserStacks.Dante - 1)). El original la creaba el
+        -- server al registrar al personaje; aqui, si-falta, una entrada por
+        -- personaje PursuitCore del REGISTRO con valor 1 (= primera partida, sin
+        -- stacks: stun completo). Cero impacto en personajes TD.
+        if not gameData:FindFirstChild("UserStacks") then
+                local userStacks = Instance.new("Folder")
+                userStacks.Name = "UserStacks"
+                userStacks.Parent = gameData
+        end
+        do
+                local userStacks = gameData:FindFirstChild("UserStacks")
+                local standard = Registry.pursuitStandard
+                if userStacks and standard and standard.REGISTRY then
+                        for regName, _ in pairs(standard.REGISTRY) do
+                                if not userStacks:FindFirstChild(regName) then
+                                        local stackValue = Instance.new("IntValue")
+                                        stackValue.Name = regName
+                                        stackValue.Value = 1
+                                        stackValue.Parent = userStacks
+                                end
+                        end
+                end
+        end
+
         -- Teams the copied modules read (AutoAssignable off = zero TD impact)
         local TeamsService = game:GetService("Teams")
         for _, teamName in ipairs({ "Terminator", "Users", "Zombies" }) do
@@ -1546,13 +1622,21 @@ function host.connectMakeHitbox()
                 if typeof(size) ~= "Vector3" or typeof(offset) ~= "CFrame" or typeof(range) ~= "number" then
                         return nil
                 end
-                -- sanity clamps (anti-exploit): size 0.1..30 per axis, range 0..60
-                size = Vector3.new(
-                        math.clamp(size.X, 0.1, 30),
-                        math.clamp(size.Y, 0.1, 30),
-                        math.clamp(size.Z, 0.1, 30)
-                )
-                range = math.clamp(range, 0, 60)
+                -- [SESION 19] SIN clamps R6: los personajes de PursuitCore son
+                -- cuerpos MAS GRANDES (rig R15 con Hurtbox 3x6x3, Wingbeat
+                -- pide volumenes 7.5x7x7.5): el tamaño y el rango que trae
+                -- cada moveset se respetan TAL CUAL. Anti-exploit basico
+                -- conservado: valores finitos y positivos (NaN/inf rechazados),
+                -- pero NINGUN tope superior pensado para cuerpos R6 chicos.
+                if size.X ~= size.X or size.Y ~= size.Y or size.Z ~= size.Z then
+                        return nil -- NaN guard
+                end
+                if size.X <= 0 or size.Y <= 0 or size.Z <= 0 then
+                        return nil
+                end
+                if range ~= range or range < 0 then
+                        return nil
+                end
 
                 local rootPart = character:FindFirstChild("HumanoidRootPart")
                 if not rootPart or not rootPart:IsA("BasePart") then
@@ -1689,10 +1773,18 @@ function host.connectDealDamage()
                         if not victimRoot or not victimRoot:IsA("BasePart") then
                                 continue
                         end
-                        -- range guard between attacker and victim
-                        if (victimRoot.Position - attackerRoot.Position).Magnitude > DEALDAMAGE_RANGE then
-                                continue
-                        end
+                        -- [SESION 19] Range guard adaptado a cuerpos PursuitCore:
+                        -- el tope fijo de 25 studs era pensado para cuerpos R6
+                        -- chicos; los rigs PursuitCore son mayores y sus armas
+                        -- vuelan mas lejos (Wingbeat golpea a distancia del
+                        -- salto). El rango REAL es el del propio hitbox (la
+                        -- parte ya esta soldada al atacante): se respeta el
+                        -- volumen que el moveset pidio. Se conserva un piso
+                        -- anti-exploit generoso: hitbox VALIDO debe tocar a la
+                        -- victima (el overlap ya lo garantiza) — se elimina
+                        -- solo el tope fijo R6.
+                        -- (Sin tope fijo: victimas = las que el overlap del
+                        --  hitbox del atacante realmente contiene.)
 
                         signal:Fire(player, model, damage)
                 end
@@ -1707,6 +1799,7 @@ function host.ensureLobbyGUI(player: Player, selectedUser: string)
         if not player or not player.Parent then
                 return
         end
+        local UserInputService = game:GetService("UserInputService")
         local playerGui = player:FindFirstChild("PlayerGui")
         if not playerGui then
                 return
@@ -1734,6 +1827,126 @@ function host.ensureLobbyGUI(player: Player, selectedUser: string)
         ensureValue(lobbyGUI, "StringValue", "SelectedUser", selectedUser)
         ensureValue(lobbyGUI, "StringValue", "SelectedTermi", "")
         ensureValue(lobbyGUI, "StringValue", "Device", "Computer")
+        -- [SESION 19] InputControl mobile check: el copiado lee
+        -- LobbyGUI.Device.Value ("Mobile" activa el frame movil en los
+        -- ClickPrompt de los movesets de punteria). TD no lo escribia nunca,
+        -- asi que los prompts solo mostraban su mitad desktop: ahora, si-falta,
+        -- reflejamos el touch real del jugador (el original lo llenaba su
+        -- LobbyGUI propio en el juego fuente).
+        local Device = lobbyGUI:FindFirstChild("Device")
+        if Device and Device:IsA("StringValue") and Device.Value == "Computer" then
+                local touchAvailable = UserInputService.TouchEnabled
+                        and not UserInputService.KeyboardEnabled
+                if touchAvailable then
+                        Device.Value = "Mobile"
+                end
+        end
+end
+
+-- [SESION 19] GameGUI si-falta para el InputControl copiado =====================
+-- El InputControl de PursuitCore (linea 7) hace gui = player.PlayerGui.GameGUI y
+-- clona gui.AbilityFrame.Ability para cada movimiento; tambien lee
+-- GameGUI.JumpCooldown.LocalScript.Event y AbilityFrame.ExtraControls.Drop. Los
+-- jugadores de TD NO tienen GameGUI (su HUD es otro). Si el usuario copia el
+-- GameGUI original de PursuitCore, respetamos el suyo (si-falta, NUNCA tocamos
+-- lo que ya existe); si no existe, provisionamos la estructura MINIMA que el
+-- InputControl necesita para no errorar: ScreenGui > AbilityFrame {Ability
+-- (template con Icon/Keybind/click/Splatter), ExtraControls > Drop (TextButton)},
+-- JumpCooldown con su LocalScript.Event (BindableEvent). El template es
+-- funcional (los botones aparecen y cuentan cooldown via clone.Text/Icon).
+-- Llamado por host.attachPlayer para CADA jugador morpheado (idempotente).
+local function ensureGameGUI(player: Player)
+        if not player or not player.Parent then
+                return
+        end
+        local playerGui = player:FindFirstChild("PlayerGui")
+        if not playerGui then
+                return
+        end
+        local existing = playerGui:FindFirstChild("GameGUI")
+        if existing then
+                return -- el usuario copio el GameGUI real de PursuitCore: respetar
+        end
+
+        local screenGui = Instance.new("ScreenGui")
+        screenGui.Name = "GameGUI"
+        screenGui.ResetOnSpawn = false
+
+        local abilityFrame = Instance.new("Frame")
+        abilityFrame.Name = "AbilityFrame"
+        abilityFrame.BackgroundTransparency = 1
+        abilityFrame.Size = UDim2.new(1, 0, 1, 0)
+        abilityFrame.Parent = screenGui
+
+        -- template "Ability" (lo que el InputControl clona por movimiento)
+        local template = Instance.new("TextButton")
+        template.Name = "Ability"
+        template.Visible = false
+        template.BackgroundTransparency = 1
+        template.Size = UDim2.new(0, 90, 0, 90)
+        template.Text = ""
+        local icon = Instance.new("ImageLabel")
+        icon.Name = "Icon"
+        icon.Size = UDim2.new(1, 0, 1, 0)
+        icon.BackgroundTransparency = 1
+        icon.Parent = template
+        local abilityName = Instance.new("TextLabel")
+        abilityName.Name = "AbilityName"
+        abilityName.BackgroundTransparency = 1
+        abilityName.Size = UDim2.new(1, 0, 0, 16)
+        abilityName.Position = UDim2.new(0, 0, 1, 0)
+        abilityName.Text = ""
+        abilityName.TextSize = 12
+        abilityName.TextColor3 = Color3.new(1, 1, 1)
+        abilityName.Parent = template
+        local keybind = Instance.new("TextLabel")
+        keybind.Name = "Keybind"
+        keybind.BackgroundTransparency = 1
+        keybind.Size = UDim2.new(1, 0, 0, 14)
+        keybind.Text = ""
+        keybind.TextSize = 12
+        keybind.TextColor3 = Color3.new(1, 1, 1)
+        keybind.Parent = template
+        local splatter = Instance.new("Frame")
+        splatter.Name = "Splatter"
+        splatter.BackgroundTransparency = 1
+        splatter.Size = UDim2.new(1, 0, 1, 0)
+        splatter.Parent = template
+        local click = Instance.new("Sound")
+        click.Name = "click"
+        click.Parent = template
+        template.Parent = abilityFrame
+
+        -- ExtraControls.Drop (boton de soltar objeto cargado)
+        local extra = Instance.new("Frame")
+        extra.Name = "ExtraControls"
+        extra.BackgroundTransparency = 1
+        extra.Size = UDim2.new(1, 0, 1, 0)
+        extra.Visible = false
+        extra.Parent = abilityFrame
+        local drop = Instance.new("TextButton")
+        drop.Name = "Drop"
+        drop.Text = "Drop"
+        drop.Size = UDim2.new(0, 60, 0, 24)
+        drop.Parent = extra
+
+        -- JumpCooldown con su LocalScript.Event (BindableEvent) + Timer
+        local jumpCd = Instance.new("Frame")
+        jumpCd.Name = "JumpCooldown"
+        jumpCd.BackgroundTransparency = 1
+        jumpCd.Size = UDim2.new(0, 50, 0, 50)
+        jumpCd.Parent = screenGui
+        local cdScript = Instance.new("LocalScript")
+        cdScript.Name = "LocalScript"
+        cdScript.Parent = jumpCd
+        local cdEvent = Instance.new("BindableEvent")
+        cdEvent.Name = "Event"
+        cdEvent.Parent = cdScript
+        local cdTimer = Instance.new("NumberValue")
+        cdTimer.Name = "Timer"
+        cdTimer.Parent = cdScript
+
+        screenGui.Parent = playerGui
 end
 
 function host.attachPlayer(player: Player, tdName: string, displayName: string)
@@ -1751,6 +1964,8 @@ function host.attachPlayer(player: Player, tdName: string, displayName: string)
         character:SetAttribute("PursuitTeam", "Users")
 
         host.ensureLobbyGUI(player, displayName)
+        -- [SESION 19] GameGUI si-falta (el InputControl copiado lo necesita)
+        ensureGameGUI(player)
 end
 
 function host.detachPlayer(player: Player)
@@ -1763,6 +1978,7 @@ end
 Players.PlayerRemoving:Connect(function(player)
         lastDealDamage[player.UserId] = nil
 end)
+
 
 -- [FIX SESION 12] Dummies del escenario de seleccion ==========================
 -- El cliente del TD (selection/init.luau -> setSelectionDummy) clona

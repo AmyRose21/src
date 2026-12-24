@@ -16,16 +16,14 @@ local dataTable = {
                         "amy", "cream", "sally", 
                         "shadow", "rouge", "metalsonic",
                         "silver", "blaze", "sonic", "amylegacy", "amyrosefrontier", "vanilla", "fiona", "maria", "whisper",     
-                        "tangle", "amyspectr", "sallyspect", "lilac",
-                        "dante" -- [NUEVO: PURSUITCORE] Dante (findCurrentCharacter lo necesita)
+                        "tangle", "amyspectr", "sallyspect", "lilac"
                 }, 
 
                 survivors = {
                         "tails", "knuckles", "eggman",
                         "amy", "cream", "sally",
                         "shadow", "rouge", "metalsonic",
-                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy",
-                        "dante" -- [NUEVO: PURSUITCORE] Dante en el carrusel de seleccion
+                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy"
                 }, 
 
                 exes = {
@@ -83,8 +81,6 @@ local dataTable = {
                 amylegacy = { -0.2, 34, 16, 50 }, 
 
                 amyrosefrontier = { -0.2, 21, 6, 22 },
-
-                dante = { -0.2, 16, 6, 30 }, -- [NUEVO: PURSUITCORE] fiel al origen: Walk 16 / Run 30 (CharacterDescriptions). Jump 6 como el resto. El rig visible lo animan los CharScripts copiados; esta entrada alimenta al proxy invisible + al carrusel.
         }, 
 
         mobileButtons = {
@@ -271,8 +267,6 @@ local dataTable = {
                 sallyspect = { 132270169506652, 89776928421990, 77436716531210, 119693913286935 }, 
                 
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
-
-        dante = { 93128054651045, 13456497554, 93128054651045, 13456497554 }, -- [NUEVO: PURSUITCORE] iconos oficiales de Dante (Quick Swing / Wingbeat, del juego de origen)
         }, 
 
         characterIconStats = {
@@ -877,14 +871,9 @@ local dataTable = {
                 sonicPeelOut = 18520324476,   -- Mismo icono que Shadow Boost (temporal)
 
                 -- vanilla
-                vanillaGrab = 11112462748,
-
-                -- dante [NUEVO: PURSUITCORE] iconos oficiales del juego de origen
-                -- (CharacterDescriptions.luau: Quick Swing / Wingbeat)
-                danteQuickSwing = 93128054651045,
-                danteWingbeat = 13456497554
-
-
+                vanillaGrab = 11112462748
+                
+                
         }, 
 
         animations = {
@@ -1411,24 +1400,6 @@ local dataTable = {
                         dead = { 119860625469763 },
                         stunned = { 120901300892348 },
                         hallucinating = { 121608455022003 }
-                },
-
-                dante = {
-                        -- [NUEVO: PURSUITCORE] Placeholders en 0 = "sin animacion TD":
-                        -- el rig visible de Dante lo animan los CharScripts copiados de
-                        -- PursuitCore (script.Parent = rig). Si quieres animar tambien el
-                        -- proxy o el dummy de seleccion, rellena con IDs reales de tu copia.
-                        idle = { 0, 0, 0 },
-                        walk = { 0, 0, 0 },
-                        run = { 0, 0, 0, 0 }, -- [SESION 17] 4o placeholder (exeRun): la tabla TD lee run[1..4]; con 3, exeRun quedaba nil
-                        jump = { 0 },
-                        fall = { 0 },
-                        land = { 0 },
-                        grabbed = { 0 },
-                        downed = { 0, 0 },
-                        dead = { 0 },
-                        stunned = { 0 },
-                        hallucinating = { 0 }
                 }
         },
 

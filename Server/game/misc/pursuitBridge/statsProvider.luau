@@ -85,6 +85,51 @@ local function provisionFromMovesets(statsFolder: Instance, teamFolderName: stri
 			end
 		end
 	end
+
+	-- [SESION 19] Variables por moveset (fuente de verdad: el propio moveset)
+	-- Los movesets reales declaran Stats.Variables = { {name, type, default} } y el
+	-- juego original creaba cada valor en Stats.Variables (Dante: Wingbeat ->
+	-- WingbeatJump/WingbeatReady, leidas por el InputControl y el moveset mismo).
+	-- pcall contiene cualquier excepcion futura: solo se perderian las variables
+	-- de ese moveset, nunca el attach.
+	local variables = statsFolder:FindFirstChild("Variables")
+	if not variables then
+		variables = Instance.new("Folder")
+		variables.Name = "Variables"
+		variables.Parent = statsFolder
+	end
+	for _, child in ipairs(charFolder:GetChildren()) do
+		if child:IsA("ModuleScript") and child.Name ~= "init" then
+			local ok, moveset = pcall(function()
+				return require(child)
+			end)
+			if ok and type(moveset) == "table" and type(moveset.Stats) == "table"
+				and type(moveset.Stats.Variables) == "table" then
+				for _, variableSpec in ipairs(moveset.Stats.Variables) do
+					if type(variableSpec) == "table" and type(variableSpec[1]) == "string" then
+						local varName = variableSpec[1]
+						local varType = variableSpec[2]
+						local default = variableSpec[3]
+						if not variables:FindFirstChild(varName) then
+							local inst: Instance
+							if varType == "Bool" then
+								inst = Instance.new("BoolValue")
+								;(inst :: any).Value = default == true
+							elseif varType == "Number" then
+								inst = Instance.new("NumberValue")
+								;(inst :: any).Value = type(default) == "number" and default or 0
+							else
+								inst = Instance.new("StringValue")
+								;(inst :: any).Value = type(default) == "string" and default or ""
+							end
+							inst.Name = varName
+							inst.Parent = variables
+						end
+					end
+				end
+			end
+		end
+	end
 end
 
 function statsProvider.attach(player: Player, teamFolderName: string, charDisplayName: string)

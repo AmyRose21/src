@@ -411,15 +411,7 @@ end
 function default.setTiltingSystem(v126, v127, v128, v129, v130)
         v128:GetInstanceAddedSignal("morphed"):Connect(function(v131)
                 if v131 == v126 then
-                        -- [SESION 17 — PURSUITCORE] rigs R15 anidados (Dante) sin
-                        -- "torso" R6: timeout + salida limpia (sin sistema de
-                        -- inclinacion para ellos; el rig visible lo animan sus
-                        -- propios scripts). Antes: infinite yield eterno AQUI.
-                        local l_torso_folder_0 = v126:FindFirstChild("torso") or v126:WaitForChild("torso", 3)
-                        local l_torso_0 = l_torso_folder_0 and (l_torso_folder_0:FindFirstChild("torso") or l_torso_folder_0:WaitForChild("torso", 3)) or nil
-                        if not l_torso_0 then
-                                return
-                        end
+                        local l_torso_0 = v126:WaitForChild("torso"):WaitForChild("torso")
 
                         -- [BÚSQUEDA ROBUSTA DE MOTOR6D 'main']:
                         -- Evita congelamiento infinito tanto en Rigs clásicos como en Rigs modernos (torso > Torso > main)
@@ -538,8 +530,7 @@ function default.SetJumpCooldown(v148, v149, v150)
                                 local cs = game:GetService("CollectionService")
                                 if cs:HasTag(char, "rouge") or cs:HasTag(char, "eggman") or cs:HasTag(char, "cream")
                                         or cs:HasTag(char, "tails") or cs:HasTag(char, "shadow") or cs:HasTag(char, "sonic")
-                                        or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona")
-                                        or cs:HasTag(char, "dante") then -- [NUEVO: PURSUITCORE] Dante salta libre (fiel al origen; sin cooldown de salto del TD)
+                                        or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona") then
                                         keepJumpActive = true
                                 end
                         end

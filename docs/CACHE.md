@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-23 (Session 18 — "las teclas no mueven a Dante": post-stun WalkSpeed=0 leftover found & fixed (client watchdog + server hook); see §17)
+> Last updated: 2026-12-24 (Session 19 — Dante's REAL movesets runtime: adapted GameModules shipped, R6 clamps removed, GameGUI si-falta; see §18)
 
 ---
 
@@ -1095,3 +1095,120 @@ Download: download/sesion18-golpe-congela-a-dante.zip.
    "ControlModule REACTIVADO (estaba DESACTIVADO...)" — then patch/remove the
    Disable() call in the user's ReplicatedStorage.CharacterMovesets.
    InputControl copy (still never seen in any dump).
+
+---
+
+## 18. SESSION 19 (2026-12-24) — Dante's REAL movesets runtime: adapted GameModules + no R6 clamps (SHIPPED)
+
+> User's framing (locked): PursuitCore is a minimalist version of this same
+> game lineage — so mechanics ADAPT to their TD equivalent (never reinvented),
+> and size/range restrictions designed for small R6 bodies must NOT apply to
+> the larger PursuitCore rigs ("the hip / model is bigger, so pursuit ones
+> shouldn't be affected by the restriction"). Scope: ONLY what the copied
+> movesets need to run without erroring.
+
+### 18.1 What shipped (4 NEW files + 3 modified + docs)
+- **StarterGui/GameModules/AnimHandler.luau** (NEW): adapted AnimHandler.
+  LoadAnimation(humanoid, anim) same signature; prefers same-named Animation
+  INSIDE the rig (recursive; Dante's rig stores anim children directly, not in
+  an "Animations" folder); creates Animator if missing; pcall-wrapped.
+- **StarterGui/GameModules/HitboxModule.luau** (NEW): adapted createHitbox.
+  Server-side overlap (GetPartsInPart) with the EXACT volume the moveset asked
+  (no R6 clamps: 4x5x6 quick swing, 7.5x7x7.5 wingbeat materialize as-is);
+  returns the victim's Hurtbox part (v4.Parent = victim model -> moveset does
+  damagemodule.Stun(v4.Parent...)); victim filter = killer-side only
+  (exe/minion/decoy tags, alive, no iframes/invincibility/dead/downed);
+  attacker self-parts never hit; createRadius kept for compat.
+- **StarterGui/GameModules/DamageModule.luau** (NEW): adapted Stun/Damage.
+  Stun -> TD official route stunning.ApplyStun(victimPlayer, duration) (the
+  bridge's statsProvider already mirrors Stats.StunTime <-> tag "stunned" both
+  ways, so copied movesets read what they expect); manual knockback ONLY as
+  fallback if official route unavailable. Damage -> fires the existing
+  "pursuitDamageRequested" signal (hitReg listener applies the official TD
+  chain: evasion -> shield -> temporalHealth -> health + wounds) — one single
+  damage path with the bridge's DealDamage. Killer-side guard inside.
+  ToggleRagdoll = documented no-op (Dante movesets never use it; TD has its own
+  knock/ragdoll systems). DataManager award calls stay no-op via existing stub.
+- **StarterGui/GameModules/StatusEffectIndicators.luau** (NEW): same
+  AddStatusEffectIndicator/RemoveStatusEffect signatures; TD has no GameGUI so
+  it prints diagnostics ONLY in Studio (zero runtime cost); if the user ever
+  copies the real GameGUI, it writes the status child si-falta.
+- **pursuitBridge.luau + pursuitHost.luau (BOTH editions) + statsProvider.luau**:
+  1. provisionFromMovesets now ALSO reads each move's Stats.Variables
+     ({{name,type,default}}) and creates the values in Stats.Variables —
+     Wingbeat's WingbeatJump/WingbeatReady existed as VALUES before, but the
+     moveset-declared Variables are now provisioned from the moveset itself
+     (require'd inside pcall; Dante movesets are pure {Stats, Function} tables,
+     safe at require time);
+  2. host.init provisions GameData.UserStacks si-falta (one IntValue=1 per
+     pursuit REGISTRY name — the movesets read UserStacks.Dante.Value for the
+     stack-scaling of stun: v18 = 1.5 - 0.1*(stacks-1));
+  3. ensureLobbyGUI now reflects touch devices: Device.Value="Mobile" when
+     TouchEnabled and no keyboard (copied InputControl + ClickPrompt UIs read
+     it; Wingbeat's prompt has a MobileFrame);
+  4. **ensureGameGUI(player) si-falta** (NEW, wired into attachPlayer): the
+     copied InputControl's line 7 does gui = player.PlayerGui.GameGUI and
+     clones AbilityFrame.Ability per move; reads JumpCooldown.LocalScript.Event
+     + ExtraControls.Drop. TD players have no GameGUI -> InputControl would die
+     at line 7. We provision a minimal functional one (Ability template with
+     Icon/AbilityName/Keybind/Splatter/click sound, ExtraControls>Drop,
+     JumpCooldown with LocalScript.Event BindableEvent + Timer NumberValue) —
+     if the user copies the real PursuitCore GameGUI it is respected untouched.
+  5. **R6 clamps REMOVED**: MakeHitbox OnServerInvoke no longer clamps size to
+     0.1..30/axis nor range to 0..60 (kept NaN/negative guards only);
+     DealDamage validator no longer enforces the fixed 25-stud attacker-victim
+     distance (the hitbox overlap itself defines who is hit — the volume the
+     move asked for IS the range). DEALDAMAGE_RANGE constant deleted.
+
+### 18.2 Why this is "adapt the equivalent", not a rewrite
+- The movesets themselves (Users/Dante/Quick Swing + Wingbeat + zombie
+  Leap/Swing from the dump) run UNMODIFIED — user copies them from their
+  PursuitCore Studio copy as-is (same as S11 guide step 4).
+- Every adapted module keeps the ORIGINAL signatures the movesets call:
+  createHitbox(player,size,offset,frames) -> part; DamageModule.Stun(victim,
+  duration, knockback, sourcePos, attacker); AnimHandler.LoadAnimation(humanoid,
+  anim); StatusEffectIndicators.Add/Remove; damage numbers route through ONE
+  TD chain (pursuitDamageRequested), stun routes through ONE official
+  ApplyStun. Nothing parallel invented.
+- Killer-side rule preserved: pursuit User moves only affect exe/minion/decoy
+  (TD hitReg's own rule for survivor attacks — mirrored in both DealDamage
+  validator and adapted modules).
+
+### 18.3 Verification (all green)
+- luau-compile (official binaries re-downloaded to work/td/tools/luau):
+  7/7 files OK (4 new GameModules + single-file bridge + statsProvider +
+  pursuitHost folder edition).
+- Runtime harness (work/rt19/run_tests.luau, sources inlined + loadstring with
+  mocked DataModel): 15/15 scenarios GREEN — Stun routes ApplyStun(1.5) to the
+  right player; garbage args safe; Damage fires signal(20) for exe and
+  REJECTS survivor; StatusEffects no-GameGUI safe; AnimHandler loads through
+  Animator + prefers rig-named Animation + nil-safe; HitboxModule returns exe
+  Hurtbox, filters iframes/survivor/self, garbage-safe.
+- Cross-surface check: Dante movesets' call surface = animmodule.LoadAnimation,
+  damagemodule.Stun, datamanager.AwardPointsAndXP, hitboxmodule.createHitbox,
+  statusmodule.AddStatusEffectIndicator/RemoveStatusEffect — all covered by the
+  adapted modules + existing stub.
+- ensureGameGUI structure checks: single-file & folder editions identical
+  (template/ExtraControls/JumpCooldown.Event/Timer).
+
+### 18.4 Session 19 zip contents (ONLY these)
+StarterGui/GameModules/AnimHandler.luau (NEW),
+StarterGui/GameModules/HitboxModule.luau (NEW),
+StarterGui/GameModules/DamageModule.luau (NEW),
+StarterGui/GameModules/StatusEffectIndicators.luau (NEW),
+Server/game/misc/pursuitBridge.luau (modified),
+Server/game/misc/pursuitBridge/statsProvider.luau (modified),
+Server/game/misc/pursuitBridge/pursuitHost.luau (modified),
+docs/CACHE.md, docs/LEARNING.md, GUIA_SESION19.md.
+
+### 18.5 Acceptance test (user — see GUIA_SESION19.md)
+1. Copy from your PursuitCore Studio: ReplicatedStorage.CharacterMovesets
+   (Users/Dante + InputControl with the S11 1-line PursuitTeam patch +
+   ServerRemote) — the GameModules folder: use THIS zip's adapted files
+   (do NOT copy the original GameModules over them).
+2. Play, select Dante: Quick Swing (E) stuns the EXE ~1s (cd 22; sounds + axe
+   fire/trail play from the rig); Wingbeat (Q) = camera-direction leap,
+   invulnerable indicator, hit terminator -> big stun + cd reduction.
+3. Moveset buttons render in the provisioned GameGUI (name/keybind/icon) and
+   count down as cooldowns tick. On a phone the ClickPrompt shows MobileFrame.
+4. If anything errors, the console lines prefixed [PursuitCore] pinpoint it.

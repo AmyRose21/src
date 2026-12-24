@@ -55,8 +55,9 @@ local REMOTE_EVENTS = {
 }
 local REMOTE_FUNCTIONS = { "MakeHitbox" }
 
+-- [SESION 19] DEALDAMAGE_RANGE removed: fixed 25-stud cap was an R6-sized
+-- guard; PursuitCore bodies are larger and their move volumes define range.
 local DEALDAMAGE_COOLDOWN = 0.25
-local DEALDAMAGE_RANGE = 25
 local DAMAGE_MIN, DAMAGE_MAX = 0, 10000
 
 local lastDealDamage = {} -- [player.UserId] = clock
@@ -162,6 +163,33 @@ function host.init()
                 roundType.Parent = gameData
         end
 
+        -- [SESION 19] GameData.UserStacks ==========================================
+        -- Los movesets reales de Dante leen GameData.UserStacks:FindFirstChild(
+        -- "Dante").Value (stacks por personaje para reducir stun por golpes
+        -- repetidos: v18 = 1.5 - 0.1 * (UserStacks.Dante - 1)). Si-falta: una
+        -- entrada por personaje PursuitCore del REGISTRO, valor 1 (sin stacks).
+        if not gameData:FindFirstChild("UserStacks") then
+                local userStacks = Instance.new("Folder")
+                userStacks.Name = "UserStacks"
+                userStacks.Parent = gameData
+        end
+        do
+                local userStacks = gameData:FindFirstChild("UserStacks")
+                local okStd, standard = pcall(function()
+                        return require(script.Parent:FindFirstChild("pursuitStandard"))
+                end)
+                if userStacks and okStd and standard and standard.REGISTRY then
+                        for regName, _ in pairs(standard.REGISTRY) do
+                                if not userStacks:FindFirstChild(regName) then
+                                        local stackValue = Instance.new("IntValue")
+                                        stackValue.Name = regName
+                                        stackValue.Value = 1
+                                        stackValue.Parent = userStacks
+                                end
+                        end
+                end
+        end
+
         -- Teams the copied modules read (AutoAssignable off = zero TD impact)
         local TeamsService = game:GetService("Teams")
         for _, teamName in ipairs({ "Terminator", "Users", "Zombies" }) do
@@ -218,13 +246,19 @@ function host.connectMakeHitbox()
                 if typeof(size) ~= "Vector3" or typeof(offset) ~= "CFrame" or typeof(range) ~= "number" then
                         return nil
                 end
-                -- sanity clamps (anti-exploit): size 0.1..30 per axis, range 0..60
-                size = Vector3.new(
-                        math.clamp(size.X, 0.1, 30),
-                        math.clamp(size.Y, 0.1, 30),
-                        math.clamp(size.Z, 0.1, 30)
-                )
-                range = math.clamp(range, 0, 60)
+                -- [SESION 19] SIN clamps R6: los personajes de PursuitCore son
+                -- cuerpos MAS GRANDES (rig R15 con Hurtbox 3x6x3, Wingbeat pide
+                -- volumenes 7.5x7x7.5): tamaño y rango del moveset se respetan
+                -- TAL CUAL. Anti-exploit basico conservado: finitos/positivos.
+                if size.X ~= size.X or size.Y ~= size.Y or size.Z ~= size.Z then
+                        return nil -- NaN guard
+                end
+                if size.X <= 0 or size.Y <= 0 or size.Z <= 0 then
+                        return nil
+                end
+                if range ~= range or range < 0 then
+                        return nil
+                end
 
                 local rootPart = character:FindFirstChild("HumanoidRootPart")
                 if not rootPart or not rootPart:IsA("BasePart") then
@@ -361,10 +395,11 @@ function host.connectDealDamage()
                         if not victimRoot or not victimRoot:IsA("BasePart") then
                                 continue
                         end
-                        -- range guard between attacker and victim
-                        if (victimRoot.Position - attackerRoot.Position).Magnitude > DEALDAMAGE_RANGE then
-                                continue
-                        end
+                        -- [SESION 19] Range guard adaptado a cuerpos PursuitCore:
+                        -- tope fijo 25 studs eliminado (medida R6): el rango real
+                        -- es el del volumen que el moveset pidio (el overlap del
+                        -- hitbox ya garantiza contacto); victimas = las que el
+                        -- hitbox del atacante realmente contiene.
 
                         signal:Fire(player, model, damage)
                 end
@@ -406,6 +441,19 @@ function host.ensureLobbyGUI(player: Player, selectedUser: string)
         ensureValue(lobbyGUI, "StringValue", "SelectedUser", selectedUser)
         ensureValue(lobbyGUI, "StringValue", "SelectedTermi", "")
         ensureValue(lobbyGUI, "StringValue", "Device", "Computer")
+        -- [SESION 19] InputControl mobile check: el copiado lee
+        -- LobbyGUI.Device.Value ("Mobile" activa el frame movil en los
+        -- ClickPrompt de los movesets de punteria). Si-falta, reflejamos el
+        -- touch real del jugador.
+        local Device = lobbyGUI:FindFirstChild("Device")
+        if Device and Device:IsA("StringValue") and Device.Value == "Computer" then
+                local UserInputService = game:GetService("UserInputService")
+                local touchAvailable = UserInputService.TouchEnabled
+                        and not UserInputService.KeyboardEnabled
+                if touchAvailable then
+                        Device.Value = "Mobile"
+                end
+        end
 end
 
 function host.attachPlayer(player: Player, tdName: string, displayName: string)
@@ -423,6 +471,107 @@ function host.attachPlayer(player: Player, tdName: string, displayName: string)
         character:SetAttribute("PursuitTeam", "Users")
 
         host.ensureLobbyGUI(player, displayName)
+        -- [SESION 19] GameGUI si-falta (el InputControl copiado lo necesita)
+        host.ensureGameGUI(player)
+end
+
+-- [SESION 19] GameGUI si-falta para el InputControl copiado =====================
+-- El InputControl de PursuitCore (linea 7) hace gui = player.PlayerGui.GameGUI y
+-- clona gui.AbilityFrame.Ability para cada movimiento; tambien lee
+-- GameGUI.JumpCooldown.LocalScript.Event y AbilityFrame.ExtraControls.Drop. Los
+-- jugadores de TD NO tienen GameGUI (su HUD es otro). Si el usuario copio el
+-- GameGUI original de PursuitCore, respetamos el suyo (si-falta, NUNCA tocamos
+-- lo que ya existe); si no existe, provisionamos la estructura MINIMA que el
+-- InputControl necesita para no errorar. Idempotente por jugador morpheado.
+function host.ensureGameGUI(player: Player)
+        if not player or not player.Parent then
+                return
+        end
+        local playerGui = player:FindFirstChild("PlayerGui")
+        if not playerGui then
+                return
+        end
+        local existing = playerGui:FindFirstChild("GameGUI")
+        if existing then
+                return -- el usuario copio el GameGUI real de PursuitCore: respetar
+        end
+
+        local screenGui = Instance.new("ScreenGui")
+        screenGui.Name = "GameGUI"
+        screenGui.ResetOnSpawn = false
+
+        local abilityFrame = Instance.new("Frame")
+        abilityFrame.Name = "AbilityFrame"
+        abilityFrame.BackgroundTransparency = 1
+        abilityFrame.Size = UDim2.new(1, 0, 1, 0)
+        abilityFrame.Parent = screenGui
+
+        local template = Instance.new("TextButton")
+        template.Name = "Ability"
+        template.Visible = false
+        template.BackgroundTransparency = 1
+        template.Size = UDim2.new(0, 90, 0, 90)
+        template.Text = ""
+        local icon = Instance.new("ImageLabel")
+        icon.Name = "Icon"
+        icon.Size = UDim2.new(1, 0, 1, 0)
+        icon.BackgroundTransparency = 1
+        icon.Parent = template
+        local abilityName = Instance.new("TextLabel")
+        abilityName.Name = "AbilityName"
+        abilityName.BackgroundTransparency = 1
+        abilityName.Size = UDim2.new(1, 0, 0, 16)
+        abilityName.Position = UDim2.new(0, 0, 1, 0)
+        abilityName.Text = ""
+        abilityName.TextSize = 12
+        abilityName.TextColor3 = Color3.new(1, 1, 1)
+        abilityName.Parent = template
+        local keybind = Instance.new("TextLabel")
+        keybind.Name = "Keybind"
+        keybind.BackgroundTransparency = 1
+        keybind.Size = UDim2.new(1, 0, 0, 14)
+        keybind.Text = ""
+        keybind.TextSize = 12
+        keybind.TextColor3 = Color3.new(1, 1, 1)
+        keybind.Parent = template
+        local splatter = Instance.new("Frame")
+        splatter.Name = "Splatter"
+        splatter.BackgroundTransparency = 1
+        splatter.Size = UDim2.new(1, 0, 1, 0)
+        splatter.Parent = template
+        local click = Instance.new("Sound")
+        click.Name = "click"
+        click.Parent = template
+        template.Parent = abilityFrame
+
+        local extra = Instance.new("Frame")
+        extra.Name = "ExtraControls"
+        extra.BackgroundTransparency = 1
+        extra.Size = UDim2.new(1, 0, 1, 0)
+        extra.Visible = false
+        extra.Parent = abilityFrame
+        local drop = Instance.new("TextButton")
+        drop.Name = "Drop"
+        drop.Text = "Drop"
+        drop.Size = UDim2.new(0, 60, 0, 24)
+        drop.Parent = extra
+
+        local jumpCd = Instance.new("Frame")
+        jumpCd.Name = "JumpCooldown"
+        jumpCd.BackgroundTransparency = 1
+        jumpCd.Size = UDim2.new(0, 50, 0, 50)
+        jumpCd.Parent = screenGui
+        local cdScript = Instance.new("LocalScript")
+        cdScript.Name = "LocalScript"
+        cdScript.Parent = jumpCd
+        local cdEvent = Instance.new("BindableEvent")
+        cdEvent.Name = "Event"
+        cdEvent.Parent = cdScript
+        local cdTimer = Instance.new("NumberValue")
+        cdTimer.Name = "Timer"
+        cdTimer.Parent = cdScript
+
+        screenGui.Parent = playerGui
 end
 
 function host.detachPlayer(player: Player)

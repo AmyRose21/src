@@ -195,12 +195,6 @@ function module.setIntroStuff()
 						if animNameForIntro == "amyspectr" then animNameForIntro = "amy" end
 						if animNameForIntro == "sallyspect" then animNameForIntro = "sally" end
                         local runAnimationId = dataStorage.requestAsset("animations", name, "run", 1)
-                        -- [SESION 16] PursuitCore: si el personaje no tiene animacion TD cargada
-                        -- (dante y futuros OC aun sin IDs reales), usa la run por defecto del
-                        -- juego para que su dummy corra en el intro como el resto.
-                        if not runAnimationId or runAnimationId == 0 then
-                                runAnimationId = 136766999330568
-                        end
                         local tweenInfo = dummyLongRunTweenInfo
                         local delayTime = math.random(1, 15) / 10
                         local animationSpeed = 25

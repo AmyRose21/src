@@ -806,3 +806,50 @@
    limpiar TODO el estado mutable (tags, boosts huérfanos en la física del
    mock, clock, variables del guard), o los tests posteriores testean
    fantasmas.
+
+## Sesión 25 — El dump del juego original: de la deducción a la evidencia
+
+1. **El código fuente del enemigo vale más que mil hipótesis.** Ocho
+   sesiones de deducción (S17-S24) construyeron un modelo del asesino por
+   síntomas; el dump lo confirmó, lo corrigió y lo completó en una hora de
+   lectura. Detalle que SOLO el código mostró: el disable del InputControl
+   ocurre DESPUÉS de aterrizar (repeat until FloorMaterial ~= Air), no al
+   presionar — por eso el bloqueo sobrevive a un salto que nunca despegó.
+
+2. **Un cooldown implementado con SetStateEnabled es un arma de doble
+   filo.** El juego pursuit deshabilita el estado Jumping 1.5 s tras cada
+   salto (su cooldown). El diseño asume que todo salto que entra al estado
+   despega; cuando FIRMA C rompe ese supuesto, el cooldown castiga 1.5 s
+   un salto que no existió. Regla: todo mecanismo que "apaga" algo tras un
+   evento debe preguntarse si el evento REALMENTE sucedió (despegue) o solo
+   se intentó.
+
+3. **El botón nativo lee el mismo estado que el asesino apaga.**
+   TouchJump.luau L87: el botón se auto-deshabilita con JumpPower<=0 o
+   estado Jumping off. Un "botón gris que no responde" NO es siempre un bug
+   del botón: es un SEMÁFORO del estado del sistema. Cuando el usuario dice
+   "el botón no hace nada", chequear qué apaga el botón, no solo qué
+   escucha el botón.
+
+4. **Distinguir writers legítimos de asesinos ANTES de escribir el fix.**
+   El dump lista 9+ abilities que ponen JumpPower=0 a propósito (Leap de
+   Dante incluida). El gate JumpPower>0 (que ya existía desde S22) resultó
+   ser la línea entre respetar el juego y romperlo. Sin ese inventario, un
+   fix agresivo ("siempre JumpPower=60") habría roto la mitad de las
+   abilities del juego.
+
+5. **El mock de un sistema debe replicar su CAMINO de disparo, no solo su
+   efecto.** El ghost InputControl inicial se enganchaba a
+   ChangeState(Jumping) y nunca disparaba: en el engine real, StateChanged
+   lo emite la máquina de estados del Humanoid (que el mock no tiene) al
+   entrar al estado; en el mock, la señal humanoid.Jumping ES esa
+   transición. Un mock fiel necesita saber QUÉ dispara al sistema en el
+   engine real, no solo qué hace el sistema.
+
+6. **El reloj del harness es estado.** G1 falló tras el D-series porque el
+   reset() limpiaba tags y boosts pero no el TIEMPO: el cooldown 0.4 s del
+   último rescate del D6 seguía vivo y bloqueaba el primer rescate de G1
+   (cuyo timeline de 4 frames = 0.066 s no alcanzaba a expirarlo). Tercera
+   aparición de la misma lección (S18 tags, S24 boosts huérfanos, S25
+   clock): el reset de un harness debe enumerar TODO el estado mutable,
+   incluido el tiempo simulado.

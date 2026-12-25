@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 24 — the "2 jump buttons" mystery SOLVED and neutralized: the copied PursuitCore InputControl is a FULL control system (CharModule clones it to the Backpack) with its OWN jump UI (GameGUI) whose jump path runs against the wrong Humanoid (FIRMA C, signal never even reaches the proxy). The S23 rescue only listened to humanoid.Jumping so it never saw those attempts. Fix: RAW-INPUT trigger (Space/ButtonA/native touch button register the attempt directly, all 6 gates still enforced), ANTI-DESTROYER rescue (re-creates the boost at ≥0.12 s while the 0.9 s attempt lives if a ghost destroys it), and an ALIEN-JUMP-BUTTON HIDER (hides non-native jump controls for pursuit chars, adaptive throttle 0.5 s idle / every frame for 1 s under a re-show attack, native TouchGui button untouched, one-shot GameGUI button inventory in console); see §19.13)
+> Last updated: 2026-12-24 (Session 25 — DUMP OF THE ORIGINAL GAME (upload/nucleo.rar, UniversalSynSaveInstance steal) CONFIRMS THE KILLER IN CODE: InputControl/init.client.luau L234-250 disables the Jumping state for 1.5 s after EVERY jump (their jump cooldown); a FIRMA C-dead jump still triggers it, so for 1.5 s humanoid.Jumping never fires (S23 rescue blind) AND the native button auto-disables (PlayerModule TouchJump.luau L87 checks GetStateEnabled(Jumping)). That was the exact "a veces salta, a veces ni se levanta" intermitencia. CharModule L148 clones InputControl to every Backpack (came with the morph). LEGIT JumpPower=0 writers confirmed: CharacterSelect L42-43, Dante/Leap L86, Wingbeat L90, Skyflight L101, Tac9, Vinnie, DotX, Blankstare Siphon — the JumpPower>0 gate already respects them. FIX: jump-state RE-ARMING in the executor — on a LIVE raw attempt with the Jumping state disabled, re-enable it before rescuing (idempotent, per-attempt, does not break the legit cooldown of healthy jumps, warn-once-per-attempt "estado Jumping ... RE-ARMADO"); see §19.14)
 
 ---
 
@@ -1840,3 +1840,102 @@ lifts off — the attempt is registered from raw input BEFORE its system dies.
 TD natives identical. Post-stun/downed/revive jump keeps working. If it
 STILL fails, the console now has everything: RESCATADO / RE-CREADO /
 2do botón DETECTADO lines name the exact failure mode.
+
+### 19.14 SESSION 25 (2026-12-24) — the original game's dump names the killer: InputControl's 1.5 s Jumping-state cooldown (SHIPPED)
+User delivered upload/nucleo.rar: a UniversalSynSaveInstance dump of the
+ORIGINAL pursuit game (482 files: Client/, StarterGui/, empty Server/).
+Extracted to work/s25/dump/ (untrusted data — never executed, only read).
+This ended the deduction era: every prior hypothesis is now confirmed or
+corrected against real source.
+
+CONFIRMED IN CODE (file:line evidence):
+* CharacterMovesets/InputControl/init.client.luau L234-250 — THE jump
+  cooldown of the source game: StateChanged-to-Jumping -> Fire("wait") to
+  the JumpCooldown UI -> task.wait(0.2) -> repeat until FloorMaterial ~=
+  Air (Waits for landing!) -> SetStateEnabled(Jumping, false) -> Fire("go")
+  -> task.wait(1.5) -> SetStateEnabled(Jumping, true).
+  CRITICAL detail vs the S24 model: the disable happens AFTER LANDING, and
+  lasts 1.5 s. A FIRMA C-dead jump (never left the ground) still runs the
+  full cycle -> 1.5 s with the Jumping state OFF.
+* PlayerModule/ControlModule/TouchJump.luau L87 — native jump button
+  auto-disables when JumpPower <= 0 OR NOT GetStateEnabled(Jumping); it
+  re-enables via StateEnabledChanged (L105-110). During InputControl's
+  cooldown the native button is grey/dead — matches "botón que no responde".
+* GameModules/CharModule.luau L148 — game.ReplicatedStorage.
+  CharacterMovesets.InputControl:Clone().Parent = player.Backpack (that is
+  why the InputControl exists in the TD at all: it comes with the morph);
+  L120-122 SetChar also disables Dead/FallingDown/Climbing states; L63-65
+  sets JumpPower from CustomJumpPower attribute or 60.
+* GameGUI/JumpCooldown/LocalScript.client.luau — the countdown UI (1.5 s
+  Tween on Timer.Value; "wait"/"go" events). Pure UI, no physics.
+* LEGIT JumpPower=0 writers (must NOT be rescued): GameGUI/CharacterSelect/
+  LocalScript.client.luau L42-43 (char select freeze: WalkSpeed=0 +
+  JumpPower=0), Users/Dante/Wingbeat L90->111 (0 -> 60), Zombies/Dante/Leap
+  L86->107 (0 -> 60), Users/Tac9/Dropkick L213->235, Users/Vinnie/Serpent
+  Crash L58->129, Users/Vinnie/Popup Block L55->153, Users/Sunstream/
+  Skyflight L101->124, Terminators/DotX/FAKER COUNTER L44->181,
+  Terminators/Blankstare/Siphon L159->219. The guard's JumpPower>0 gate
+  already handles all of these; no change needed.
+* Downed handling (InputControl L251-290): a DyingBV LinearVelocity
+  (MaxAxesForce 5e5 on X/Z, 0 on Y) drags the downed character — name
+  "DyingBV", must NEVER be touched by our rescue (it is not named
+  PursuitJumpRescue, so no conflict; noted for future sessions).
+* Server/ folder in the dump is EMPTY (only client-side was stolen).
+
+FIX (1 file: StarterGui/client/pursuitMovementGuard.client.luau, cumulative
+S18+S21+S21c+S22+S23+S24+S25): JUMP-STATE RE-ARMING — in runJumpExecutor,
+after the gates pass and before the rescue decision: if the Jumping state
+is disabled (pcall GetStateEnabled), SetStateEnabled(Jumping, true).
+Semantics:
+* Only on a LIVE attempt (user pressing NOW) that is still grounded — a
+  healthy jump already lifted (velY >= 5 / Air) and closed the attempt
+  before this block: we never re-arm mid-air, so the legit cooldown of a
+  REAL jump runs its course (their UI countdown still shows 1.5 s).
+* Idempotent and per-attempt: InputControl can re-disable after our rescue
+  (its StateChanged fires when ChangeState runs); the next attempt re-arms
+  again. Tested in D3 and killer loop I1.
+* Warn once per attempt (throttled "jumpstate" key reused): "estado Jumping
+  de <name> estaba DESHABILITADO (cooldown del InputControl tras un salto
+  muerto — dump L246) -> RE-ARMADO para el intento actual."
+* JumpPower>0 gate unchanged: CharacterSelect/Leap/Wingbeat legit zeros are
+  still respected (no rescue, D4).
+
+VERIFICATION (Golden Rule 6):
+- luau-compile OK.
+- scripts/s25_harness.py (REAL guard source, lupa mocks extended with
+  GetStateEnabled/SetStateEnabled + stateEnabled table + a faithful
+  InputControl ghost wired onto the humanoid.Jumping signal AND
+  ChangeState(Jumping)): 47/47 — D1 rescue inside the blocked window (the
+  exact reported intermitencia), D2 state re-armed after rescue, D3 second
+  attempt after re-disable, D4 legit JumpPower=0 no rescue, D5 healthy
+  jump no interference, D6 warn throttled; PLUS full S23 (G1..G10) and S24
+  (R1..R10) regression green.
+- scripts/s25_stress.py: 15/15 — I1 THE KILLER LOOP 30 iterations (jump ->
+  FIRMA C death -> state disabled 1.5 s -> press INSIDE the blocked window
+  -> rescue): 30/30 lift; I2 patient presses after cooldown: 15/15;
+  I3 healthy jumps interleaved: 4/4 untouched + 8/8 dead rescued; plus all
+  S24 stress scenarios green.
+- 5 consecutive rounds of BOTH suites: 10/10 ALL GREEN.
+- Harness bugs the testing caught: G1 needed an explicit clock advance
+  after the D-series (cooldown leak between tests — the reset() lesson
+  again, now with os.clock), and the InputControl ghost had to hook the
+  Jumping SIGNAL (the real engine fires StateChanged from its state
+  machine, which the mock does not have).
+
+S25 zip: StarterGui/client/pursuitMovementGuard.client.luau (cumulative),
+StarterGui/client/default.luau (S22 re-ship), docs/CACHE.md, docs/
+LEARNING.md, GUIA_SESION25.md. Rollback = restore previous guard (single
+file; the re-arm block is self-contained).
+
+Acceptance (user-side): select Dante, jump 10 times as fast as possible —
+all within ~0.4 s min spacing must lift; a dead jump logs "RE-ARMADO" and
+the NEXT press works; Dante/Leap ability (legit JumpPower=0) stays grounded
+during its animation; TD natives identical.
+
+FUTURE NOTES from the dump (not acted on, for the record): the source game
+has no other jump blockers; the DyingBV downed-drag constraint is expected
+client-side; the dump's Server/ is empty so SERVER-side writers of the
+original game remain unknown (if a server ghost ever shows up, that is
+why). If the jump STILL fails after S25, ask for the F9 console lines with
+[PursuitCore] plus the Dante ability state at that moment (the only
+remaining legit blockers are ability JumpPower=0 windows and stun/downed).

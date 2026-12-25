@@ -74,6 +74,41 @@
 --      — se lo identifica por su ruta TouchGui>TouchControlFrame) + un
 --      inventario UNICO de los botones del GameGUI en consola (si el boton
 --      duplicado tiene un nombre raro, el log lo nombra y lo cazamos).
+--
+-- [SESION 25] EL DUMP DEL JUEGO ORIGINAL LO CONFIRTA TODO (nucleo.rar)
+-- Ya no es deduccion: el codigo fuente del juego pursuit (robado con
+-- UniversalSynSaveInstance) muestra al asesino con nombre y apellido.
+-- Hechos confirmados leyendo SU codigo:
+--   * InputControl/init.client.luau L234-250 (el "cooldown de salto" del
+--     juego): en CADA salto hace SetStateEnabled(Jumping, false) y lo
+--     re-habilita 1.5 s despues. Si FIRMA C mato ese salto (sigue en el
+--     suelo), el bloqueo igual arranca: durante 1.5 s el estado Jumping
+--     esta APAGADO -> la senal humanoid.Jumping NUNCA dispara -> el
+--     rescate S23 se queda ciego. Eso es la intermitencia: fuera de la
+--     ventana salta, dentro "ni se levanta".
+--   * PlayerModule/ControlModule/TouchJump.luau L87 (el boton nativo): se
+--     auto-deshabilita si JumpPower <= 0 O el estado Jumping esta off —
+--     durante el cooldown el boton nativo se apaga/grisea solo.
+--   * CharModule.luau L120-122 y L148: el SetChar deshabilita Dead/
+--     FallingDown/Climbing y CLONA el InputControl al Backpack de cada
+--     jugador (por eso existe en el TD: viene con el morph).
+--   * CharacterSelect L42-43 y las abilities (Dante/Leap L86, Wingbeat,
+--     Skyflight, etc.) ponen JumpPower = 0 LEGITIMAMENTE: el gate
+--     JumpPower > 0 ya los respeta (no rescatamos saltos que el juego
+--     quiere sin salto).
+-- El fix S25 agrega la pieza que faltaba en el executor:
+--   * RE-ARMADO DEL ESTADO JUMPING: en cada intento por input crudo, si el
+--     estado Jumping esta deshabilitado (el cooldown de InputControl lo
+--     apago tras un salto muerto), se re-habilita ANTES de rescatar. Sin
+--     esto el usuario quedaba 1.5 s sin poder saltar tras CADA salto
+--     fallido, aunque presionara el boton 20 veces (los intentos morian
+--     en un estado apagado que ni la senal ni el native path podian usar).
+--     No tocamos el cooldown REAL de InputControl (su UI sigue marcando
+--     1.5 s): solo impedimos que un salto MUERTO deje el estado apagado
+--     por un salto vivo que nunca existio. Si el salto despego sano, el
+--     cooldown sigue su curso normal (respetamos el ritmo del juego).
+--   * INFORME: si el re-armado ocurre, la consola lo nombra (1 vez por
+--     intento) — es la firma del InputControl cazado in fraganti.
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -331,6 +366,34 @@ local function runJumpExecutor()
 	if not jumpGatesOpen(character, humanoid, hrp) then
 		return
 	end
+
+	-- [S25] RE-ARMADO DEL ESTADO JUMPING ==========================================
+	-- Evidencia del dump del juego original (InputControl/init.client.luau
+	-- L234-250): tras CADA salto, su cooldown hace SetStateEnabled(Jumping,
+	-- false) por 1.5 s. Si ese salto murio con FIRMA C (personaje en el
+	-- suelo), el bloqueo igual arranco: durante 1.5 s el estado Jumping esta
+	-- APAGADO — la senal humanoid.Jumping nunca dispara y el botón nativo se
+	-- auto-deshabilita (TouchJump.luau L87). El usuario puede presionar el
+	-- salto 20 veces en esa ventana y TODOS los intentos mueren en un estado
+	-- que nadie puede usar. Aca lo desarmamos: si hay un intento VIVO (el
+	-- usuario esta presionando AHORA) y el estado esta apagado, se re-habilita
+	-- para que ESTE intento pueda salir. El cooldown REAL de InputControl no
+	-- se toca: si su salto despego sano, el estado se re-apaga al aterrizar
+	-- (su StateChanged corre normal) y respetamos su ritmo; solo impedimos
+	-- que el bloqueo sobreviva a un salto que NUNCA EXISTIO.
+	local jumpStateReArmed = false
+	pcall(function()
+		if humanoid.GetStateEnabled and humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping) == false then
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+			jumpStateReArmed = true
+		end
+	end)
+	if jumpStateReArmed and throttled("jumpstate") then
+		warn(string.format(
+			"[PursuitCore] Guardián de movimiento (cliente): estado Jumping de %s estaba DESHABILITADO (cooldown del InputControl tras un salto muerto — dump L246) -> RE-ARMADO para el intento actual. El salto vuelve a estar disponible.",
+			localPlayer.Name))
+	end
+	-- FIN RE-ARMADO ================================================================
 
 	-- [S24] RESCATE ANTI-DESTRUCTOR =================================================
 	-- Dos casos, dos reglas:

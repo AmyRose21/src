@@ -74,41 +74,6 @@
 --      — se lo identifica por su ruta TouchGui>TouchControlFrame) + un
 --      inventario UNICO de los botones del GameGUI en consola (si el boton
 --      duplicado tiene un nombre raro, el log lo nombra y lo cazamos).
---
--- [SESION 25] EL DUMP DEL JUEGO ORIGINAL LO CONFIRTA TODO (nucleo.rar)
--- Ya no es deduccion: el codigo fuente del juego pursuit (robado con
--- UniversalSynSaveInstance) muestra al asesino con nombre y apellido.
--- Hechos confirmados leyendo SU codigo:
---   * InputControl/init.client.luau L234-250 (el "cooldown de salto" del
---     juego): en CADA salto hace SetStateEnabled(Jumping, false) y lo
---     re-habilita 1.5 s despues. Si FIRMA C mato ese salto (sigue en el
---     suelo), el bloqueo igual arranca: durante 1.5 s el estado Jumping
---     esta APAGADO -> la senal humanoid.Jumping NUNCA dispara -> el
---     rescate S23 se queda ciego. Eso es la intermitencia: fuera de la
---     ventana salta, dentro "ni se levanta".
---   * PlayerModule/ControlModule/TouchJump.luau L87 (el boton nativo): se
---     auto-deshabilita si JumpPower <= 0 O el estado Jumping esta off —
---     durante el cooldown el boton nativo se apaga/grisea solo.
---   * CharModule.luau L120-122 y L148: el SetChar deshabilita Dead/
---     FallingDown/Climbing y CLONA el InputControl al Backpack de cada
---     jugador (por eso existe en el TD: viene con el morph).
---   * CharacterSelect L42-43 y las abilities (Dante/Leap L86, Wingbeat,
---     Skyflight, etc.) ponen JumpPower = 0 LEGITIMAMENTE: el gate
---     JumpPower > 0 ya los respeta (no rescatamos saltos que el juego
---     quiere sin salto).
--- El fix S25 agrega la pieza que faltaba en el executor:
---   * RE-ARMADO DEL ESTADO JUMPING: en cada intento por input crudo, si el
---     estado Jumping esta deshabilitado (el cooldown de InputControl lo
---     apago tras un salto muerto), se re-habilita ANTES de rescatar. Sin
---     esto el usuario quedaba 1.5 s sin poder saltar tras CADA salto
---     fallido, aunque presionara el boton 20 veces (los intentos morian
---     en un estado apagado que ni la senal ni el native path podian usar).
---     No tocamos el cooldown REAL de InputControl (su UI sigue marcando
---     1.5 s): solo impedimos que un salto MUERTO deje el estado apagado
---     por un salto vivo que nunca existio. Si el salto despego sano, el
---     cooldown sigue su curso normal (respetamos el ritmo del juego).
---   * INFORME: si el re-armado ocurre, la consola lo nombra (1 vez por
---     intento) — es la firma del InputControl cazado in fraganti.
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -266,6 +231,26 @@ end
 -- scripts embebidos del rig, que viven en Studio y no podemos editar).
 local RunService = game:GetService("RunService")
 
+-- [SESION 27] Reconocimiento pursuit INMUNE a la perdida de tag: el tag
+-- "pursuitcore" lo agrega el servidor al morph (markPursuitCharacter) pero un
+-- character re-creado tras downed/revive puede perderlo antes del re-morph.
+-- El atributo HasPursuitAdapter lo escribe el propio puente (pursuitBridge
+-- L2007) y sobrevive en el mismo character; con CUALQUIERA de los dos, el
+-- guard actua. (El guard sigue siendo inofensivo para TD nativos: todos sus
+-- ramas de reparacion solo se disparan ante estados ilegitimos.)
+local function isPursuitCharacter(character: Instance): boolean
+	if not character then
+		return false
+	end
+	if character:HasTag("pursuitcore") then
+		return true
+	end
+	local ok, has = pcall(function()
+		return character:GetAttribute("HasPursuitAdapter") == true
+	end)
+	return ok and has
+end
+
 local function jumpGatesOpen(character: Instance, humanoid: Humanoid, hrp: BasePart): boolean
 	if humanoid.Health <= 0 then
 		return false
@@ -286,6 +271,13 @@ local function jumpGatesOpen(character: Instance, humanoid: Humanoid, hrp: BaseP
 	if humanoid.JumpPower <= 0 then
 		return false
 	end
+	-- [S28] cooldown legítimo: el TD apaga el estado Jumping 1.8 s tras
+	-- aterrizar. Con el executor ahora abierto a todos los characters (sin
+	-- gate de tag), sin esta compuerta el boost rescataría DURANTE ese
+	-- cooldown y rompería el ritmo de salto de los TD nativos.
+	if humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping) == false then
+		return false
+	end
 	return true
 end
 
@@ -296,7 +288,11 @@ local function runJumpExecutor()
 		return
 	end
 	local character = localPlayer.Character
-	if not character or not character.Parent or not character:HasTag("pursuitcore") then
+	-- [S28] el rescate de salto ya NO exige ser pursuit: el bug del impulso
+	-- cero no respeta tags (captura del usuario: char sin pursuitcore ni
+	-- adapter, salto muerto igual). jumpGatesOpen sigue filtrando todos los
+	-- estados legítimos (muerte, knockback, congelado, agarres, anclado).
+	if not character or not character.Parent then
 		jumpSignalAt = nil
 		jumpInputAt = nil
 		return
@@ -366,34 +362,6 @@ local function runJumpExecutor()
 	if not jumpGatesOpen(character, humanoid, hrp) then
 		return
 	end
-
-	-- [S25] RE-ARMADO DEL ESTADO JUMPING ==========================================
-	-- Evidencia del dump del juego original (InputControl/init.client.luau
-	-- L234-250): tras CADA salto, su cooldown hace SetStateEnabled(Jumping,
-	-- false) por 1.5 s. Si ese salto murio con FIRMA C (personaje en el
-	-- suelo), el bloqueo igual arranco: durante 1.5 s el estado Jumping esta
-	-- APAGADO — la senal humanoid.Jumping nunca dispara y el botón nativo se
-	-- auto-deshabilita (TouchJump.luau L87). El usuario puede presionar el
-	-- salto 20 veces en esa ventana y TODOS los intentos mueren en un estado
-	-- que nadie puede usar. Aca lo desarmamos: si hay un intento VIVO (el
-	-- usuario esta presionando AHORA) y el estado esta apagado, se re-habilita
-	-- para que ESTE intento pueda salir. El cooldown REAL de InputControl no
-	-- se toca: si su salto despego sano, el estado se re-apaga al aterrizar
-	-- (su StateChanged corre normal) y respetamos su ritmo; solo impedimos
-	-- que el bloqueo sobreviva a un salto que NUNCA EXISTIO.
-	local jumpStateReArmed = false
-	pcall(function()
-		if humanoid.GetStateEnabled and humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping) == false then
-			humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
-			jumpStateReArmed = true
-		end
-	end)
-	if jumpStateReArmed and throttled("jumpstate") then
-		warn(string.format(
-			"[PursuitCore] Guardián de movimiento (cliente): estado Jumping de %s estaba DESHABILITADO (cooldown del InputControl tras un salto muerto — dump L246) -> RE-ARMADO para el intento actual. El salto vuelve a estar disponible.",
-			localPlayer.Name))
-	end
-	-- FIN RE-ARMADO ================================================================
 
 	-- [S24] RESCATE ANTI-DESTRUCTOR =================================================
 	-- Dos casos, dos reglas:
@@ -637,7 +605,7 @@ local function hideAlienJumpButtons(force: boolean?)
 	lastHiderSweep = now
 
 	local character = localPlayer.Character
-	if not character or not character.Parent or not character:HasTag("pursuitcore") then
+	if not character or not character.Parent or not isPursuitCharacter(character) then
 		return 0
 	end
 	local scanned = 0
@@ -726,6 +694,85 @@ local function inventoryGameGUIButtons()
 end
 -- FIN OCULTADOR DEL 2do BOTON =====================================================
 
+-- [S28] SANADOR UNIVERSAL DEL ESPEJISMO + CONSTRAINTS PIN ==================
+-- Por qué SIN gate de tag: el bug del impulso cero no respeta tags (la captura
+-- del usuario: character SIN pursuitcore y SIN adapter, salto muerto igual).
+-- Este bloque corre para CUALQUIER character del jugador, pero solo TOCA algo
+-- en condiciones ilegítimas: stats.canJump=true (el juego dice que puedes
+-- saltar), sin congelado del juego (canMove), vivo, sin estados legítimos.
+-- El espejismo: UseJumpPower=false + JumpHeight<=0 => impulso real 0 aunque
+-- JumpPower muestre 60. Reparación: UseJumpPower=true + JumpPower oficial.
+local lastMirageFix = 0
+local function healJumpMirage(character: Instance, humanoid: Humanoid)
+	local now = os.clock()
+	if now - lastMirageFix < 0.5 then
+		return
+	end
+	if humanoid.Health <= 0 then
+		return
+	end
+	local st = getStats()
+	if st and st:GetAttribute("canMove") == false then
+		return
+	end
+	if st and st:GetAttribute("canJump") ~= true then
+		return -- el juego mismo bloquea el salto: no es espejismo
+	end
+	if humanoid.UseJumpPower == false and humanoid.JumpHeight <= 0.01 then
+		humanoid.UseJumpPower = true
+		local jp = st and st:GetAttribute("jumpPower")
+		if type(jp) ~= "number" or jp <= 0 then
+			jp = humanoid.JumpPower
+		end
+		if type(jp) ~= "number" or jp <= 0 then
+			jp = 60
+		end
+		humanoid.JumpPower = jp
+		lastMirageFix = now
+		if throttled("mirage") then
+			warn(string.format(
+				"[PursuitCore] Guardián de movimiento (cliente): ESPEJISMO DE SALTO reparado en %s — UseJumpPower estaba en false con JumpHeight=0 (impulso real 0 aunque JumpPower mostrara %.0f) -> UseJumpPower=true, JumpPower=%.0f. (FIRMA F)",
+				localPlayer.Name, humanoid.JumpPower, jp))
+		end
+		return
+	end
+	-- [S28] Constraint huérfano clavando Y: LinearVelocity/BodyVelocity del
+	-- HRP con fuerza en Y y velocidad Y=0 anulan el impulso cada frame. Solo
+	-- se desactivan DURANTE un intento de salto vivo (jumpInputAt/jumpSignalAt)
+	-- y sin estado legítimo que los justifique (knockback ya se excluyó por
+	-- nombre en jumpGatesOpen). Los nombres del juego (DyingBV del downed,
+	-- CreamFlutter, etc.) nunca cumplen "Y=0 clavada" a la vez que canJump=true.
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not hrp or not hrp:IsA("BasePart") or hrp.Anchored then
+		return
+	end
+	if not jumpSignalAt and not jumpInputAt then
+		return
+	end
+	local healed = {}
+	for _, ch in ipairs(hrp:GetChildren()) do
+		local isPin = false
+		if ch:IsA("LinearVelocity") and ch.Enabled
+			and ch.MaxAxesForce.Y > 0 and math.abs(ch.VectorVelocity.Y) < 0.01 then
+			isPin = true
+		elseif ch:IsA("BodyVelocity") and ch.MaxForce.Y > 0
+			and math.abs(ch.Velocity.Y) < 0.01 then
+			isPin = true
+		end
+		if isPin and ch.Name ~= JUMP_BOOST_NAME then
+			ch.Enabled = false
+			table.insert(healed, ch.Name)
+		end
+	end
+	if #healed > 0 then
+		lastMirageFix = now
+		if throttled("piny") then
+			warn("[PursuitCore] Guardián de movimiento (cliente): constraint(s) clavando velocidad Y desactivados durante el salto de "
+				.. localPlayer.Name .. ": " .. table.concat(healed, ", ") .. " (FIRMA G)")
+		end
+	end
+end
+
 RunService.Heartbeat:Connect(function()
 	local ok, err = pcall(runJumpExecutor)
 	if not ok then
@@ -737,6 +784,19 @@ RunService.Heartbeat:Connect(function()
 	local okH, errH = pcall(hideAlienJumpButtons, false)
 	if not okH and throttled("ghostbtn") then
 		warn("[PursuitCore] Guardián de movimiento (cliente): error no fatal del ocultador de botones: " .. tostring(errH))
+	end
+	-- [S28] sanador universal: espejismo UseJumpPower/JumpHeight y constraints
+	-- pin de Y. Corre para CUALQUIER character del jugador (el bug no respeta
+	-- tags), envuelto en pcall: un error aqui jamás mata el Heartbeat.
+	local ch = localPlayer.Character
+	if ch and ch.Parent then
+		local hum = ch:FindFirstChildOfClass("Humanoid")
+		if hum then
+			local okM, errM = pcall(healJumpMirage, ch, hum)
+			if not okM and throttled("mirage") then
+				warn("[PursuitCore] Guardián de movimiento (cliente): error no fatal del sanador de salto: " .. tostring(errM))
+			end
+		end
 	end
 end)
 wireRawJumpInput() -- [S24] input crudo: funciona desde el frame 1, sin personaje
@@ -784,7 +844,7 @@ local function tick()
 
 -- Solo personajes PursuitCore (Dante y futuros). Los TD tienen su propia
 -- cadena de restauración (funciona) y no hay que tocarlos.
-if not character:HasTag("pursuitcore") then
+if not isPursuitCharacter(character) then
 	stillSince = nil
 	return
 end

@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "Attributes": {
+      "CharacterIcon": "rbxassetid://75987375243384",
+      "Cost": 99999999,
+      "DangerIcon": "rbxassetid://88018298308517",
+      "Info": "TYPE: LOLCAT/UNKNOWN\n\nPart of a rare, mostly undocumented offshoot of the lolcat species. This species of lolcat live communally and are quite fragile, known to explode under any amount of pressure.\n\nThe Kit is the current wielder of a legendary artifact, carried by his people. This artifact is a red cape known for its ability to increase the wearers agility, and is passed down when its holder perishes.",
+      "Order": 1000,
+      "Unlisted": true
+    }
+  }
+}

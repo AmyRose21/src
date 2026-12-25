@@ -1,0 +1,11 @@
+{
+  "properties": {
+    "Attributes": {
+      "CharacterIcon": "rbxassetid://125956895653903",
+      "Cost": 1000,
+      "Info": "TYPE: ROBOTIC CONSTRUCT\n\nDATA:\nAn old-gen Sweeper model created during the aftermath of the Malwars, with the sole purpose of clearing any active mines that littered the lands.\n\nThis model has managed to resuscitate long after the wars, and due to seemingly explosive-related damage to the cortex, has been reprogrammed to clear users using the tools it was made to destroy.\n\nTIPS n TRICKS:\n- The more mines you IMPLANT, the more reign you have.\n- You can DETONATE mines even if they're being defused.\n- You can use SOLVER while picking which mine to DETONATE, plan wisely!",
+      "Order": 3,
+      "Unlisted": false
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "Attributes": {
+      "CharacterIcon": "rbxassetid://10995959396",
+      "Cost": 999999999,
+      "DangerIcon": "rbxassetid://139801292171740",
+      "DevExclusive": true,
+      "Info": "TYPE: LOLCAT (CHIMERA VAR.)\n\nDATA: \nA wannabe hero, blissfully unaware of the journey ahead. He has gained a desire to vanquish evil after being inspired from hours of movies & video games.\n\nWields the HEROSBLADE, a weapon of legend that's able to take on any foe.\n\nTIPS n TRICKS:\n\n- QUICK SWING is a fast stun, excellent for self-defense.\n- WINGBEAT fires towards your camera. You can use it as mobility but you'll get more mileage if you hit the terminator.",
+      "Order": 9999,
+      "Unlisted": true
+    }
+  }
+}

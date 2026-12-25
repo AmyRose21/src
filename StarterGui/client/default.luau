@@ -537,26 +537,17 @@ function default.SetJumpCooldown(v148, v149, v150)
                 if v155 == false then
                         v155 = true
                         local char = v148.Parent
-                        local keepJumpActive = false
-                        if char then
-                                local cs = game:GetService("CollectionService")
-                                        -- [FIX SESION 22] FIRMA C ("estado entro pero impulso cancelado"):
-                                        -- para personajes FUERA de esta lista el cooldown apagaba el estado
-                                        -- Jumping EN EL MISMO FRAME de la senal de salto; el humanoid volvia a
-                                        -- Running antes de confirmar el despegue y Running clava la velocidad
-                                        -- Y en 0 (el mismo bug que tuvo el trampolin). Dante (tag "pursuitcore")
-                                        -- queda dentro de keepJumpActive: el impulso ya no se mata a mitad de
-                                        -- frame y el cooldown 1.8s sigue aplicando por la rama de aterrizaje.
-                                if cs:HasTag(char, "rouge") or cs:HasTag(char, "eggman") or cs:HasTag(char, "cream")
-                                        or cs:HasTag(char, "tails") or cs:HasTag(char, "shadow") or cs:HasTag(char, "sonic")
-                                        or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona")
-                                        or cs:HasTag(char, "pursuitcore") then -- [FIX SESION 22] Dante: ver comentario abajo
-                                        keepJumpActive = true
-                                end
-                        end
-                        if not keepJumpActive then
-                                v148:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
-                        end
+                        -- [FIX SESION 27] FIRMA C PERSISTENTE (trazado DANTE-DEBUG: en=0 a +23ms de la
+                        -- senal, velY clavada en -0.0, canJump=true, guard en silencio total):
+                        -- la rama "not keepJumpActive -> disable EN EL MISMO FRAME del impulso" mataba el
+                        -- salto de cualquier personaje NO reconocido por la lista de tags (avatar
+                        -- re-creado tras downed/revive que perdio el tag, morphs nuevos, etc.). Ese
+                        -- apagado inmediato no le da a la maquina de estados NI UN frame para aplicar el
+                        -- impulso: Jumping se deshabilita antes de despegar y Running re-clava velY=0.
+                        -- keepJumpActive pasa a ser INCONDICIONAL: el cooldown 1.8s del TD se aplica
+                        -- IGUAL (las 3 ramas de aterrizaje deshabilitan tras aterrizar y re-habilitan a
+                        -- los 1.8s), pero NADIE recibe el apagado en el frame del impulso.
+                        local keepJumpActive = true
                         if v148:GetState() == Enum.HumanoidStateType.Landed or v148:GetState() == Enum.HumanoidStateType.Climbing then
                                 if v153 == false then
                                         v153 = true

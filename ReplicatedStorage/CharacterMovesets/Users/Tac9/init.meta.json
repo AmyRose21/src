@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "Attributes": {
+      "CharacterIcon": "rbxassetid://90506920829855",
+      "Cost": 999,
+      "DangerIcon": "rbxassetid://136967208421410",
+      "Info": "TYPE: LOLCAT\n\nDATA: \nFormerly the 9th assassin of the Shadows Creed organization,\nhas since turned a new leaf after meeting a certain someone.\n\nAlthough she vows to protect, she is rather misguided in her\nnew direction.",
+      "Order": 7,
+      "Unlisted": false
+    }
+  }
+}

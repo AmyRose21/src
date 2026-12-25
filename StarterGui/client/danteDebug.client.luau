@@ -45,6 +45,7 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService") -- [S28] faltaba en S27: los tags salian vacios por un error tragado por pcall
 
 local localPlayer = Players.LocalPlayer
 
@@ -199,6 +200,7 @@ end
 local function classifyTrace(frames)
 	local enteredJumpState = false
 	local maxVelY = 0
+	local maxJh = 0 -- [S28] pico de JumpHeight en el trazado
 	local disabledAtFrame = nil -- primer frame con estado Jumping DEShabilitado
 	local canJumpFalseAtFrame = nil
 	local jpZeroAtFrame = nil
@@ -210,6 +212,9 @@ local function classifyTrace(frames)
 		end
 		if f.velY > maxVelY then
 			maxVelY = f.velY
+		end
+		if (f.jh or -1) > maxJh then
+			maxJh = f.jh
 		end
 		if not f.floor then
 			leftGround = true
@@ -233,11 +238,44 @@ local function classifyTrace(frames)
 		}
 	end
 
+	-- [S28] FIRMA F: espejismo UseJumpPower. Con UseJumpPower=false el motor
+	-- salta segun JumpHeight; si JumpHeight=0 el impulso es CERO aunque
+	-- JumpPower muestre 60. La señal entra, el estado entra, la física no.
+	local useJpFalseAt = nil
+	local jhZeroAt = nil
+	local pinYAt = nil
+	for i, f in ipairs(frames) do
+		if useJpFalseAt == nil and f.useJP == false then
+			useJpFalseAt = i
+		end
+		if jhZeroAt == nil and (f.jh or -1) <= 0.01 then
+			jhZeroAt = i
+		end
+		if pinYAt == nil and f.pinY then
+			pinYAt = i
+		end
+	end
+	if useJpFalseAt ~= nil or jhZeroAt ~= nil then
+		return {
+			firma = "F",
+			veredicto = string.format("ESPEJISMO DE SALTO (UseJumpPower=false en f%s, JumpHeight=%.1f) — impulso real 0",
+				useJpFalseAt and tostring(useJpFalseAt) or "-", maxJh),
+			ayuda = "El motor salta por JumpHeight (no por JumpPower) cuando UseJumpPower=false. Con JumpHeight en 0, JumpPower=60 es un número muerto: la señal entra, el estado Jumping entra, pero el impulso físico es cero. El guard S28 lo repara en vivo (UseJumpPower=true + JumpPower oficial).",
+		}
+	end
+	if pinYAt ~= nil then
+		return {
+			firma = "G",
+			veredicto = string.format("CONSTRAINT CLAVANDO VELOCIDAD Y (desde f%s: %s)",
+				tostring(pinYAt), frames[pinYAt] and frames[pinYAt].pinY or "?"),
+			ayuda = "Un LinearVelocity/BodyVelocity del HRP tiene fuerza en Y y velocidad Y=0: cada frame anula el impulso del salto. El guard S28 lo desactiva durante el intento de salto (con aviso en consola).",
+		}
+	end
 	if enteredJumpState then
 		return {
 			firma = "C",
 			veredicto = string.format("ESTADO ENTRÓ PERO IMPULSO CANCELADO (vel Y máx=%.1f)", maxVelY),
-			ayuda = "El humanoid pasó a Jumping/Freefall pero la velocidad Y nunca despegó. Es el MISMO bug que tuvo el trampolín ('el Humanoid en Running fija su velocidad Y a 0 y le gana el pulso'): algo fuerza el estado/velocidad en el mismo frame. El trampolín lo resolvió por fuera de la máquina de estados; el salto normal no puede esquivarla.",
+			ayuda = "El humanoid pasó a Jumping/Freefall pero la velocidad Y nunca despegó. Revisa useJP/jh/pinY en los frames: si useJP=false o jh=0 es FIRMA F (espejismo), si pinY=... es FIRMA G (constraint). Si todo está verde, es el bug del trampolín (Running clava velY=0).",
 		}
 	end
 
@@ -504,13 +542,43 @@ local function startTrace(character: Instance, humanoid: Humanoid, hrp: BasePart
 		lastTraceLines = {}
 		for i, f in ipairs(frames) do
 			table.insert(lastTraceLines, string.format(
-				"f%02d +%03dms %s en=%d jp=%.0f velY=%+.1f canJump=%s suelo=%s",
+				"f%02d +%03dms %s en=%d jp=%.0f velY=%+.1f canJump=%s suelo=%s useJP=%s jh=%.1f hip=%.2f anc=%s%s",
 				i, math.floor((f.t - traceStart) * 1000), stateShort(f.state),
 				f.enabled and 1 or 0, f.jp or 0, f.velY,
 				f.canJump == nil and "n/d" or tostring(f.canJump),
-				f.floor and "sí" or "no"
+				f.floor and "sí" or "no",
+				f.useJP == nil and "?" or tostring(f.useJP),
+				f.jh or -1, f.hip or -1, f.anc and "SÍ" or "no",
+				(f.pinY and (" pinY=" .. f.pinY) or "")
 			))
 		end
+
+		-- [SESION 27] CONTEXTO DEL CHARACTER antes de los frames: la proxima
+		-- captura es concluyente por si sola (tags, atributo del puente, clase).
+		local ctxChar = character
+		local ctxTags = {}
+		pcall(function()
+			ctxTags = CollectionService:GetTags(ctxChar)
+		end)
+		local ctxOk, ctxAdapter = pcall(function()
+			return ctxChar:GetAttribute("HasPursuitAdapter")
+		end)
+		local ctxHum = ctxChar and ctxChar:FindFirstChildOfClass("Humanoid")
+		local ctxHrp = ctxChar and ctxChar:FindFirstChild("HumanoidRootPart")
+		local ctxUseJP, ctxJh, ctxHip = "?", "?", "?"
+		pcall(function()
+			ctxUseJP = tostring(ctxHum.UseJumpPower)
+			ctxJh = string.format("%.1f", ctxHum.JumpHeight)
+			ctxHip = string.format("%.2f", ctxHum.HipHeight)
+		end)
+		print(PREFIX .. string.format(
+			"CONTEXTO: char='%s' clase=%s adapter=%s tags=[%s] keepJumpActive-entra=%s | useJP=%s jh=%s hip=%s anc=%s",
+			tostring(ctxChar and ctxChar.Name), tostring(ctxChar and ctxChar.ClassName),
+			tostring(ctxOk and ctxAdapter or "?"),
+			table.concat(ctxTags, ","),
+			tostring(ctxChar ~= nil and (ctxChar:HasTag("pursuitcore")
+				or (ctxOk and ctxAdapter == true)) ),
+			ctxUseJP, ctxJh, ctxHip, tostring(ctxHrp and ctxHrp.Anchored)))
 
 		-- consola: un bloque por trazado (nada de spam por frame)
 		print(PREFIX .. "TRAZADO DE SALTO (" .. #frames .. " frames):")
@@ -528,6 +596,26 @@ local function startTrace(character: Instance, humanoid: Humanoid, hrp: BasePart
 			finish()
 			return
 		end
+		-- [S28] Punto ciego del espejismo: JumpPower=60 con UseJumpPower=false
+		-- y JumpHeight=0 es un SEÑUELO — el motor aplica impulso 0. Tambien
+		-- registramos HipHeight/WalkSpeed/Anchored y los constraints Y.
+		local useJP, jh = true, -1
+		pcall(function()
+			useJP = humanoid.UseJumpPower
+			jh = humanoid.JumpHeight
+		end)
+		local pinnedY = {}
+		pcall(function()
+			for _, ch in ipairs(hrp:GetChildren()) do
+				if ch:IsA("LinearVelocity") and ch.Enabled
+					and ch.MaxAxesForce.Y > 0 and math.abs(ch.VectorVelocity.Y) < 0.01 then
+					table.insert(pinnedY, ch.Name)
+				elseif ch:IsA("BodyVelocity") and ch.MaxForce.Y > 0
+					and math.abs(ch.Velocity.Y) < 0.01 then
+					table.insert(pinnedY, ch.Name)
+				end
+			end
+		end)
 		table.insert(frames, {
 			t = os.clock(),
 			state = humanoid:GetState(),
@@ -535,6 +623,12 @@ local function startTrace(character: Instance, humanoid: Humanoid, hrp: BasePart
 			jp = humanoid.JumpPower,
 			velY = hrp.AssemblyLinearVelocity.Y,
 			canJump = stats and stats:GetAttribute("canJump"),
+			useJP = useJP,
+			jh = jh,
+			hip = humanoid.HipHeight,
+			ws = humanoid.WalkSpeed,
+			anc = hrp.Anchored,
+			pinY = #pinnedY > 0 and table.concat(pinnedY, "|") or nil,
 			floor = humanoid.FloorMaterial ~= Enum.Material.Air,
 		})
 		if #frames >= TRACE_FRAMES or os.clock() - traceStart > TRACE_WINDOW then

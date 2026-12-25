@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "Attributes": {
+      "CharacterIcon": "rbxassetid://74577606056253",
+      "Cost": 0,
+      "DangerIcon": "rbxassetid://117781370977950",
+      "Info": "TYPE: LOLCAT\n\nDATA: \nA nightly partygoer amongst the stars.\n\nCarries around a box of tarts anywhere she goes, in addition to having learned some parkour from someone special to her.\n\nTIPS n TRICKS:\n- TARTSHARE gives speed in addition to quick healing, helpful for allies in chase!\n- You can use SLIDE not only as an escape tool, but to also quickly catch up with allies with TARTSHARE.",
+      "Order": 2,
+      "Unlisted": false
+    }
+  }
+}

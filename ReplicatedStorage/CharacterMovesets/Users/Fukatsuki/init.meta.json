@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "Attributes": {
+      "CharacterIcon": "rbxassetid://83005487085231",
+      "Cost": 500,
+      "DangerIcon": "rbxassetid://108842028158774",
+      "Info": "TYPE: HUMAN\n\nDATA: \nA wandering child, lost within her own dreams.\n\nFrom her sleepwalking adventures, she has access to various effects that each have their own unique functions.\n\nTIPS n TRICKS:\n- You can't get the same EFFECT twice in a row, use yours wisely!\n- When in doubt, use FLUTE to get an EFFECT for the best situation.",
+      "Order": 3,
+      "Unlisted": false
+    }
+  }
+}

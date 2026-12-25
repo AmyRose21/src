@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "Attributes": {
+      "BadgeReq": "3927401948820893",
+      "CharacterIcon": "rbxassetid://131071668437335",
+      "Cost": 100000000,
+      "DangerIcon": "rbxassetid://91092985221136",
+      "Info": "TYPE: ROBOTIC CONSTRUCT\n\nDATA:\nA Fabfox Robotics Inc. multi-purpose entertainment and security animatronic created to <s>make money and avoid civil lawsuits.</s> <font color=\"rgb(255,125,0)\">have fun n' party!</font> \nThey are indirectly responsible for the <s>deaths</s> <font color=\"rgb(255,125,0)\">smiles</font> of many due to their <s>gross negligence</s> <font color=\"rgb(255,125,0)\">advanced FUN properties!</font>\n\nComes fitted with a power bank, a camera system connected to a criminal database, and a thruster module <s>for self preservation</s> <font color=\"rgb(255,125,0)\">to get to the party faster!</font>\n\nTIPS n TRICKS:\n- You'll be rewarded with power if you snapshot a terminator in CAMCHECK.\n- MOVEMENT OPPORTUNITY is useful but drains power, reserve power above the red!",
+      "Order": 600,
+      "Unlisted": false
+    }
+  }
+}

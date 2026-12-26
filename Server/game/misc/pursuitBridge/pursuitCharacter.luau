@@ -124,6 +124,7 @@ function characterBridge.attach(player: Player, tdName: string)
         local statsProvider = get("statsProvider")
         local faceBridge = get("faceBridge")
         local healthBridge = get("healthBridge")
+        local animateBridge = get("pursuitAnimate")
         if not standard then
                 warn("[PursuitCore] pursuitStandard no disponible; morph de " .. tdName .. " cancelado.")
                 return
@@ -322,6 +323,16 @@ function characterBridge.attach(player: Player, tdName: string)
                 host.attachPlayer(player, tdName, displayName)
         end
 
+        -- [SESION 30] Driver de locomocion (psur-fiel): el Animate interno
+        -- del rig nunca dispara (su Humanoid esta forzado a Physics y quien
+        -- camina es el PROXY), por eso Dante se deslizaba en T-pose. Este
+        -- bridge escucha el proxy y reproduce los cajones del rig (idle/
+        -- walk/run/jump/fall/climb/sit/die/downed). Debe ir DESPUES de los
+        -- demas bridges (el rig ya esta soldado) y ANTES del InputControl.
+        if animateBridge then
+                (animateBridge :: any).attach(player, rig, humanoid)
+        end
+
         -- [8] InputControl al Backpack al final (idempotente) ---------------------
         deployInputControl(player)
 
@@ -484,6 +495,7 @@ function characterBridge.detach(player: Player)
         local host = get("pursuitHost")
         local faceBridge = get("faceBridge")
         local healthBridge = get("healthBridge")
+        local animateBridge = get("pursuitAnimate")
         if host then
                 host.detachPlayer(player)
         end
@@ -492,6 +504,10 @@ function characterBridge.detach(player: Player)
         end
         if healthBridge then
                 (healthBridge :: any).detach(player)
+        end
+        -- [SESION 30] cortar el driver de locomocion del rig del jugador
+        if animateBridge then
+                (animateBridge :: any).stopForPlayer(player)
         end
 end
 

@@ -98,6 +98,20 @@ function AnimHandler.LoadAnimation(humanoid: any, animationInstance: any): any?
 		return nil
 	end
 
+	-- [FIX SESION 30] RETARGET AL RIG VISIBLE. Los movesets copiados llaman
+	-- LoadAnimation(Character.Humanoid) con el Humanoid del PROXY: la anim
+	-- cargaba en el Animator del proxy (el cuerpo INVISIBLE) y en pantalla
+	-- no se veia nada (Swing/Wingbeat mudos). resolveAnimHost resuelve el
+	-- rig anidado cuando el humanoid pertenece al proxy de un personaje
+	-- pursuit (atributo del puente O rig anidado visible — no dependemos del
+	-- orden de arranque); para los TD nativos devuelve el propio modelo
+	-- (comportamiento original intacto). La busqueda de la anim con nombre
+	-- se hace sobre el modelo anfitrion RESUELTO (las Animation hijas viven
+	-- en el rig), y el track se carga en el Animator del anfitrion.
+	if hostModel:GetAttribute("HasPursuitAdapter") then
+		hostModel = resolveAnimHost(hostModel)
+	end
+
 	-- original preference order: named Animation in the model overrides the
 	-- passed instance (per-rig custom anims)
 	local toLoad: any = animationInstance
@@ -106,10 +120,15 @@ function AnimHandler.LoadAnimation(humanoid: any, animationInstance: any): any?
 		toLoad = named
 	end
 
-	local animator = humanoid:FindFirstChildOfClass("Animator")
+	local hostHumanoid = hostModel:FindFirstChildOfClass("Humanoid")
+	if not hostHumanoid then
+		hostHumanoid = humanoid
+	end
+
+	local animator = hostHumanoid:FindFirstChildOfClass("Animator")
 	if not animator then
 		animator = Instance.new("Animator")
-		animator.Parent = humanoid
+		animator.Parent = hostHumanoid
 	end
 
 	local ok, track = pcall(function()

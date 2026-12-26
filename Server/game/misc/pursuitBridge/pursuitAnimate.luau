@@ -414,6 +414,39 @@ end
 -- API publica
 -- --------------------------------------------------------------------------
 function animate.attach(player: Player, rig: Model, proxyHumanoid: Humanoid)
+        -- [S32] DRIVER SERVIDOR DESACTIVADO PARA RIGS DE JUGADOR.
+        -- Causa raiz de la T-pose: el rig va soldado al HRP del personaje,
+        -- la asamblea pertenece al CLIENTE, y las animaciones que carga el
+        -- servidor sobre una asamblea client-owned NO REPLICAN a ninguna
+        -- pantalla (el propio TD solo anima server-side tras
+        -- SetNetworkOwner(nil), ver decoyAI). La v3
+        -- (StarterGui/client/pursuitAnimateClient.client.luau) corre en el
+        -- cliente dueño y si se ve. Este driver queda como respaldo para
+        -- rigs SERVER-owned; el guard decide segun la asamblea real.
+        local characterForOwner = rig.Parent
+        if characterForOwner and characterForOwner:IsA("Model") then
+                local ownerRoot = characterForOwner:FindFirstChild("HumanoidRootPart")
+                if ownerRoot and ownerRoot:IsA("BasePart") then
+                        local okCan, canSet = pcall(function()
+                                return ownerRoot:CanSetNetworkOwnership()
+                        end)
+                        if okCan and canSet then
+                                local okOwner, owner = pcall(function()
+                                        return ownerRoot:GetNetworkOwner()
+                                end)
+                                -- nil = servidor; Player = su cliente
+                                if okOwner and owner == nil then
+                                        -- server-owned (decoy): el driver SI sirve
+                                else
+                                        if okOwner and owner ~= nil then
+                                                print("[PursuitCore][Anim] rig de " .. player.Name
+                                                        .. " es client-owned: driver server omitido (anima la v3 cliente)")
+                                        end
+                                        return
+                                end
+                        end
+                end
+        end
         if not rig or not rig.Parent or not proxyHumanoid or not proxyHumanoid.Parent then
                 return
         end

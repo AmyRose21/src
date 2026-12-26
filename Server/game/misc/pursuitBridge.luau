@@ -2062,15 +2062,25 @@ local function provisionSelectionDummies()
                                 if hum then
                                         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
                                 end
+                                -- [FIX SESION 22] Antes se anclaban TODAS las partes. El cliente
+                                -- (setSelectionDummy/intro) "camina" al dummy con un Tween sobre el
+                                -- CFrame del HumanoidRootPart: si todas las partes estan ancladas,
+                                -- solo se mueve el HRP y el cuerpo se queda atras (dummy congelado
+                                -- en su lugar). Los dummies originales (amy dummy etc.) tienen SOLO
+                                -- el HRP anclado y el resto suelto: el ensamblado Motor6D sigue al HRP.
+                                -- Replicamos ese patron aqui.
                                 for _, part in ipairs(dummy:GetDescendants()) do
                                         if part:IsA("BasePart") then
-                                                part.Anchored = true
                                                 part.CanCollide = false
+                                                part.Anchored = false
                                         end
                                 end
                                 local hrp = dummy:FindFirstChild("HumanoidRootPart")
                                 if hrp and hrp:IsA("BasePart") then
                                         dummy.PrimaryPart = hrp
+                                        -- Solo el HRP anclado: el tween del cliente lo mueve y
+                                        -- arrastra el resto del cuerpo via las juntas Motor6D.
+                                        hrp.Anchored = true
                                 end
                                 -- El cliente hace WaitForChild("controller") y crea animaciones
                                 -- con el (AnimationController:LoadAnimation via Animator).

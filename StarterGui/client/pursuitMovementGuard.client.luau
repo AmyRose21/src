@@ -95,6 +95,7 @@ local MOVE_KEYS = {
 
 local CHECK_INTERVAL = 0.5 -- 0.5 s: gana la carrera a casi cualquier congelamiento
 local JUMP_RESCUE_VELY = 5 -- velY >= 5 ya cuenta como despegue fisico real
+local JUMP_LAUNCH_VELY = 30 -- en SUELO: solo un impulso REAL (salto nativo 60+, trampolin) supera esto. Caminar/correr una rampa empinada da velY 5-21 y NO es despegue.
 local JUMP_RESCUE_COOLDOWN = 0.4 -- s entre rescates (anti-rebote del propio rescate)
 local JUMP_BOOST_NAME = "PursuitJumpRescue" -- [S23] nombre del LinearVelocity de rescate
 local JUMP_BOOST_TIME = 0.18 -- [S23] s de vida del constraint (~11 frames): le gana
@@ -351,7 +352,14 @@ local function runJumpExecutor()
 	-- lanza a 100 no debe ser frenado por nuestro constraint de 60). La
 	-- re-creacion anti-destructor solo corre cuando el ghost re-clavo
 	-- velY < 5 — exactamente su firma.
-	if vel.Y >= JUMP_RESCUE_VELY then
+	-- [FIX RAMPA] Aqui el personaje esta EN EL SUELO (FloorMaterial ~= Air,
+	-- ya chequeado arriba). Un velY moderado (5-21) en suelo es solo
+	-- LOCOMOCION en pendiente, no despegue: caminando una rampa a 30 studs/s
+	-- con 45 grados da velY ~21. Confundirlo con despegue matuba el salto en
+	-- subidas (el intento se limpiaba sin rescate y el ghost writer mataba
+	-- el salto nativo). Solo un impulso REAL de lanzamiento (>= 30) cuenta
+	-- como "ya despego solo" estando en el suelo.
+	if vel.Y >= JUMP_LAUNCH_VELY then
 		jumpSignalAt = nil
 		jumpInputAt = nil
 		attemptStartAt = nil

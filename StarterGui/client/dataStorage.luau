@@ -1488,19 +1488,19 @@ local dataTable = {
                 },
 
                 dante = {
-                        -- [NUEVO: PURSUITCORE] Placeholders en 0 = "sin animacion TD":
-                        -- el rig visible de Dante lo animan los CharScripts copiados de
-                        -- PursuitCore (script.Parent = rig). Si quieres animar tambien el
-                        -- proxy o el dummy de seleccion, rellena con IDs reales de tu copia.
-                        idle = { 0, 0, 0 },
-                        walk = { 0, 0, 0 },
-                        run = { 0, 0, 0, 0 }, -- [SESION 17] 4o placeholder (exeRun): la tabla TD lee run[1..4]; con 3, exeRun quedaba nil
-                        jump = { 0 },
-                        fall = { 0 },
-                        land = { 0 },
+                        -- [PURSUITCORE] IDs reales tomados de los cajones del rig de Dante
+                        -- (Workspace.characters.dante.Animate). Son los mismos que el
+                        -- Animate revivido usa en partida, asi el dummy de seleccion
+                        -- y la pantalla de carga animan igual que el personaje.
+                        idle = { 114242084724321, 114242084724321, 114242084724321 },
+                        walk = { 119704731157430, 119704731157430, 119704731157430 },
+                        run = { 119704731157430, 119704731157430, 119704731157430, 119704731157430 }, -- [SESION 17] 4o placeholder (exeRun): la tabla TD lee run[1..4]; con 3, exeRun quedaba nil
+                        jump = { 103691164485421 },
+                        fall = { 130153371373870 },
+                        land = { 82626657604989 }, -- SprintJump del cajon (aterrizaje)
                         grabbed = { 0 },
-                        downed = { 0, 0 },
-                        dead = { 0 },
+                        downed = { 140045885855455, 140045885855455 },
+                        dead = { 135994046136925 },
                         stunned = { 0 },
                         hallucinating = { 0 }
                 }

@@ -2181,3 +2181,118 @@ use `x and A or B` for universal compatibility.
 > ServerStorage.characters.Dante MASTER and check each drawer holds an
 > Animation child with AnimationId (create if missing). That is the ONLY
 > remaining Studio-side dependency.
+
+## 27. SESSION 31 — T-POSE PERSISTENTE: causa raíz del driver v1 (server-side Humanoid events) + pursuitAnimate v2 (SHIPPED)
+
+> User: "Todavia dante se ve en pose T. Se supone que deberia utilizar las
+> animaciones de animate no?... Fijate bn que el sistema de TD no este
+> comprometiendo las animaciones de Dante". Git fetch: user pushed "ewe"
+> commits containing S30 BYTE-IDENTICAL (pursuitAnimate 380L, pursuitCharacter
+> +16, AnimHandler retarget) => install was EXACT, T-pose persists = driver
+> design bug, not install. TD-INTEGRITY VERIFIED CLEAN (user's hypothesis
+> checked piece by piece): rig welded root-to-root only (WeldConstraint
+> PursuitCoreWeld L166-174, Motor6D untouched), hidePlayerParts searches R6
+> names ("Torso","Left Arm"...) absent in the R15 rig, morphs only sets
+> CollisionGroup/transparency on descendants, rig cloned from ServerStorage
+> MASTER (L584) and injected L795 BEFORE attach L1139 (driver sees drawers).
+> ROOT CAUSE (2 bugs, both mine):
+> BUG 1 (lethal): v1 listened to Humanoid.Running / StateChanged / Jumping /
+> MoveDirection of the proxy FROM THE SERVER. Those signals/properties are
+> simulated by the OWNING CLIENT — they do NOT fire/update on the server for
+> player characters. The server-side driver never saw movement => stuck
+> pre-idle. Evidence in TD itself: decoyAI (the ONLY server-side animator in
+> the game) works because the decoy is SetNetworkOwner(nil); grep shows no
+> other server script uses Humanoid.Running.
+> BUG 2: v1 resolved drawers ONLY as "NumberValue container with Animation
+> child". psur pattern is the ID stored in the NumberValue's .Value
+> ("rbxassetid://"..walk.Value); if the user's drawers follow the psur
+> format, v1 found nothing at all => not even idle => T-pose.
+> SHIPPED — pursuitAnimate.luau v2 (REWRITE, only file changed; attach/
+> detach wiring + AnimHandler from S30 remain, already in user's Studio):
+> * MOVEMENT = POSITION SAMPLER: Heartbeat at 10 Hz reads the proxy HRP
+>   .Position (replicated every network frame) and computes horizontal
+>   delta/dt = observed speed. NO Humanoid events, NO MoveDirection, NO
+>   GetState — nothing the server cannot see.
+> * AIR = AssemblyLinearVelocity.Y of proxy HRP (replicated): >+12 => jump,
+>   <-12 => fall.
+> * States: downed tag > die (Health<=0) > sit (Seated does replicate) >
+>   jump/fall (velY) > speed<2 idle else run.
+> * DRAWER RESOLUTION — 4 formats accepted per drawer: (A) numeric .Value =
+>   ID (psur pattern), (B) Animation child inside container, (C) drawer IS
+>   an Animation, (D) string .Value ("rbxassetid://..." or numeric string).
+>   Plus run<->walk alias (rigs shipping only walk).
+> * DIAGNOSTIC on attach: one console line listing per drawer the resolved
+>   id (idle=rbxassetid://111 | walk=(vacio) | ...); if ZERO drawers have
+>   ids => warn with the exact Studio instruction (fill NumberValue .Value
+>   or add Animation child in the ServerStorage.characters MASTER, then
+>   re-select Dante since each morph re-clones).
+> * Rig's internal Animate disabled (BaseScript.Enabled=false); Animator on
+>   rigHumanoid shared with ability anims (AnimHandler S30 retarget).
+> VERIFICATION: scripts/s31_sampler_sim.py — 20/20 firmas PASS: idle after
+> quiet samples (v1 could not even do this server-side), 16 studs/s => run
+> with idle stopped, stop => idle, velY +50/-60 => jump/fall then land =>
+> idle, downed tag beats movement + recovers, ALL 4 drawer formats resolve
+> to the right id, run-alias-walk, empty drawer = no track + previous
+> stopped + no error, diagnostic counts, second attach blocked by
+> active[rig]. Syntax: luaparser OK on v2 (pursuitCharacter still fails the
+> parser at HEAD identically = parser limitation, unchanged file).
+> INSTALL: replace ONLY pursuitAnimate.luau inside the pursuitBridge folder
+> (pursuitCharacter + AnimHandler already correct from S30). Re-select
+> Dante. READ THE CONSOLE: "[PursuitCore][Anim] <user> cajones: idle=... |
+> walk=... | run=..." — that single line now tells whether the drawers have
+> ids at all (the S29 "fill the drawers" step may still be pending user-
+> side; with format A they only need numbers in the .Value fields).
+
+## 28. SESSION 31b — DUMP COMPLETO DEL RIG DANTE: cajones SÍ tienen ids; v2.1 (SHIPPED)
+
+> User pasted the FULL rig dump (Workspace.characters.dante, 12498
+> descendants). KEY FACTS: (1) Drawers HAVE ids via Animation CHILDREN
+> (idle has Animation1+Animation2 variants; walk and run SHARE id
+> 119704731157430; jump/fall/downed/die/crawl all set; climb/sit=0;
+> toolnone=182393478 numeric) => "empty drawers" hypothesis from S29
+> DISCARDED; format B (Animation child) is the real one, plus format A for
+> toolnone. (2) The rig's internal Animate script is EMPTY (save tool
+> stripped the code: "Saved by UniversalSynSaveInstance... Decompiling is
+> disabled") => the rig could NEVER self-animate in TD; our driver is the
+> only path. Dump's own conclusion matches. (3) HumanoidRootPart
+> Anchored=true in the master — pursuitCharacter.attach already unanchors
+> all BaseParts (S16). (4) Stats folder confirmed: WalkSpeed=16,
+> RunSpeed=30, Sprinting=true, plus Wingbeat vars (flight) and Quick Swing
+> cooldown. (5) HURTBOX 3x6x3 already IN the rig (CanCollide) — our attach
+> adds one only if missing. (6) RISK REALIZED: ids are 15-digit assets
+> published by the ORIGINAL game's account; a copied game under another
+> account may NOT be allowed to load them (rbxassetid requires ownership
+> unless public) => v2 must detect load failure, not assume.
+> Git check: origin/main still at "ewe" (S30) => user had NOT installed
+> v2 yet when they reported T-pose; v2 (commit b7bb8f3) + v2.1 now both
+> pending install.
+> SHIPPED — pursuitAnimate.luau v2.1 (same single file; wiring from S30
+> untouched):
+> * walk/run split using the rig's OWN Stats: runThreshold = midpoint of
+>   Stats.WalkSpeed and Stats.RunNumber (16/30 => 23 studs/s). Observed
+>   speed < 23 => walk, >= 23 => run. No Stats folder => threshold=2 (all
+>   movement is run, v2 behavior). Bug caught by sim: first draft used
+>   math.huge which sent EVERYTHING to walk; fixed to SPEED_THRESHOLD.
+> * Random VARIANT among Animation children of a drawer (idle's
+>   Animation1/Animation2 like classic Roblox Animate).
+> * verifyLoadAfter3s: 3 s after attach, every loaded track with
+>   Length==0 is reported: "[PursuitCore][Anim] <user>: ids que NO
+>   cargaron (track.Length=0): ... Causa usual: animaciones publicadas
+>   por la cuenta del juego ORIGINAL... PLAN B: publica los
+>   KeyframeSequence del rig (ServerStorage.RBX_ANIMSAVES.dante) desde TU
+>   cuenta (Studio: right-click KeyframeSequence > Save to Roblox) y
+>   reemplaza los ids en los cajones del rig MASTER."
+> * Kept from v2: position sampler 10 Hz, velY air detection, 4 drawer
+>   formats, run<->walk alias, per-drawer diagnostic line, downed/die/sit
+>   priority, rig-internal Animate disabled, shared Animator with ability
+>   anims (AnimHandler S30).
+> VERIFICATION: scripts/s32_dump_sim.py 8/8 PASS (16=>walk, 30=>run,
+>   threshold exactly 23, 22.9=>walk, no-Stats=>run, variants valid,
+>   Length=0 detection lists idle+walk, no false report for uncached
+>   states); s31_sampler_sim.py regression 20/20 PASS; luaparser OK
+>   (rewrote the Luau if-expression into classic form for portability).
+> NEXT if T-pose persists after installing v2.1: read the TWO console
+> lines (drawer diagnostic + load verification). Either the drawers have
+> no ids (impossible per dump) or the ids fail to load (ownership) —
+> plan B above. Wingbeat/SprintJump/sounds are ability-side (AnimHandler
+> + movesets), not locomotion — separate work if user wants them.

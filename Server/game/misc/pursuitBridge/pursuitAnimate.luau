@@ -1,48 +1,78 @@
 --!strict
--- [PURSUITCORE — SESION 30] pursuitAnimate ===================================
--- DRIVER DE LOCOMOCION estilo psur para el rig-titere de TD.
+-- [PURSUITCORE — SESION 31] pursuitAnimate (REESCRITO) =======================
+-- DRIVER DE LOCOMOCION estilo psur para el rig-titere de TD — v2.
 --
--- POR QUE EXISTE: en el juego original (psur, CharModule.SetChar) el rig
--- ES el personaje: p8.Character = clone, su Humanoid vive y su Animate
--- interno (idle/walk/run/jump/fall/sit/die/downed, hijos NumberValue)
--- dispara solo con los eventos del propio rig. En TD el rig es un TITERE
--- VISUAL: pursuitCharacter.attach lo fuerza a HumanoidStateType.Physics
--- (WalkSpeed=0 + ChangeState(Physics) re-forzado en cada StateChanged) y
--- quien camina es el PROXY del avatar. Consecuencia verificada en juego:
--- el Animate interno del rig NUNCA dispara -> Dante se desliza en T-pose
--- aunque los cajones walk/run tengan sus Animation con IDs.
+-- POR QUE LA v1 (S30) NO MOSTRABA NADA AUN INSTALADA PERFECTA (los archivos
+-- estaban byte-identicos en GitHub y la T-pose persistio):
+--   BUG 1 (el letal): la v1 escuchaba Humanoid.Running / StateChanged /
+--   Jumping / MoveDirection DESDE EL SERVIDOR. Esos eventos y propiedades
+--   los simula el CLIENTE dueño del personaje — en el servidor NO se
+--   disparan ni actualizan para personajes controlados por jugador. El
+--   driver server-side nunca veia movimiento => siempre "idle"... y como
+--   ni siquiera encontraba los cajones (BUG 2), ni el idle sonaba: T-pose.
+--   Evidencia en el propio TD: decoyAI anima server-side SOLO tras
+--   SetNetworkOwner(nil); ningun otro server script usa Humanoid.Running.
+--   BUG 2: los cajones del Animate del rig son NumberValue cuyo .Value
+--   puede SER el animation id (patron psur: "rbxassetid://"..walk.Value);
+--   la v1 solo buscaba una Animation HIJA. Ahora se aceptan 4 formatos.
 --
--- QUE HACE ESTE MODULO (logica psur, adaptada a la arquitectura proxy+rig):
---   * Escucha los eventos de LOCOMOCION del HUMANOIDE DEL PROXY (Running,
---     StateChanged, Seated, Died...) — quien de verdad se mueve. Fiel al
---     Animate clasico de psur: los mismos estados (idle/walk/run/jump/
---     fall/climb/sit/die/downed).
---   * Reproduce los tracks en el ANIMATOR DEL RIG (Humanoid del rig,
---     creandolo si falta) — el cuerpo visible.
---   * Lee las Animation de los CAJONES que ya trae el rig: Animate.walk
---     (NumberValue contenedor) -> Animation hija con su AnimationId. Si
---     un cajon no existe o esta vacio, ese estado no anima (nunca rompe).
---   * Tracks con Priority=Core (estandar del Animate clasico) y blend
---     0.2 s. Las anims de habilidad (AnimHandler de TD, Priority=Action
---     si el usuario la fija en Studio) siguen ganando.
+-- ARQUITECTURA v2 (server-safe):
+--   * Movimiento = SAMPLER POR POSICION del HumanoidRootPart del proxy
+--     (la posicion SI replica al servidor): delta entre samples /
+--     delta-t = velocidad real observada. Sin eventos de Humanoid, sin
+--     MoveDirection, sin GetState — nada que el servidor no pueda ver.
+--   * Aire vs suelo = AssemblyLinearVelocity.Y del HRP del proxy
+--     (tambien replicado): velY > umbral => jump, velY < -umbral => fall.
+--   * Estados: idle (<2 studs/s), run (>=2), jump (subiendo), fall
+--     (cayendo), sit (humanoid.Seated SI replica), die (Health<=0),
+--     downed (tag TD).
+--   * El Animate interno del rig queda DISABLED (su fuente de eventos,
+--     su propio Humanoid Physics, nunca dispara; y si el usuario lo
+--     re-activara pelearia por el mismo Animator).
+--   * Las Animation se buscan en los cajones del rig en 4 formatos:
+--       A) Animate.walk = NumberValue con .Value numerico = ID
+--          (patron psur) -> "rbxassetid://<Value>"
+--       B) Animate.walk = contenedor (cualquier clase) con Animation
+--          hija -> la primera
+--       C) Animate.walk ES una Animation -> ella misma
+--       D) Animate.walk = StringValue/NumberValue con .Value string
+--          "rbxassetid://..." o numero -> se usa tal cual
+--     Un cajon sin id en ningun formato = ese estado no anima (y el
+--     anterior se corta: nunca un walk en bucle sobre T-pose).
+--   * Alias: si "run" no tiene id pero "walk" si, se usa walk para run
+--     (y viceversa) — rigs que solo traen walk.
+--   * DIAGNOSTICO en consola al attach: por cada cajon, que formato se
+--     detecto y el id resultante; si NINGUN cajon tiene id => warn con
+--     instruccion exacta (el rig master de ServerStorage).
 --
--- DIFERENCIAS CON EL psur ORIGINAL (a proposito, documentadas):
---   1) Fuente de estados = proxy, salida = rig (en psur eran el mismo).
---   2) downed: en psur lo activa un script del CharScripts; aqui lo lee
---      del tag CollectionService "downed" del personaje (el puente ya lo
---      usa para el guardián de movimiento).
---   3) crawl / toolnone: el rig de Dante no los trae (no hay cajon) ->
---      ignorados.
+-- VERIFICADO ANTES DE ESCRIBIR (S31):
+--   - pursuitCharacter.attach llama animateBridge.attach DESPUES de soldar
+--     el rig (morphs inyecta L795, attach L1139): el rig y su Animate ya
+--     existen al buscar los cajones.
+--   - TD no toca los Motor6D del rig (soldadura root-a-root unica,
+--     WeldConstraint PursuitCoreWeld); hidePlayerParts busca nombres R6
+--     ("Torso", "Left Arm"...) que un rig R15 no tiene.
+--   - El Animator se crea en el rigHumanoid; los movesets de habilidad
+--     (AnimHandler S30) cargan en el MISMO Animator => mezclas correctas.
 --
--- ADVERTENCIA RIG ANTERIOR: el Animate interno del rig puede seguir vivo
--- si el usuario NO lo desactivo (pursuitCharacter.attach lo apaga desde
--- esta sesion). Si volviera a activarse, dos escritores sobre el mismo
--- Animator: el que pierde es el que no hace Stop del track previo.
---
--- API:
---   animate.attach(player, rig, proxyHumanoid)  — lo llama attach del
---     puente justo tras soldar el rig. Idempotente por rig.
---   animate.stop(rig) / animate.stopForPlayer(player)
+-- [S31b] CONFIRMADO CON EL DUMP COMPLETO DEL RIG (Workspace.characters.dante,
+-- 12498 descendientes): los cajones TIENEN ids via Animation hijas (idle
+-- trae Animation1+Animation2 como variantes; walk y run comparten el id
+-- 119704731157430; climb/sit = 0 sin asignar) => la hipotesis "cajones
+-- vacios" queda DESCARTADA. El Animate interno del rig esta VACIO (la
+-- herramienta de copia borro el codigo) => el rig JAMAS pudo auto-animarse
+-- en TD; este driver es la unica via. HRP Anchored=true del master ya lo
+-- desancla pursuitCharacter.attach (Anchored=false a todos los BaseParts).
+-- NUEVO en v2.1:
+--   * walk vs run se decide con el Stats del rig (WalkSpeed 16 /
+--     RunSpeed 30 => umbral 23 studs/s): caminar = walk, esprintar = run.
+--   * Variante al azar entre Animation hijas de un cajon (idle tiene 2,
+--     como el Animate clasico de Roblox).
+--   * VERIFICACION DE CARGA: 3 s despues del attach, todo track con
+--     Length 0 (id que NO cargo) se reporta por consola; si no cargo
+--     NINGUNO, warn de ownership de Roblox (ids de la cuenta ORIGINAL no
+--     cargan en una copia) + plan B: publicar los KeyframeSequence de
+--     ServerStorage.RBX_ANIMSAVES.dante desde TU cuenta y reasignar ids.
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -51,8 +81,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local animate = {}
 
--- estado interno del driver (uno por rig; la tabla se declara ad-hoc: los
--- rigs son finitos y viven lo que dura el morph)
+-- un driver por rig
 local active = {}
 
 local function now(): number
@@ -60,52 +89,95 @@ local function now(): number
 end
 
 -- --------------------------------------------------------------------------
--- Busqueda de la Animation de un estado en los cajones del rig.
--- Estructura del rig original: Animate.<estado> (NumberValue contenedor)
--- con la Animation (o varias) de hija. Se acepta tambien que el propio
--- cajon SEA la Animation (rigs retocados) — primero la forma canonica.
+-- Resolucion de la Animation de un estado — 4 formatos de cajon.
+-- Devuelve: Animation lista para LoadAnimation, o nil.
 -- --------------------------------------------------------------------------
-local function findStateAnimation(rig: Instance, stateName: string): Animation?
-        local animateScript = rig:FindFirstChild("Animate")
-        if not animateScript then
-                return nil
-        end
-        local drawer = animateScript:FindFirstChild(stateName)
+local function animationFromDrawer(drawer: Instance?): Animation?
         if not drawer then
                 return nil
         end
+        -- C) el cajon ES la Animation
         if drawer:IsA("Animation") then
                 return drawer
         end
+        -- B) contenedor con Animation hijas (idle trae Animation1+Animation2
+        -- como variantes del Animate clasico) -> una al azar
+        local variants = {}
         for _, child in ipairs(drawer:GetChildren()) do
                 if child:IsA("Animation") then
-                        return child
+                        table.insert(variants, child)
+                end
+        end
+        if #variants > 0 then
+                return variants[math.random(1, #variants)]
+        end
+        -- A/D) el Value del cajon ES el id (numero, o string rbxassetid)
+        local ok, value = pcall(function()
+                return (drawer :: any).Value
+        end)
+        if ok then
+                if type(value) == "number" and value > 0 then
+                        local anim = Instance.new("Animation")
+                        anim.AnimationId = "rbxassetid://" .. tostring(math.floor(value))
+                        return anim
+                end
+                if type(value) == "string" and #value > 0 then
+                        local v = value
+                        if string.find(v, "rbxassetid://", 1, true) then
+                                local anim = Instance.new("Animation")
+                                anim.AnimationId = v
+                                return anim
+                        end
+                        -- string numerico ("123456") -> id
+                        local num = tonumber(v)
+                        if num and num > 0 then
+                                local anim = Instance.new("Animation")
+                                anim.AnimationId = "rbxassetid://" .. tostring(math.floor(num))
+                                return anim
+                        end
                 end
         end
         return nil
 end
 
--- Animator del rig, creado si falta (igual que el AnimHandler de psur).
-local function ensureAnimator(rigHumanoid: Humanoid): Animator
-        local animator = rigHumanoid:FindFirstChildOfClass("Animator")
-        if not animator then
-                animator = Instance.new("Animator")
-                animator.Parent = rigHumanoid
+local function findDrawer(rig: Instance, stateName: string): Instance?
+        local animateScript = rig:FindFirstChild("Animate")
+        if not animateScript then
+                return nil
         end
-        return animator
+        return animateScript:FindFirstChild(stateName)
 end
 
 -- --------------------------------------------------------------------------
--- Cache de tracks por estado. Devuelve nil si el rig no trae animacion
--- para ese estado (el driver simplemente no anima ese estado).
+-- Cache de tracks. Alias run<->walk si el principal no tiene id.
 -- --------------------------------------------------------------------------
 local function getTrack(state, stateName: string)
-        local cached = state.tracks[stateName]
-        if cached then
-                return cached
+        if state.tracks[stateName] ~= nil then
+                return state.tracks[stateName]
         end
-        local animation = findStateAnimation(state.rig, stateName)
+        local animation: Animation? = nil
+        local usedAlias: string? = nil
+        local drawer = findDrawer(state.rig, stateName)
+        animation = animationFromDrawer(drawer)
         if not animation then
+                -- alias walk<->run: rigs que solo traen uno de los dos
+                local aliasName: string? = nil
+                if stateName == "run" then
+                        aliasName = "walk"
+                elseif stateName == "walk" then
+                        aliasName = "run"
+                end
+                if aliasName then
+                        local aliasDrawer = findDrawer(state.rig, aliasName)
+                        local aliasAnim = animationFromDrawer(aliasDrawer)
+                        if aliasAnim then
+                                animation = aliasAnim
+                                usedAlias = aliasName
+                        end
+                end
+        end
+        if not animation then
+                state.tracks[stateName] = nil
                 return nil
         end
         local ok, track = pcall(function()
@@ -114,16 +186,15 @@ local function getTrack(state, stateName: string)
         if ok and track then
                 track.Priority = Enum.AnimationPriority.Core
                 state.tracks[stateName] = track
+                state.aliases[stateName] = usedAlias
                 return track
         end
         return nil
 end
 
 -- --------------------------------------------------------------------------
--- Transicion de estado (comportamiento del Animate clasico): un solo
--- track de locomocion sonando; Stop(0.2) del anterior, Play(0.2) del
--- nuevo. Las tracks de habilidad (creadas por los movesets via el
--- AnimHandler) nunca se tocan aqui.
+-- Transicion (Animate clasico): un solo track de locomocion; Stop(0.2)
+-- del anterior, Play(0.2) del nuevo.
 -- --------------------------------------------------------------------------
 local function setState(state, newState: string)
         if state.dead then
@@ -134,8 +205,6 @@ local function setState(state, newState: string)
         end
         local track = getTrack(state, newState)
         if not track then
-                -- sin animacion para este estado: cortar la previa para no
-                -- dejar un walk en bucle (peor: deslizamiento en T-pose)
                 if state.current and state.current.IsPlaying then
                         state.current:Stop(0.2)
                 end
@@ -153,24 +222,47 @@ local function setState(state, newState: string)
         state.currentState = newState
 end
 
-local function downedNow(character: Instance): boolean
-        return character:HasTag("downed")
+-- --------------------------------------------------------------------------
+-- Medicion de movimiento SOLO con datos que replican al servidor:
+-- posicion del HRP del proxy (CFrame) y AssemblyLinearVelocity.
+-- --------------------------------------------------------------------------
+local function observedSpeed(state): number
+        local rootPart = state.proxyRoot
+        local p0, t0 = state.sample.pos, state.sample.t
+        local p1, t1 = rootPart.Position, now()
+        local dt = t1 - t0
+        if dt <= 0 then
+                return state.sample.speed
+        end
+        local d = Vector3.new(p1.X - p0.X, 0, p1.Z - p0.Z)
+        return d.Magnitude / dt
+end
+
+local function updateSample(state, speed: number)
+        state.sample.pos = state.proxyRoot.Position
+        state.sample.t = now()
+        state.sample.speed = speed
 end
 
 -- --------------------------------------------------------------------------
--- Evaluacion de estado: prioridades de arriba a abajo. La velocidad para
--- walk/run sale del evento Running (lleva la velocidad viva) o del
--- fallback MoveDirection*WalkSpeed del proxy.
+-- Bucle del driver: sampler periodico (Heartbeat) -> estado -> tracks.
 -- --------------------------------------------------------------------------
-local WALK_THRESHOLD = 2 -- studs/s: por debajo = idle (umbral clasico)
+local SAMPLE_INTERVAL = 0.10 -- 10 Hz: fluido y barato
+local SPEED_THRESHOLD = 2    -- studs/s: menos de esto = parado
+local AIR_Y_THRESHOLD = 12   -- |velY| studs/s para considerar aire
 
-local function evaluate(state, character: Instance, speed: number?)
+local function evaluate(state)
         if state.dead then
                 return
         end
         local proxy = state.proxyHumanoid
-        -- downed gana sobre todo (posicion de cuerpo entero en psur)
-        if downedNow(character) then
+        local rootPart = state.proxyRoot
+        if not rootPart or not rootPart.Parent then
+                return
+        end
+        local character = state.character
+        -- prioridades
+        if character and character:HasTag("downed") then
                 setState(state, "downed")
                 return
         end
@@ -182,101 +274,140 @@ local function evaluate(state, character: Instance, speed: number?)
                 setState(state, "sit")
                 return
         end
-        local humState = proxy:GetState()
-        if humState == Enum.HumanoidStateType.Jumping then
+        -- velocidad vertical observada (replicada): aire
+        local velY = 0
+        local okV, v = pcall(function()
+                return rootPart.AssemblyLinearVelocity.Y
+        end)
+        if okV and type(v) == "number" then
+                velY = v
+        end
+        if velY > AIR_Y_THRESHOLD then
                 setState(state, "jump")
                 return
         end
-        if humState == Enum.HumanoidStateType.Freefall then
+        if velY < -AIR_Y_THRESHOLD then
                 setState(state, "fall")
                 return
         end
-        if humState == Enum.HumanoidStateType.Climbing then
-                setState(state, "climb")
-                return
-        end
-        -- en suelo (Running/Landed/RunningNoPhysics/None): velocidad
-        local spd = speed
-        if spd == nil then
-                spd = proxy.MoveDirection.Magnitude * proxy.WalkSpeed
-        end
-        if spd < WALK_THRESHOLD then
+        -- velocidad horizontal observada (posicion replicada)
+        local speed = observedSpeed(state)
+        updateSample(state, speed)
+        if speed < SPEED_THRESHOLD then
                 setState(state, "idle")
+        elseif speed < state.runThreshold then
+                -- [S31b] Stats del rig: WalkSpeed 16 / RunSpeed 30 =>
+                -- caminar (16) = walk, esprintar (30) = run
+                setState(state, "walk")
         else
                 setState(state, "run")
         end
 end
 
--- --------------------------------------------------------------------------
--- Driver: conecta eventos del proxy + tags TD -> transiciones del rig.
--- --------------------------------------------------------------------------
-local function startDriver(state, character: Instance)
-        local proxy = state.proxyHumanoid
+local function startDriver(state)
         local connections = state.connections
-
-        local function conn(sig, fn)
-                table.insert(connections, sig:Connect(fn))
-        end
-
-        -- Running lleva la velocidad viva del proxy (walk vs run)
-        conn(proxy.Running, function(speed)
-                if not downedNow(character) and not proxy.Seated and proxy.Health > 0 then
-                        evaluate(state, character, speed)
-                else
-                        evaluate(state, character)
-                end
-        end)
-
-        conn(proxy.Jumping, function()
-                evaluate(state, character)
-        end)
-
-        conn(proxy.StateChanged, function(_, new)
-                if new == Enum.HumanoidStateType.Landed
-                        or new == Enum.HumanoidStateType.Seated
-                        or new == Enum.HumanoidStateType.Dead
-                        or new == Enum.HumanoidStateType.Freefall
-                        or new == Enum.HumanoidStateType.Jumping
-                        or new == Enum.HumanoidStateType.Climbing
-                then
-                        evaluate(state, character)
-                end
-        end)
-
-        conn(proxy.Seated, function()
-                evaluate(state, character)
-        end)
-
-        conn(proxy.Died, function()
-                setState(state, "die")
-        end)
-
-        -- downed via tag TD (en psur lo hacia un script del CharScripts)
-        conn(CollectionService:GetInstanceAddedSignal("downed"), function(inst)
-                if inst == character then
-                        evaluate(state, character)
-                end
-        end)
-        conn(CollectionService:GetInstanceRemovedSignal("downed"), function(inst)
-                if inst == character then
-                        evaluate(state, character)
-                end
-        end)
-
-        -- red de seguridad 2 Hz: el velocity-forcer TD mueve el proxy sin
-        -- disparar Running en cada frame (movimiento continuo = un solo
-        -- burst), y un PlatformStand flip no siempre llega por evento.
-        conn(RunService.Heartbeat, function()
+        local heartbeatConn = RunService.Heartbeat:Connect(function()
                 local t = now()
-                if t - state.lastBeat < 0.5 then
+                if t - state.lastBeat < SAMPLE_INTERVAL then
                         return
                 end
                 state.lastBeat = t
-                evaluate(state, character)
+                evaluate(state)
         end)
+        table.insert(connections, heartbeatConn)
+
+        -- senales que SI sirven en servidor:
+        -- Died: si el server mata al proxy, cortar todo con die
+        local diedConn = state.proxyHumanoid.Died:Connect(function()
+                setState(state, "die")
+        end)
+        table.insert(connections, diedConn)
+
+        -- downed por tag TD
+        local downedAdded = CollectionService:GetInstanceAddedSignal("downed"):Connect(function(inst)
+                if inst == state.character then
+                        evaluate(state)
+                end
+        end)
+        table.insert(connections, downedAdded)
+        local downedRemoved = CollectionService:GetInstanceRemovedSignal("downed"):Connect(function(inst)
+                if inst == state.character then
+                        evaluate(state)
+                end
+        end)
+        table.insert(connections, downedRemoved)
 
         -- estado inicial
-        evaluate(state, character)
+        evaluate(state)
+end
+
+-- --------------------------------------------------------------------------
+-- Diagnostico por cajon (una linea al attach; nada mas)
+-- --------------------------------------------------------------------------
+local DIAGNOSTIC_STATES = { "idle", "walk", "run", "jump", "fall", "climb", "sit", "die", "downed" }
+
+local function diagnoseDrawers(rig: Instance, player: Player)
+        local animateScript = rig:FindFirstChild("Animate")
+        if not animateScript then
+                warn(string.format(
+                        "[PursuitCore][Anim] %s: el rig NO tiene script Animate — sin cajones que leer. Si el rig master de ServerStorage.characters.%s trae Animate, revisa que el clon llego completo.",
+                        player.Name, rig.Name))
+                return
+        end
+        local found = 0
+        local lines = {}
+        for _, stateName in ipairs(DIAGNOSTIC_STATES) do
+                local drawer = animateScript:FindFirstChild(stateName)
+                if not drawer then
+                        table.insert(lines, stateName .. "=(-)")
+                else
+                        local anim = animationFromDrawer(drawer)
+                        if anim then
+                                found += 1
+                                table.insert(lines, stateName .. "=" .. anim.AnimationId)
+                        else
+                                table.insert(lines, stateName .. "=(vacio)")
+                        end
+                end
+        end
+        print("[PursuitCore][Anim] " .. player.Name .. " cajones: " .. table.concat(lines, " | "))
+        if found == 0 then
+                warn(string.format(
+                        "[PursuitCore][Anim] %s: NINGUN cajon del Animate del rig tiene id. Llena los NumberValue del Animate en el rig MASTER (ServerStorage.characters.%s): pon el id numerico en su .Value (ej. 123456) o crea una Animation hija. Despues re-elige a Dante (el clon se re-crea en cada morph).",
+                        player.Name, rig.Name))
+        end
+end
+
+-- --------------------------------------------------------------------------
+-- [S31b] Verificacion de carga: 3 s despues del attach, todo track cargado
+-- con Length 0 es un id que Roblox NO cargo (típico: ids publicados por la
+-- cuenta del juego ORIGINAL, que otra cuenta no puede usar). Reporte por
+-- consola + plan B (publicar los KeyframeSequence de RBX_ANIMSAVES propios).
+-- --------------------------------------------------------------------------
+local function verifyLoadAfter3s(state, player: Player)
+        task.delay(3, function()
+                if state.dead or not state.animator.Parent then
+                        return
+                end
+                local failed, okCount = {}, 0
+                for stateName, track in pairs(state.tracks) do
+                        if track then
+                                local okLen, length = pcall(function()
+                                        return track.Length
+                                end)
+                                if okLen and length == 0 then
+                                        table.insert(failed, stateName .. "=" .. tostring(track.Animation.AnimationId))
+                                else
+                                        okCount += 1
+                                end
+                        end
+                end
+                if #failed > 0 then
+                        warn(string.format(
+                                "[PursuitCore][Anim] %s: ids que NO cargaron (track.Length=0): %s. Causa usual: son animaciones publicadas por la cuenta del juego ORIGINAL y tu copia no tiene permiso de usarlas. PLAN B: publica los KeyframeSequence del rig (ServerStorage.RBX_ANIMSAVES.%s) como animaciones desde TU cuenta (Roblox Studio: click derecho en el KeyframeSequence > Save to Roblox) y reemplaza los ids en los cajones del rig MASTER.",
+                                player.Name, table.concat(failed, ", "), state.rig.Name))
+                end
+        end)
 end
 
 -- --------------------------------------------------------------------------
@@ -287,7 +418,7 @@ function animate.attach(player: Player, rig: Model, proxyHumanoid: Humanoid)
                 return
         end
         if active[rig] then
-                return -- idempotente por rig
+                return
         end
         local rigHumanoid = rig:FindFirstChildOfClass("Humanoid")
         if not rigHumanoid then
@@ -297,32 +428,67 @@ function animate.attach(player: Player, rig: Model, proxyHumanoid: Humanoid)
         if not character or not character:IsA("Model") then
                 return
         end
+        local proxyRoot = character:FindFirstChild("HumanoidRootPart")
+        if not proxyRoot or not proxyRoot:IsA("BasePart") then
+                return
+        end
 
-        -- apagar el Animate interno del rig: su fuente de eventos (el
-        -- Humanoid del propio rig) esta forzada a Physics y nunca dispara,
-        -- pero si el usuario lo re-activara en Studio pelearia con este
-        -- driver por el mismo Animator. Disabled, no Destroy (el rig master
-        -- en ServerStorage conserva su Animate intacto para otros usos).
+        -- apagar el Animate interno del rig (nunca dispara: su Humanoid
+        -- esta en Physics; y si reviviera pelearia por el mismo Animator)
         local internalAnimate = rig:FindFirstChild("Animate")
         if internalAnimate and internalAnimate:IsA("BaseScript") then
                 internalAnimate.Enabled = false
         end
 
+        -- Animator del rig (creado si falta; mismo que usan las habilidades)
+        local animator = rigHumanoid:FindFirstChildOfClass("Animator")
+        if not animator then
+                animator = Instance.new("Animator")
+                animator.Parent = rigHumanoid
+        end
+
+        -- [S31b] umbral walk/run desde el Stats del rig (dump: WalkSpeed 16,
+        -- RunSpeed 30). Sin Stats => todo movimiento es run (como la v2).
+        local runThreshold = nil
+        do
+                local stats = rig:FindFirstChild("Stats")
+                local walkVal = stats and stats:FindFirstChild("WalkSpeed")
+                local runVal = stats and stats:FindFirstChild("RunSpeed")
+                local walkNum, runNum = nil, nil
+                if walkVal and walkVal:IsA("NumberValue") then
+                        walkNum = walkVal.Value
+                end
+                if runVal and runVal:IsA("NumberValue") then
+                        runNum = runVal.Value
+                end
+                if type(walkNum) == "number" and type(runNum) == "number"
+                        and walkNum > 0 and runNum > walkNum then
+                        runThreshold = (walkNum + runNum) / 2
+                end
+        end
+        if not runThreshold then
+                runThreshold = SPEED_THRESHOLD -- sin Stats: todo movimiento >=2 studs/s es run
+        end
+
         local state = {
                 rig = rig,
                 rigHumanoid = rigHumanoid,
-                animator = ensureAnimator(rigHumanoid),
+                animator = animator,
                 proxyHumanoid = proxyHumanoid,
+                proxyRoot = proxyRoot,
+                character = character,
                 tracks = {},
+                aliases = {},
                 current = nil,
                 currentState = nil,
                 connections = {},
+                sample = { pos = proxyRoot.Position, t = now(), speed = 0 },
                 lastBeat = 0,
+                runThreshold = runThreshold,
                 dead = false,
         }
 
-        -- limpieza: el driver muere con el rig (AncestryChanged al salir
-        -- del character/Workspace), nunca filtra conexiones
+        -- limpieza: el driver muere con el rig
         local ancestryConn = rig.AncestryChanged:Connect(function(_, newParent)
                 if not newParent then
                         animate.stop(rig)
@@ -331,19 +497,9 @@ function animate.attach(player: Player, rig: Model, proxyHumanoid: Humanoid)
         table.insert(state.connections, ancestryConn)
 
         active[rig] = state
-        startDriver(state, character)
-
-        -- aviso unico por attach (facil de buscar en consola de Studio)
-        local drawerCount = 0
-        local animateScript = rig:FindFirstChild("Animate")
-        if animateScript then
-                for _ in ipairs(animateScript:GetChildren()) do
-                        drawerCount += 1
-                end
-        end
-        print(string.format(
-                "[PursuitCore] Animación de %s activa: driver proxy->rig (cajones Animate: %d, estados: idle/walk/run/jump/fall/climb/sit/die/downed).",
-                player.Name, drawerCount))
+        startDriver(state)
+        diagnoseDrawers(rig, player)
+        verifyLoadAfter3s(state, player)
 end
 
 function animate.stop(rig: Instance)
@@ -372,7 +528,7 @@ function animate.stopForPlayer(player: Player)
                         local playerFromChar = Players:GetPlayerFromCharacter(character)
                         if playerFromChar == player then
                                 animate.stop(rig)
-                end
+                        end
                 end
         end
 end

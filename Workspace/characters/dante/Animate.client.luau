@@ -1,5 +1,12 @@
 --!strict
 -- [SESION 33] ANIMATE DE DANTE — REVIVIDO ================================
+-- [SESION 34] FIX WALK/RUN: el RUN salia caminando y el cambio llegaba
+-- tarde. Causas: (a) Stats.Sprinting se leia del RIG pero vive en el PROXY
+-- (pursuitBridge la crea en el personaje; las abilities escriben alli);
+-- (b) umbral fijo 23 disparaba run con el walk real de Dante (sube por
+-- LMS/bonus); (c) la decision dependia solo de la velocidad medida, no de
+-- la intencion (isRunning, que cambia con la tecla). Ahora: Sprinting del
+-- proxy + isRunning/canRun oficiales del TD + umbral adaptativo.
 -- El Animate original venia de una copia del juego (UniversalSynSaveInstance)
 -- y su codigo estaba VACIO: solo sobrevivieron los cajones (idle, walk, run,
 -- jump, fall, sit, die, downed...) con los ids de las animaciones.
@@ -13,6 +20,8 @@
 -- ============================================================================
 
 local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local localPlayer = Players.LocalPlayer
 
 local rig = script.Parent
 if not rig or not rig:IsA("Model") then
@@ -269,12 +278,39 @@ local function evaluate()
 	if okS and type(sp) == "number" then
 		speed = sp
 	end
-	-- walk vs run: la senal oficial del juego es Stats.Sprinting del rig.
-	-- Solo si no existe, se adivina por velocidad (umbral clasico 23).
+	-- walk vs run [SESION 34] — 3 senales en orden de autoridad:
+	-- 1) Stats.Sprinting del PROXY (rig.Parent): pursuitBridge crea la carpeta
+	--    Stats en el PERSONAJE y las abilities de Dante (Wingbeat/Leap) escriben
+	--    alli Character.Stats.Sprinting. [ANTES se leia la del RIG: la senal
+	--    que importa vive en el proxy, no en el rig => nunca llegaba].
+	--    El Stats propio del rig solo se consulta si va suelto (escenario).
+	-- 2) Sprint OFICIAL del juego: atributos isRunning/canRun en PlayerGui.stats,
+	--    exactamente lo que lee el animator del TD => mismo criterio y MISMO
+	--    INSTANTE que el resto del juego (cambia con la tecla Shift, no cuando
+	--    la velocidad termina de subir). isRunning==false => walk (regla TD),
+	--    isRunning==true con canRun~=false => run.
+	-- 3) Respaldo por velocidad ADAPTATIVO: run solo si la velocidad supera
+	--    claramente la de caminar (walkingSpeed * 1.25). [ANTES el 23 fijo
+	--    disparaba run con el walk alto de Dante => "run en vez de walk"].
+	--    Sin el atributo se conserva el umbral clasico 23.
+	local holderModel = rig.Parent
 	local sprinting = false
-	local stats = rig:FindFirstChild("Stats")
-	if stats then
-		local spr = stats:FindFirstChild("Sprinting")
+	if holderModel and holderModel:IsA("Model") then
+		-- proxy presente: SU Stats es la senal viva del juego
+		local stats = holderModel:FindFirstChild("Stats")
+		local spr = stats and stats:FindFirstChild("Sprinting")
+		if spr then
+			local okSpr, sprVal = pcall(function()
+				return (spr :: any).Value
+			end)
+			if okSpr and sprVal == true then
+				sprinting = true
+			end
+		end
+	else
+		-- rig suelto (escenario/tienda): su propio Stats es la unica fuente
+		local stats = rig:FindFirstChild("Stats")
+		local spr = stats and stats:FindFirstChild("Sprinting")
 		if spr then
 			local okSpr, sprVal = pcall(function()
 				return (spr :: any).Value
@@ -284,9 +320,39 @@ local function evaluate()
 			end
 		end
 	end
+	-- sprint oficial del TD: solo si el rig vive dentro de MI personaje
+	local gameStats = nil
+	if proxyHumanoid and localPlayer and holderModel == localPlayer.Character then
+		local pg = localPlayer:FindFirstChildOfClass("PlayerGui")
+		gameStats = pg and pg:FindFirstChild("stats") or nil
+	end
+	local isRunningAttr = nil
+	local canRunAttr = nil
+	local runThreshold = 23
+	if gameStats then
+		isRunningAttr = gameStats:GetAttribute("isRunning")
+		canRunAttr = gameStats:GetAttribute("canRun")
+		local walkAttr = gameStats:GetAttribute("walkingSpeed")
+		if type(walkAttr) == "number" and walkAttr > 0 then
+			runThreshold = walkAttr * 1.25
+		end
+	end
 	if speed < SPEED_THRESHOLD then
 		setState("idle")
-	elseif sprinting or speed >= 23 then
+	elseif sprinting then
+		-- una ability (Wingbeat/Leap) fuerza el run: manda sobre todo
+		setState("run")
+	elseif speed >= 40 then
+		-- tier sprint del TD (WalkSpeed>=40 en updateAnimations) => run
+		setState("run")
+	elseif gameStats and (isRunningAttr == false or canRunAttr == false) then
+		-- regla del animator del TD: no corre o no puede correr => walk
+		setState("walk")
+	elseif gameStats and isRunningAttr == true and canRunAttr ~= false then
+		-- Shift apretado (y con estamina): run EN EL INSTANTE de la tecla
+		setState("run")
+	elseif speed >= runThreshold then
+		-- sin senales del juego: umbral adaptativo (o el clasico 23)
 		setState("run")
 	else
 		setState("walk")
@@ -311,6 +377,35 @@ sourceHumanoid:GetPropertyChangedSignal("Jump"):Connect(function()
 end)
 sourceHumanoid.Died:Connect(function()
 	setState("die")
+end)
+
+-- [SESION 34] reaccion INMEDIATA al sprint del juego: isRunning cambia con
+-- la tecla, ANTES de que la velocidad termine de subir — sin esto el cambio
+-- walk->run llegaba al ritmo del proximo evento de velocidad (tarde).
+task.spawn(function()
+	local plr = Players.LocalPlayer
+	if not plr then
+		return
+	end
+	-- solo importa si el rig vive dentro de MI personaje (rig de tienda no)
+	if rig.Parent ~= plr.Character then
+		return
+	end
+	local pg = plr:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		return
+	end
+	local gameStats = pg:WaitForChild("stats", 10)
+	if not gameStats then
+		return
+	end
+	for _, attrName in ipairs({ "isRunning", "canRun", "walkingSpeed" }) do
+		pcall(function()
+			gameStats:GetAttributeChangedSignal(attrName):Connect(function()
+				evaluate()
+			end)
+		end)
+	end
 end)
 
 -- evaluador periodico + re-launch de tracks loop que se mueren

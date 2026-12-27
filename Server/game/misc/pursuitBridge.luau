@@ -2057,6 +2057,20 @@ local function provisionSelectionDummies()
                         if okParts and parts and parts.rig then
                                 local dummy = parts.rig:Clone()
                                 dummy.Name = dummyName
+                                -- [FIX SESION 18] El rig trae el Animate revivido (LocalScript):
+                                -- al clonarse en la seleccion arranca en el cliente y pelea con
+                                -- las animaciones que la seleccion reproduce en el
+                                -- AnimationController (dummy en T-pose / sin walk-run).
+                                -- Display-only: sin scripts, sin nombre flotante ni fisica.
+                                local scripts = {}
+                                for _, d in ipairs(dummy:GetDescendants()) do
+                                        if d:IsA("BaseScript") then
+                                                table.insert(scripts, d)
+                                        end
+                                end
+                                for _, s in ipairs(scripts) do
+                                        s:Destroy()
+                                end
                                 -- Display-only: sin nombre flotante ni fisica.
                                 local hum = dummy:FindFirstChildOfClass("Humanoid")
                                 if hum then

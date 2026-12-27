@@ -1494,7 +1494,7 @@ local dataTable = {
                         -- y la pantalla de carga animan igual que el personaje.
                         idle = { 114242084724321, 114242084724321, 114242084724321 },
                         walk = { 119704731157430, 119704731157430, 119704731157430 },
-                        run = { 119704731157430, 119704731157430, 119704731157430, 119704731157430 }, -- [SESION 17] 4o placeholder (exeRun): la tabla TD lee run[1..4]; con 3, exeRun quedaba nil
+                        run = { 73157125998404, 73157125998404, 73157125998404, 73157125998404 }, -- run real del cajon RunAnim (ID oficial de Dante)
                         jump = { 103691164485421 },
                         fall = { 130153371373870 },
                         land = { 82626657604989 }, -- SprintJump del cajon (aterrizaje)

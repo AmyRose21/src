@@ -2502,3 +2502,59 @@ the ROOT one is the live copy; docs/ gets the S35 continuation this session
 > pursuitBridge.luau (single-file), StarterGui/client/pursuitMovementGuard
 > .client.luau, docs/CACHE.md, docs/LEARNING.md, GUIA_SESION37.md.
 > InputControl + pursuitCharacter unchanged from S36 zip.
+
+## 32. SESSION 37b (2026-12-27) — "speelthief no cableada" era el HUD del TD + LAG del dummy de selección (SHIPPED)
+
+> User (after fetching upstream git — upstream == our S37 + their own edits):
+> pressing the two Dante ability buttons shows a 'speelthief... esta
+> habilidad no está cableada' error; and FPS drop in the selection screen
+> when Dante's model is generated + lag when jumping.
+
+### 32.1 THE REAL 'speelthief' ERROR — the user's own HUD buttons
+> The user added Dante buttons to the TD ability HUD
+> (abilities/init.luau: createAbility("quickSwing","E") / ("wingbeat","Q")).
+> Pressing them flows: HUD keybind -> CastCustomLoadoutSpell
+> (SpellThiefGUI.client.luau _G hook) -> thiefRemote:FireServer(
+> "CastStoredSpell", pos, "quickSwing") -> server executeStolenSpell ->
+> thiefAbilities["quickSwing"] == nil -> warn "[SpellThief] Fase de
+> habilidad no implementada: quickSwing". Dante's moves are PURSUIT movesets,
+> not thief spells — the router was simply wrong.
+> FIX [S37b] in CastCustomLoadoutSpell: intercept spellName
+> "quickSwing"/"wingbeat" BEFORE the thief path, resolve the moveset
+> (reusing the S37 folder->init.luau resolution for Wingbeat), run its CLIENT
+> branch locally (pursuitMove.Function(LocalPlayer)), echo to the server via
+> the InputControl clone's ServerRemote (host S37 runs the server branch),
+> brief setNativeButtonState feedback. Real spells (fireTornado etc.) are
+> untouched. Note: the gate P0 in spellThief.luau only blocks outside
+> Studio, so the warn DID reach the user in Studio testing.
+
+### 32.2 THE LAG — two contributors, one ours to fix
+> (1) OURS: provisionSelectionDummies (host) cloned the ENTIRE rig as the
+> selection dummy. The folder edition (the user's) did NOT strip scripts
+> (only the single-file edition did, S18): LocalScripts inside the dummy
+> START on every client once parented to ReplicatedStorage.dummies.selection
+> and run forever in the lobby. Sounds and RemoteEvents also stayed alive.
+> FIX [S37b]: sanitize the dummy clone in BOTH editions — destroy
+> BaseScript/RemoteEvent/RemoteFunction/Sound descendants; keep visuals
+> (BaseParts/Decals/textures). Also aligned physics: only HRP anchored
+> (S22 pattern: tween moves HRP, Motor6D drags the body), CanTouch/CanQuery
+> off on all parts.
+> (2) NOT ours: the rig's own render weight (meshes/textures live in the
+> user's Studio, not in git). If FPS still drop while LOOKING at the dummy
+> after this fix, the rig itself is heavy — advise checking its texture
+> sizes / mesh detail / any ParticleEmitters in the rig.
+> Jump-time lag spikes = the rescue burst (constraint + velY write +
+> ChangeState) are per-jump one-offs, not per-frame; the guardian is
+> throttled in idle (0.5 s sweeps, 0.10 s grace).
+
+### 32.3 Verification
+> scripts/s37_final_check.py EXTENDED: 19/19 PASS (base 9 + diversion
+> matrix: quickSwing/wingbeat divert to the right moveset name, real spell
+> NOT diverted, dummy sanitizer removes BaseScript/RemoteEvent/
+> RemoteFunction/Sound, keeps BasePart/Decal, folder->init reuse). Syntax
+> 4/4 OK (incl. SpellThiefGUI). Regression: S36 8/8, S35 15/15 + 7/7.
+
+### 32.4 Zip contents (S37b): pursuitHost.luau (folder ed.),
+> pursuitBridge.luau (single-file), StarterGui/client/
+> SpellThiefGUI.client.luau + docs + GUIA_SESION37b.md.
+> pursuitMovementGuard unchanged this round (S37 kept).

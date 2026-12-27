@@ -616,20 +616,50 @@ local function provisionSelectionDummies()
                         if okParts and parts and parts.rig then
                                 local dummy = parts.rig:Clone()
                                 dummy.Name = dummyName
+                                -- [SESION 37b] LAG DEL DUMMY DE SELECCION ================
+                                -- El clon del rig arrastra TODO: scripts embebidos (S18
+                                -- ya los quitaba en la edicion de archivo unico; aqui
+                                -- faltaban), Sounds del rig y RemoteEvents/Functions.
+                                -- Al parentarlo a ReplicatedStorage todo eso ARRANCA
+                                -- en cada cliente y corre para siempre en el lobby
+                                -- aunque el dummy solo deba POSAR — pieza clave del
+                                -- "baja los FPS en la seleccion". El dummy es
+                                -- display-only: se sanea scripts, sonidos y remotes;
+                                -- el rig REAL que juega NO se toca.
+                                local doomed = {}
+                                for _, d in ipairs(dummy:GetDescendants()) do
+                                        if d:IsA("BaseScript") or d:IsA("RemoteEvent")
+                                                or d:IsA("RemoteFunction") or d:IsA("Sound") then
+                                                table.insert(doomed, d)
+                                        end
+                                end
+                                for _, d in ipairs(doomed) do
+                                        d:Destroy()
+                                end
                                 -- Display-only: sin nombre flotante ni fisica.
                                 local hum = dummy:FindFirstChildOfClass("Humanoid")
                                 if hum then
                                         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
                                 end
+                                -- [FIX SESION 22] Solo el HRP anclado (patron de los
+                                -- dummies originales): el tween del cliente mueve el HRP
+                                -- y el cuerpo sigue por las juntas Motor6D. Antes se
+                                -- anclaba TODO y el dummy quedaba congelado atras.
                                 for _, part in ipairs(dummy:GetDescendants()) do
                                         if part:IsA("BasePart") then
-                                                part.Anchored = true
                                                 part.CanCollide = false
+                                                part.CanTouch = false
+                                                part.CanQuery = false
+                                                part.Anchored = false
                                         end
                                 end
                                 local hrp = dummy:FindFirstChild("HumanoidRootPart")
                                 if hrp and hrp:IsA("BasePart") then
                                         dummy.PrimaryPart = hrp
+                                        -- Solo el HRP anclado (patron de los dummies
+                                        -- originales): el tween del cliente lo mueve y
+                                        -- arrastra el cuerpo via las juntas Motor6D.
+                                        hrp.Anchored = true
                                 end
                                 -- El cliente hace WaitForChild("controller") y crea animaciones
                                 -- con el (AnimationController:LoadAnimation via Animator).

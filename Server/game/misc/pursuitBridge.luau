@@ -2071,6 +2071,20 @@ local function provisionSelectionDummies()
                                 for _, s in ipairs(scripts) do
                                         s:Destroy()
                                 end
+                                -- [SESION 37b] LAG DEL DUMMY (idem edicion en carpeta):
+                                -- el clon tambien arrastra Sounds y RemoteEvents vivos del
+                                -- rig — en ReplicatedStorage corren en cada cliente para
+                                -- siempre. Se sanean igual; el rig REAL no se toca.
+                                local extras = {}
+                                for _, d in ipairs(dummy:GetDescendants()) do
+                                        if d:IsA("RemoteEvent") or d:IsA("RemoteFunction")
+                                                or d:IsA("Sound") then
+                                                table.insert(extras, d)
+                                        end
+                                end
+                                for _, d in ipairs(extras) do
+                                        d:Destroy()
+                                end
                                 -- Display-only: sin nombre flotante ni fisica.
                                 local hum = dummy:FindFirstChildOfClass("Humanoid")
                                 if hum then

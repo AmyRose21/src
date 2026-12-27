@@ -304,3 +304,24 @@
   pursuit+live-attempt keeps the gate's purpose (block TD cooldown bypass)
   while unblocking the rescue. Scope every exemption to its exact condition
   (pursuit AND attempt), never a blanket tag bypass.
+
+## SESSION 37b (2026-12-27) — when the host game's own hooks meet the graft
+
+- **A graft's abilities get re-routed by whatever global hooks the host
+  exposes.** The TD's HUD calls `_G.CastCustomLoadoutSpell(spellName)` for
+  ANY button the user adds — including buttons for OUR movesets. The user
+  wired Dante buttons into the host HUD (a natural thing to do), and the
+  host's spell router dutifully tried to cast "quickSwing" as a thief spell.
+  Fix at the ROUTER (intercept pursuit move names, run the moveset + echo
+  via ServerRemote), not at the buttons — the user's HUD edit was correct.
+- **A preview clone must be sanitized for its purpose.** Cloning a full rig
+  for a display-only dummy inherits LocalScripts (they START under
+  ReplicatedStorage on every client), Sounds, and RemoteEvents — all running
+  in the lobby forever. Strip to the visual layer (BaseParts/Decals/
+  textures), anchor only the HRP so tweens can pose it. Keep BOTH bridge
+  editions in sync: we once fixed script-stripping in only the single-file
+  edition and the folder edition (the one in actual use) shipped the bug.
+- **When the user reports FPS drops, separate OUR per-frame cost from the
+  asset's render weight.** Audit loops first (we found none of ours per
+  frame), then sanitize the clones we create, and only then point at the
+  rig's own meshes/textures — which live in Studio, outside git.

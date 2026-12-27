@@ -2358,6 +2358,66 @@ _G.CastCustomLoadoutSpell = function(spellName, inputState)
 	local char = LocalPlayer.Character
 	if not char or char:HasTag("stunned") or char:HasTag("dead") or char:HasTag("downed") then return end
 
+	-- [SESION 37b] DESVIO PURSUITCORE ==========================================
+	-- El HUD de habilidades del TD ahora muestra botones para Dante (E =
+	-- quickSwing, Q = wingbeat, anadidos en abilities/init.luau). Antes este
+	-- hook mandaba esos nombres por thiefRemote ("CastStoredSpell") y el
+	-- servidor respondia "[SpellThief] Fase de habilidad no implementada:
+	-- quickSwing" — son MOVES de PursuitCore, no hechizos del ladron. Aqui los
+	-- interceptamos y disparamos el moveset correspondiente EXACTAMENTE como
+	-- lo hace el InputControl copiado (rama cliente local + eco al servidor
+	-- via su ServerRemote), para que el boton del HUD TD y las teclas E/Q
+	-- hagan LO MISMO. Los nombres de hechizo reales siguen su camino normal.
+	if inputState == Enum.UserInputState.Begin
+		and (spellName == "quickSwing" or spellName == "wingbeat") then
+		local pursuitMove = nil
+		local teamFolder = ReplicatedStorage:FindFirstChild("CharacterMovesets")
+			and (ReplicatedStorage.CharacterMovesets:FindFirstChild(char:GetAttribute("PursuitTeam") or "Users") or ReplicatedStorage.CharacterMovesets.Users)
+		if teamFolder then
+			local movesetName = (spellName == "quickSwing") and "Quick Swing" or "Wingbeat"
+			local moveScript = teamFolder:FindFirstChild(movesetName)
+			-- [S37] Wingbeat es CARPETA con init.luau dentro: resolver igual
+			-- que el host (IsA ModuleScript solo rechazaba la carpeta).
+			if moveScript and not moveScript:IsA("ModuleScript") and moveScript:IsA("Folder") then
+				local inner = moveScript:FindFirstChild("init")
+				if inner and inner:IsA("ModuleScript") then
+					moveScript = inner
+				end
+			end
+			if moveScript and moveScript:IsA("ModuleScript") then
+				local okReq, moveset = pcall(function()
+					return require(moveScript)
+				end)
+				if okReq and type(moveset) == "table" and type(moveset.Function) == "function" then
+					pursuitMove = moveset
+				end
+			end
+		end
+		if pursuitMove then
+			-- rama CLIENTE del moveset (misma que dispara el InputControl)
+			pcall(function()
+				pursuitMove.Function(LocalPlayer)
+			end)
+			-- eco al servidor (mismo efecto que ServerRemote:FireServer(v1)
+			-- del InputControl: el host S37 corre la rama server del move)
+			local backpack = LocalPlayer:FindFirstChild("Backpack")
+			local inputControl = backpack and backpack:FindFirstChild("InputControl")
+			local serverRemote = inputControl and inputControl:FindFirstChild("ServerRemote")
+			if serverRemote and serverRemote:IsA("RemoteEvent") then
+				serverRemote:FireServer(pursuitMove)
+			end
+			-- feedback visual corto del boton (no hay thief-cooldown para moves)
+			setNativeButtonState(spellName, true)
+			task.delay(0.25, function()
+				setNativeButtonState(spellName, false)
+			end)
+		else
+			warn("[PursuitCore] HUD TD: moveset de '" .. tostring(spellName) .. "' no resoluble — el boton TD lo ignora (usa las teclas E/Q).")
+		end
+		return
+	end
+	-- ===========================================================================
+
 	if inputState == Enum.UserInputState.Begin then
 		if isCasting then return end
 

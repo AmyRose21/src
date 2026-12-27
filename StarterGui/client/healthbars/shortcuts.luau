@@ -60,6 +60,13 @@ v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
 				fiona = {
                     nil, nil, 
                     nil, UDim2.new(-0.03, 0, -0.1, 0)
+                },
+
+				-- [DANTE PARTE 1] Sin habilidades todavia (Parte 2 = Quick Swing +
+				-- Wingbeat). Entrada preparada con indicador de persecucion por defecto.
+				dante = {
+                    nil, nil,
+                    nil, UDim2.new(-0.03, 0, 0, 0)
                 }
 			},
 			

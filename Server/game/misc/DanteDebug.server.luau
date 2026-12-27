@@ -1,0 +1,237 @@
+-- ============================================================================
+-- [DANTE PARTE 1 - DEBUG DE MOVIMIENTO] DanteDebug (SERVIDOR)
+-- ============================================================================
+-- Espejo del SERVIDOR del monitor de Dante: lo que el servidor (y los demas
+-- jugadores) ven de Dante. Detecta defases cliente/servidor y protege el rig.
+--
+-- Vigila por cada personaje con tag "dante":
+--   1. Posicion/velocidad del servidor (1 Hz): atascos con input activo,
+--      velocidades fuera de rango (walk 16 / run 30 + tolerancia)
+--   2. JumpPower/WalkSpeed a 0 sin stun/downed/dead (bug "camina pero no
+--      salta") desde la perspectiva del servidor
+--   3. Colisiones del rig re-activadas: REVERTIDAS por el servidor + alerta
+--      con el nombre de la parte (revela QUE sistema las re-activa)
+--   4. Encogidos de tamaño (firma del parche anti-R15) y abduccion a RigBuffer
+--   5. Estado del Humanoid del rig (debe permanecer Physics)
+--
+-- Salida: consola del servidor con prefijo [DANTE-DEBUG-SV].
+-- Apagar: workspace:SetAttribute("DanteDebug", false)
+-- ============================================================================
+
+local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService")
+local Workspace = game:GetService("Workspace")
+
+local PREFIX = "[DANTE-DEBUG-SV]"
+
+local monitors = {}
+
+local function isDebugEnabled()
+	return Workspace:GetAttribute("DanteDebug") ~= false
+end
+
+local function log(message)
+	if isDebugEnabled() then
+		print(PREFIX .. " " .. message)
+	end
+end
+
+local function alert(message)
+	if isDebugEnabled() then
+		warn(PREFIX .. " ⚠ " .. message)
+	end
+end
+
+local function stopMonitor(character)
+	local monitor = monitors[character]
+	if not monitor then
+		return
+	end
+	monitors[character] = nil
+	for _, connection in ipairs(monitor.connections) do
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+	monitor.alive = false
+end
+
+local function track(monitor, connection)
+	table.insert(monitor.connections, connection)
+end
+
+local function startMonitor(character)
+	local player = Players:GetPlayerFromCharacter(character)
+	if not player then
+		return
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not hrp then
+		return
+	end
+
+	local monitor = { connections = {}, alive = true }
+	monitors[character] = monitor
+
+	log(
+		player.Name
+		.. " es DANTE. Monitor servidor activo (baseline Hip="
+		.. tostring(character:GetAttribute("DanteBaselineHip"))
+		.. ", pies=" .. tostring(character:GetAttribute("DanteFeetOffset"))
+		.. " studs del HRP)."
+	)
+
+	-- ---------------------------------------------------------------- rig --
+	local function watchRigParts()
+		local rig = character:FindFirstChild("DanteRig")
+		if not rig then
+			alert(player.Name .. ": personaje dante SIN hijo DanteRig (el morph no adjunto el rig).")
+			return
+		end
+
+		for _, part in ipairs(rig:GetDescendants()) do
+			if part:IsA("BasePart") then
+				-- colision re-activada: revertir + alertar (la guardia del morph es por
+				-- parte; esta es el espejo del servidor con nombre y contexto)
+				track(monitor, part:GetPropertyChangedSignal("CanCollide"):Connect(function()
+					if part.CanCollide and part.Parent and monitor.alive then
+						alert(
+							player.Name
+							.. ": colision re-activada en "
+							.. part:GetFullName()
+							.. " - revertida por el servidor (guardia anti-cuna)."
+						)
+						part.CanCollide = false
+					end
+				end))
+				-- encogido de tamaño: firma del parche anti-R15
+				track(monitor, part:GetPropertyChangedSignal("Size"):Connect(function()
+					if part.Size.Magnitude < 0.35 and monitor.alive then
+						alert(
+							player.Name
+							.. ": parte '"
+							.. part.Name
+							.. "' reducida a "
+							.. tostring(part.Size)
+							.. " (firma del parche anti-R15)."
+						)
+					end
+				end))
+				-- transparencia forzada (solo log: hay efectos legitimos)
+				track(monitor, part:GetPropertyChangedSignal("Transparency"):Connect(function()
+					if part.Transparency >= 0.9 and part.Name ~= "Hurtbox" and monitor.alive then
+						log(player.Name .. ": parte '" .. part.Name .. "' ahora es invisible.")
+					end
+				end))
+			end
+		end
+
+		-- abduccion a RigBuffer (parche anti-R15 golpeando)
+		track(monitor, rig.AncestryChanged:Connect(function()
+			local rigBuffer = character:FindFirstChild("RigBuffer")
+			if rigBuffer and rig:IsDescendantOf(rigBuffer) and monitor.alive then
+				alert(player.Name .. ": rig movido a RigBuffer (parche anti-R15 golpeando).")
+			end
+		end))
+
+		-- el Humanoid del rig debe permanecer en Physics
+		local rigHumanoid = rig:FindFirstChildOfClass("Humanoid")
+		if rigHumanoid then
+			track(monitor, rigHumanoid.StateChanged:Connect(function(_, newState)
+				if newState ~= Enum.HumanoidStateType.Physics and monitor.alive then
+					alert(player.Name .. ": el Humanoid del rig salio de Physics -> " .. tostring(newState))
+				end
+			end))
+		end
+	end
+	watchRigParts()
+
+	-- ------------------------------------------------- humanoide del proxy --
+	-- JumpPower/WalkSpeed a 0 sin causa legitima (perspectiva servidor)
+	local function isFrozen()
+		return character:HasTag("downed")
+			or character:HasTag("stunned")
+			or character:HasTag("dead")
+			or character:HasTag("grabbed")
+			or character:HasTag("ragdolled")
+			or humanoid.Health <= 0
+	end
+
+	track(monitor, humanoid:GetPropertyChangedSignal("JumpPower"):Connect(function()
+		if humanoid.JumpPower <= 0 and not isFrozen() and monitor.alive then
+			alert(player.Name .. ": JumpPower=0 SIN stun/downed/dead (bug 'camina pero no salta').")
+		end
+	end))
+
+	track(monitor, humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+		if humanoid.WalkSpeed == 0 and not isFrozen() and monitor.alive then
+			alert(player.Name .. ": WalkSpeed=0 SIN stun/downed/dead (movimiento bloqueado).")
+		end
+	end))
+
+	track(monitor, humanoid.StateChanged:Connect(function(_, newState)
+		if newState == Enum.HumanoidStateType.Dead and monitor.alive then
+			log(player.Name .. " (Dante) murio en el servidor.")
+		end
+	end))
+
+	-- --------------------------------------------------- muestreo 1 Hz -----
+	task.spawn(function()
+		while monitor.alive and character.Parent and humanoid.Parent and hrp.Parent do
+			task.wait(1)
+			if not (monitor.alive and character.Parent) then
+				break
+			end
+
+			local vel = hrp.AssemblyLinearVelocity
+			local hSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+			local moving = humanoid.MoveDirection.Magnitude > 0.1
+
+			if moving and hSpeed < 1 and not isFrozen() then
+				alert(
+					player.Name
+					.. ": ATASCADO en el servidor (input activo, velocidad "
+					.. string.format("%.2f", hSpeed)
+					.. ", estado " .. tostring(humanoid:GetState())
+					.. ", suelo " .. tostring(humanoid.FloorMaterial) .. ")."
+				)
+			elseif hSpeed > 45 then
+				log(player.Name .. ": velocidad servidor alta: " .. string.format("%.1f", hSpeed))
+			end
+		end
+	end)
+
+	-- ---------------------------------------------------------- limpieza ---
+	track(monitor, character.AncestryChanged:Connect(function()
+		if not character.Parent then
+			stopMonitor(character)
+		end
+	end))
+	track(monitor, humanoid.Died:Connect(function()
+		stopMonitor(character)
+	end))
+end
+
+-- --------------------------------------------------------------- enganche --
+CollectionService:GetInstanceAddedSignal("dante"):Connect(function(character)
+	if character:IsA("Model") then
+		-- el morph termina de configurar todo de forma sincrona; 0.2s de margen
+		task.wait(0.2)
+		startMonitor(character)
+	end
+end)
+
+CollectionService:GetInstanceRemovedSignal("dante"):Connect(function(character)
+	stopMonitor(character)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	local character = player.Character
+	if character then
+		stopMonitor(character)
+	end
+end)
+
+print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor) cargado. Apagar: workspace:SetAttribute('DanteDebug', false)")

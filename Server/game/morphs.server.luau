@@ -35,7 +35,8 @@ local characterNames = {
 	"sonicexe", "kolossos", "tailsdoll",
 	"tails", "knuckles", "eggman", "amy",
 	"cream", "sally", "shadow", "rouge",
-	"metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac"
+	"metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac",
+	"dante" -- [DANTE PARTE 1] personaje nativo R15 (viene de PursuitCore)
 }
 
 local partsToHide = { "Head", "Torso", "HumanoidRootPart", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
@@ -116,6 +117,8 @@ local function createDisplayFolder(player: any, characterName: string): ()
 		health.Value = 150
 	elseif characterName == "sallytrue" then
 		health.Value = 250
+	elseif characterName == "dante" then
+		health.Value = 165 -- [DANTE] salud del rig original (spec)
 	else
 		health.Value = 100
 	end
@@ -142,14 +145,82 @@ local function createDisplayFolder(player: any, characterName: string): ()
 	health:SetAttribute("temporalHealth", 0)
 end
 
-local function hidePlayerParts(characterModel: any): ()
+-- [DANTE] excludeContainer: la busqueda es RECURSIVA y las piernas/cabeza del
+-- rig R15 de Dante se llaman igual que las del avatar (Head, HumanoidRootPart):
+-- sin exclusion, hidePlayerParts volveria invisible el cuerpo de Dante.
+local function hidePlayerParts(characterModel: any, excludeContainer: Instance?): ()
 	for _, partName in ipairs(partsToHide) do
 		local part = characterModel:FindFirstChild(partName, true)
 		if part and part:IsA("BasePart") then
+			if excludeContainer and part:IsDescendantOf(excludeContainer) then
+				continue
+			end
 			part.Transparency = 1
 		end
 	end
 end
+
+-- ==========================================================================
+-- [DANTE PARTE 1 - PERSONAJE NATIVO R15]
+-- Dante entra como rig R15 COMPLETO (MeshParts + Humanoid propio) hijo del
+-- personaje del jugador (proxy TD, como el resto de morphs). El cuerpo
+-- visible es el rig; la fisica la lleva el Humanoid del avatar.
+-- PROTECCION ANTI-RIGCONVERTER: el parche anti-R15 destruye partes R15
+-- (UpperTorso, Head, extremidades...) de forma RECURSIVA; sin la exclusion
+-- el cuerpo de Dante se reduciria a 0.1 y acabaria en RigBuffer. El bypass
+-- vive en RigConverter.server.luau y se activa con el tag "dante" + el
+-- atributo DanteRigAttached + el hijo "DanteRig" (triple seguro).
+-- ==========================================================================
+-- Salud de Dante: 165 (spec del rig original PursuitCore), aplicada en createDisplayFolder.
+
+local function resolveDanteRig(): Model?
+	local charactersFolder = ServerStorage:FindFirstChild("characters")
+	if not charactersFolder then
+		return nil
+	end
+	for _, child in ipairs(charactersFolder:GetChildren()) do
+		if string.lower(child.Name) == "dante" then
+			-- (A) contenedor "Dante" { FacialExpressions..., StarterCharacter = rig }
+			local inner = child:FindFirstChild("StarterCharacter")
+			if inner and inner:IsA("Model") and inner:FindFirstChildOfClass("Humanoid") then
+				return inner
+			end
+			-- (B) el propio "dante"/"Dante" es el rig R15 con Humanoid
+			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+				return child
+			end
+		end
+	end
+	return nil
+end
+
+local function findDanteAnimateTemplate(): BaseScript?
+	-- Busca el Animate nuevo (marcado con atributo DanteAnimate) dentro de
+	-- cualquier hijo "dante"/"Dante" de ServerStorage.characters. Normalmente
+	-- es el stub que sincroniza Rojo (Workspace/characters/dante/Animate).
+	local charactersFolder = ServerStorage:FindFirstChild("characters")
+	if not charactersFolder then
+		return nil
+	end
+	for _, child in ipairs(charactersFolder:GetChildren()) do
+		if string.lower(child.Name) == "dante" then
+			local animate = child:FindFirstChild("DanteAnimate", true)
+			if animate and animate:IsA("BaseScript") then
+				return animate
+			end
+		end
+	end
+	return nil
+end
+
+local function reportSelectionError(targetCharacter: Model, code: string)
+	local selectionError = Instance.new("StringValue")
+	selectionError.Name = "selectionError"
+	selectionError.Value = code
+	selectionError.Parent = targetCharacter
+	game:GetService("Debris"):AddItem(selectionError, 2)
+end
+
 
 morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName: string): ()
 	if not player or not player.Parent then
@@ -236,7 +307,21 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 	end
 
-	local selectionDummy = charactersServer:FindFirstChild(characterName)
+	-- [DANTE PARTE 1] Resolucion del rig R15 (no es un dummy TD normal):
+	-- nunca pasa por la migracion de juntas ni por las tablas del TD.
+	local danteRigClone = nil
+	if characterName == "dante" then
+		local danteRig = resolveDanteRig()
+		if not danteRig then
+			warn("[MORPHS][DANTE] No se encontro el rig R15 de Dante en ServerStorage.characters (Model 'Dante'/'dante' con Humanoid, o contenedor con StarterCharacter dentro). Revisa nombre y ubicacion en Studio.")
+			reportSelectionError(currentCharacter, "dante-rig-missing")
+			return
+		end
+		danteRigClone = danteRig:Clone()
+	end
+
+	-- [DANTE] para dante no existe dummy TD: todo vive en el rig R15.
+	local selectionDummy = danteRigClone and nil or charactersServer:FindFirstChild(characterName)
 	if characterName == "amyrosefrontier" and amySkinsFolder then
 		local selectedSkin = player:GetAttribute("SelectedAmySkin")
 		if selectedSkin then
@@ -305,8 +390,169 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 	end
 
-	if not selectionDummy then
+	if not selectionDummy and not danteRigClone then
 		return
+	end
+
+	-- [DANTE PARTE 1 - ATTACH] El rig R15 entra COMPLETO dentro del
+	-- personaje: sin renombres de partes, sin migracion de juntas y sin
+	-- escala (los mapas OM escalan dummies: a Dante JAMAS, S38 lo hinchaba).
+	if danteRigClone then
+		danteRigClone.Name = "DanteRig"
+		local rigRoot = danteRigClone:FindFirstChild("HumanoidRootPart")
+		local rigHumanoid = danteRigClone:FindFirstChildOfClass("Humanoid")
+		if not rigRoot or not rigRoot:IsA("BasePart") or not rigHumanoid then
+			warn("[MORPHS][DANTE] El rig no tiene HumanoidRootPart/Humanoid validos: no se puede soldar.")
+			reportSelectionError(currentCharacter, "dante-rig-broken")
+			return
+		end
+
+		-- [1] Tags: RigConverter escucha este mismo remote con 0.3s de
+		-- retraso; este handler es sincrono (sin yields), asi que al
+		-- despertar ya vera el tag y no destruira el cuerpo R15.
+		currentCharacter:AddTag(characterName)
+		currentCharacter:AddTag("morphed")
+		currentCharacter:SetAttribute("DanteRigAttached", true)
+
+		-- [2] Animate: el animator nuevo se llama DanteAnimate (viene del repo,
+		-- Workspace/characters/dante/DanteAnimate.client.luau). Si el rig ya lo
+		-- trae (rig = stub de Rojo con el rig pegado dentro), solo se activa. El
+		-- Animate original del dump (con los cajones de ids) se conserva
+		-- renombrado (Animate_Drawers) como fuente de datos para el animator.
+		local danteAnimate = danteRigClone:FindFirstChild("DanteAnimate")
+		local oldAnimate = danteRigClone:FindFirstChild("Animate")
+		if oldAnimate then
+			oldAnimate.Name = "Animate_Drawers"
+			if oldAnimate:IsA("BaseScript") then
+				oldAnimate.Enabled = false
+			end
+		end
+		if danteAnimate and danteAnimate:IsA("BaseScript") then
+			danteAnimate.Enabled = true
+		else
+			local animateTemplate = findDanteAnimateTemplate()
+			if animateTemplate then
+				local newAnimate = animateTemplate:Clone()
+				newAnimate.Enabled = true
+				newAnimate.Parent = danteRigClone
+			else
+				warn("[MORPHS][DANTE] Sin plantilla de animador (falta Workspace/characters/dante/DanteAnimate.client.luau): el rig quedara sin animaciones propias.")
+			end
+		end
+
+		-- [3] Cuerpo visible, fisica del proxy: SOLO el HRP del avatar
+		-- colisiona. Cualquier parte del rig con CanCollide true es una cuna
+		-- potencial en pendientes (bug S38: friccion 2.0 + colision en
+		-- 'LeftUpperLeg'...). Se revierte al instante si algo la re-activa.
+		for _, part in ipairs(danteRigClone:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+				part.CanQuery = true
+				part.CanTouch = true
+				part.Massless = true
+				part.Anchored = false
+				local lastCollisionWarn = 0
+				part:GetPropertyChangedSignal("CanCollide"):Connect(function()
+					if part.CanCollide and part.Parent then
+						part.CanCollide = false
+						if os.clock() - lastCollisionWarn > 2 then
+							lastCollisionWarn = os.clock()
+							warn("[MORPHS][DANTE] Colision re-activada en " .. part:GetFullName() .. " - revertida (guardia anti-cuna).")
+						end
+					end
+				end)
+			end
+		end
+
+		-- [4] Titere visual: el Humanoid del rig NO pelea con el del avatar
+		-- (S16: dos Humanoids despiertos se traban mutuamente).
+		rigHumanoid.BreakJointsOnDeath = false
+		rigHumanoid.AutomaticScalingEnabled = false
+		rigHumanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		rigHumanoid.WalkSpeed = 0
+		rigHumanoid.AutoRotate = false
+		rigHumanoid.MaxHealth = math.huge
+		rigHumanoid.Health = math.huge
+		rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+		rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+		rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+		rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+		rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, false)
+		pcall(function()
+			rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
+		end)
+		rigHumanoid.StateChanged:Connect(function(_, newState)
+			if newState ~= Enum.HumanoidStateType.Physics and rigHumanoid.Parent then
+				pcall(function()
+					rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
+				end)
+			end
+		end)
+
+		-- [5] Soldadura raiz-a-raiz: el rig JAMAS flota ni se queda atras
+		danteRigClone.Parent = currentCharacter
+		rigRoot.CFrame = humanoidRootPart.CFrame
+		local nativeWeld = rigRoot:FindFirstChild("NativeRigWeld")
+		if not nativeWeld then
+			nativeWeld = Instance.new("WeldConstraint")
+			nativeWeld.Name = "NativeRigWeld"
+			nativeWeld.Part0 = humanoidRootPart
+			nativeWeld.Part1 = rigRoot
+			nativeWeld.Parent = rigRoot
+		end
+
+		-- [6] Hurtbox (3x6x3 del rig original): consultable por los ataques,
+		-- sin colision fisica. Si el rig ya trae la suya se respeta.
+		local hurtbox = danteRigClone:FindFirstChild("Hurtbox")
+		if hurtbox and hurtbox:IsA("BasePart") then
+			hurtbox.CanCollide = false
+			hurtbox.CanQuery = true
+			hurtbox.Massless = true
+		elseif not hurtbox then
+			-- (defensivo: la spec dice que el rig ya la trae soldada al cuerpo)
+			local newHurtbox = Instance.new("Part")
+			newHurtbox.Name = "Hurtbox"
+			newHurtbox.Size = Vector3.new(3, 6, 3)
+			newHurtbox.CFrame = rigRoot.CFrame
+			newHurtbox.Transparency = 1
+			newHurtbox.CanCollide = false
+			newHurtbox.CanTouch = false
+			newHurtbox.CanQuery = true
+			newHurtbox.Massless = true
+			local hurtWeld = Instance.new("WeldConstraint")
+			hurtWeld.Name = "HurtboxWeld"
+			hurtWeld.Part0 = rigRoot
+			hurtWeld.Part1 = newHurtbox
+			hurtWeld.Parent = newHurtbox
+			newHurtbox.Parent = danteRigClone
+		end
+
+		-- [7] HipHeight del PROXY: pies de Dante exactamente sobre el piso.
+		-- feetOffset = distancia del HRP del rig a sus pies (semantica R15:
+		-- HipHeight del rig + mitad del alto de su root). R6: el HRP del avatar
+		-- queda a 3.0 del piso; R15: a HipHeight + mitad de su propio root.
+		local feetOffset = rigHumanoid.HipHeight + (rigRoot.Size.Y * 0.5)
+		local targetHip
+		if humanoid.RigType == Enum.HumanoidRigType.R15 then
+			local proxyRoot = currentCharacter:FindFirstChild("HumanoidRootPart")
+			targetHip = feetOffset - ((proxyRoot and proxyRoot.Size.Y or 2) * 0.5)
+		else
+			targetHip = feetOffset - 3.0
+		end
+		humanoid.HipHeight = math.clamp(math.round(targetHip * 100) / 100, -1, 3)
+		currentCharacter:SetAttribute("DanteBaselineHip", humanoid.HipHeight)
+		currentCharacter:SetAttribute("DanteFeetOffset", math.round(feetOffset * 100) / 100)
+
+		-- [8] Desbloquear el proxy (S17: PlatformStand/Sit heredados congelan
+		-- al personaje dentro de la caja negra de seleccion)
+		humanoid.PlatformStand = false
+		humanoid.Sit = false
+		humanoid.AutoRotate = true
+		if humanoid.WalkSpeed <= 0 then
+			humanoid.WalkSpeed = 16
+		end
+
+		print("[MORPHS][DANTE] Rig R15 adjuntado a " .. player.Name .. " (pies a " .. string.format("%.2f", feetOffset) .. " studs del HRP, proxy HipHeight " .. tostring(humanoid.HipHeight) .. ", bypass anti-R15 activo).")
 	end
 
 	createDisplayFolder(player, characterName)
@@ -347,7 +593,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 	end
 
-	local newMorphedCharacter = selectionDummy:Clone()
+	local newMorphedCharacter = selectionDummy and selectionDummy:Clone() or nil
 	if characterName == "amylegacy" then
 		local tempHrp = newMorphedCharacter:FindFirstChild("HumanoidRootPart")
 		if tempHrp then
@@ -365,19 +611,20 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 	local mapsModule = require(game:GetService("ServerScriptService").game.maps)
 	local currentMapInfo = mapsModule.get(false)
 	local isOMMap = (currentMapInfo and currentMapInfo.category == "OM")
-	if isOMMap then
+	-- [DANTE] el rig R15 JAMAS se escala (tamano nativo fiel al original)
+	if isOMMap and newMorphedCharacter then
 		if not newMorphedCharacter.PrimaryPart then
 			newMorphedCharacter.PrimaryPart = newMorphedCharacter:FindFirstChild("HumanoidRootPart")
 		end
 		newMorphedCharacter:ScaleTo(1.25)
 	end
 
-	local morphHumanoidRootPart = newMorphedCharacter:FindFirstChild("HumanoidRootPart")
+	local morphHumanoidRootPart = newMorphedCharacter and newMorphedCharacter:FindFirstChild("HumanoidRootPart") or nil
 
 	-- [MIGRACIÓN MAESTRA DE JUNTAS Y MOTORES CUSTOM]
 	-- Escanea y clona de forma segura todos los motores que unían al dummy de las partes estándar
 	-- y los mueve hacia el cuerpo físico del jugador para que no se caiga al vacío por gravedad.
-	local dummyTorso = newMorphedCharacter:FindFirstChild("Torso")
+	local dummyTorso = newMorphedCharacter and newMorphedCharacter:FindFirstChild("Torso") or nil
 	local realTorso = currentCharacter:FindFirstChild("Torso")
 
 	local function migratePhysicalJoints(dummyPart, realPart)
@@ -410,14 +657,25 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 	end
 
-	for _, child in pairs(newMorphedCharacter:GetChildren()) do
+	for _, child in pairs(newMorphedCharacter and newMorphedCharacter:GetChildren() or {}) do
 		if child:IsA("Folder") or child:IsA("Configuration") or child:IsA("Model") then
 			child.Parent = currentCharacter
 		end
 	end
 
-	hidePlayerParts(currentCharacter)
-	player:ClearCharacterAppearance()
+	-- [DANTE] ocultar el avatar SIN tocar el rig anidado (busqueda recursiva);
+	-- ClearCharacterAppearance arrancaria ropa/accesorios de TODO el arbol
+	-- (incluido el rig): para Dante solo se limpia el nivel raiz del avatar.
+	hidePlayerParts(currentCharacter, danteRigClone)
+	if danteRigClone then
+		for _, obj in ipairs(currentCharacter:GetChildren()) do
+			if obj:IsA("Accessory") or obj:IsA("Clothing") or obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") or obj:IsA("CharacterMesh") then
+				obj:Destroy()
+			end
+		end
+	else
+		player:ClearCharacterAppearance()
+	end
 	currentCharacter:AddTag(characterName)
 	currentCharacter:AddTag("morphed")
 	characterValueHolder.Value = characterName
@@ -704,10 +962,15 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		currentCharacter:AddTag("alive")
 	end
 
+	-- [DANTE] el CollisionGroup Player se aplica a todo (incluido el rig);
+	-- la friccion 2.0 del TD NO: en las piernas R15 del rig
+	-- ('LeftUpperLeg'...) provoca la cuna en pendientes (bug S38).
+	local danteRigRef = danteRigClone and currentCharacter:FindFirstChild("DanteRig") or nil
 	for Index, Value: BasePart in currentCharacter:GetDescendants() do
 		if Value:IsA('BasePart') then
 			Value.CollisionGroup = 'Player'
-			if Value.Name == "HumanoidRootPart" or string.find(string.lower(Value.Name), "leg") or Value.Name == "collision" then
+			local isDanteRigPart = danteRigRef ~= nil and Value:IsDescendantOf(danteRigRef)
+			if not isDanteRigPart and (Value.Name == "HumanoidRootPart" or string.find(string.lower(Value.Name), "leg") or Value.Name == "collision") then
 				Value.CustomPhysicalProperties = PhysicalProperties.new(
 					0.7,
 					2.0,

@@ -1,0 +1,806 @@
+# CACHE.md — Repository Knowledge Cache (GuardiaSoulHub / "The Disaster")
+
+> PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
+> what every file does and where things go (Golden Rules 4 & 5). Written in
+> English (user request). ALWAYS include this file in the delivery zip.
+> Last updated: 2026-12-28 (Session 40 — DANTE PART 1: native character +
+> anti-R15 bypass + movement debug system). Session 39 did the full repo sweep.
+> FORMAT CONTINUITY: numbered sections; append new sections per session, do not
+> delete old ones.
+
+---
+
+## 1. PROJECT OVERVIEW
+
+- **Repo**: https://github.com/AmyRose21/src — Rojo-style Luau source of the
+  user's own Roblox game: a Sonic.EXE "The Disaster" (TD) survival game.
+  Internal name **GuardiaSoulHub**. Round-based: EXE killers (sonicexe,
+  kolossos, tailsdoll) vs survivors (amy, sonic, tails, ... 25+ chars).
+- **Game flow**: lobby → intermission (15s) → map load → selection phase
+  (30s, players fire `remotes.morphs` with a character name) → round
+  (escape rings / kill / teamVsTeam / finalEscape) → results → repeat.
+- **Provenance**: big parts of the tree were rescued from a save-instance
+  dump ("UniversalSynSaveInstance" headers). Such files are decompiled and
+  some are 2-line stubs: `-- Decompiling is disabled` (LocalScript) or
+  `-- [FilteringEnabled] Server Scripts are IMPOSSIBLE to save` (Script).
+- **IMPORTANT DISTINCTION (never forget)**: `PursuitCore` (dump in
+  `upload/nucleo.rar` + old `StarterGui.rar`) is ANOTHER game (OC asymmetric
+  TD, "Terminators vs Users") that the user ports DATA from. Dante is a
+  PursuitCore User-class character. The user's repo = their own TD game.
+  Do NOT mix the two codebases.
+
+## 2. GOLDEN RULES (from user — full version + history in LEARNING.md)
+
+1. Always `git fetch`/fresh clone on EVERY query. Never trust memory.
+2. Delivery zip = ONLY modified/created files (cache+learning always in).
+3. Only re-analyze recently edited files, or files I modified before pull.
+4. Investigate completely; keep a registry file of the work.
+5. Maintain this CACHE.md (English) — mandatory every session.
+5b. Write every lesson (wins AND errors) into LEARNING.md.
+6. Verify 100%: test until sure; self-check every file I modified.
+
+## 3. REPO / ROJO FACTS
+
+- Rojo conventions: `*.client.luau` = LocalScript, `*.server.luau` = Script,
+  plain `*.luau`/`init.luau` = ModuleScript, `*.meta.json`/`init.meta.json`
+  = instance metadata (className, properties like `Disabled`, `Tags`).
+- No `default.project.json` at HEAD (old `GuardiaSoulHub.project.json` was
+  deleted in the Session-38 rollback). Top-level folders map to services by
+  NAME: `Server` → ServerScriptService, `StarterGui` → StarterGui,
+  `ReplicatedStorage` → ReplicatedStorage, `Workspace` → Workspace,
+  `Client` → StarterPlayer/StarterPlayerScripts.
+- **Only scripts are versioned.** No .rbxm/.rbxl meshes/models in the repo:
+  rigs, GUI instances, ServerStorage assets (`assets`, `maps`, `skins`,
+  `characters` after migration), `ReplicatedStorage.remotes`, `displayPlayers`
+  etc. exist Studio-side only. References to them in code are normal.
+- `Workspace/characters` (a `Configuration`) is moved at boot by
+  `morphs.server.luau` to `ServerStorage.characters`, then cloned per morph.
+- Character name key = **lowercase everywhere** (`dante`, not `Dante`).
+  The user's Studio model is `Workspace.characters.Dante` — in code use
+  `dante`. (morphs has a case-insensitive fallback, but tags/dataStorage keys
+  are case-sensitive: keep lowercase.)
+- Files count at HEAD: 458. Per service: Client 14, ReplicatedStorage 41,
+  Server 175, StarterGui 200, Workspace 28.
+- Many scripts are **owner-gated** by hardcoded username (`AmyRose_Dm0`
+  UserId 9052988857 = game owner, `SonicTheHedgehog_Dm0`, `SophiaTH_Dm0`,
+  `AmigaRoblox1234`, `Galletita_rrellena`, `Manuel_Patrick431`, `wxaa_flire`)
+  and self-destroy otherwise. Studio usually bypasses the gate.
+
+## 4. DIRECTORY MAP (quick locator)
+
+| Path | Role |
+|---|---|
+| `Server/game/` | THE game core: rounds, morphs, combat, abilities, misc systems |
+| `Server/game/abilities/` | Server-side per-character ability modules |
+| `Server/game/misc/` | Grab-bag systems: hitReg, downed, anticheat, variant skins, stands, ranking |
+| `Server/game/mapMechanics/` | Per-map events + hazard damage core |
+| `Server/admin/` | Active moderation panel + old (disabled) panels |
+| `Server/modules/` | Shared libs: cooldowns, LMS music, hammer resolver, webhook, Firebase |
+| `Server/global/` | R15 rig converter + chat admin command modules |
+| `StarterGui/client/` | Master bootstrap + all client systems |
+| `StarterGui/client/dataStorage.luau` | **Client data bible** (chars, icons, anims, sounds, HUD) |
+| `StarterGui/client/selection/` | Character-select screen |
+| `StarterGui/client/abilities/` | Client ability framework + per-char folders |
+| `StarterGui/client/animator/` | Custom Animate replacement + movement/Stats bridge |
+| `StarterGui/client/secondary/` | HUD, effects replication stack, map mechanics |
+| `StarterGui/client/indicators/` | Outlines/tags/radar + 10 detectors |
+| `Workspace/characters/` | Character MODELS (dante, maria, vanilla) → moved to ServerStorage |
+| `ReplicatedStorage/dummies/` | Selection/continue screen display models |
+| `ReplicatedStorage/Modules/` | Legacy Genshin-style FX showcase framework (not live TD) |
+| `Client/` | StarterPlayerScripts: wings engine, OM camera, GUIHub, anti-cheat |
+
+## 5. COMPLETE FILE MAP (all 458 files; [c]=LocalScript [s]=Script [m]=ModuleScript)
+
+### 5.1 ReplicatedStorage/ (41 files)
+
+- `dummies/continue/vanillaexe/` — Model + `anim.client.luau` [c]: decompiled
+  R6 Animate for the continue-screen Vanilla.exe dummy.
+- `dummies/selection/maria dummy/` — Model + `Footstep.client.luau` [c]:
+  material→footstep-sound mapper for the selection dummy (mirror of
+  `Workspace/characters/maria/Footstep`).
+- `Modules/Shared/Velocity.luau` [m] — BodyVelocity knockback factory
+  (used by Client init + RockModule).
+- `Modules/Shared/MockPart.luau` [m] — invisible anchored part factory
+  (Server/Main only).
+- `Modules/Shared/Bezier.luau` [m] — quadratic bezier (Server/Main only).
+- `Modules/Shared/Abilities.luau` [m] — dead stub `{B='Fireball'}`, no consumers.
+- `Modules/Auxiliary/CameraShaker/{init,CameraShakeInstance,CameraShakePresets}.luau` [m]
+  — Sleitnick camera shake library (Genshin-preset names). Templates only.
+- `Modules/Auxiliary/LightningBolt/{init,LightningSparks,LightningExplosion}.luau` [m]
+  — Quasiduck procedural lightning. Templates only.
+- `Modules/Auxiliary/RockModule.luau` [m] — debris/crater VFX. Templates only.
+- `Modules/Templates/AbilityTemplate.luau` [m] — blank ability-FX boilerplate.
+- `Modules/Templates/Abilities/Xiangling.luau` [m] — demo FX module invoked
+  by `Assets.Remotes.FX` (place-file remote) via `Client/Client/Replicator`.
+  **The whole `Modules/` tree is legacy demo, NOT the live TD ability system.**
+- `VFX Auras/Dummy/` — asset-only dummy model for aura previews (2 meta.json).
+- `skyboxes/DeadReception/Properties.luau` [m] — Lighting preset data;
+  folder referenced by maps.luau + client enviroment/replication.
+- `Efectos nuevos de TD/Amy Ring Portal/` — MeshPart + 2 scripts [s]:
+  pink color-cycle glow + spin; cloned by AdminStickyChaos portals.
+- `Efectos/Folder de Efectos/Efectos Polvo/Pixelate_Particle/` — dust Part +
+  `Script.server.luau` [s] syncing emitter color to BrickColor.
+- `Efectos/Model/` — empty model container (meta only).
+- `Model/Part.f87d/**` (8 files) — copied qTexture night-lights free model
+  (Zeimi/Retsatrophe) with BROKEN APIs and a fully duplicated nested copy.
+  Dead code — do not use as reference.
+- `Sonic Clasico/` — asset model (Classic Sonic) + decompiled collider JSON
+  module (`Body/self.Collider.luau` [m]). No consumers.
+
+### 5.2 StarterGui/ (200 files)
+
+Root:
+- `donations.client.luau` [c] + meta — donation board UI (**disabled** via meta).
+- `announcements.client.luau` [c] — admin announcement typewriter feed
+  (`remotes.announcement`).
+- `Dark Flash.client.luau` — **EMPTY FILE** (dead; real one in client/).
+- `StarterGui.rar` — binary backup archive (old PursuitCore dump subset).
+
+`client/` root-level (bootstrap + data + 37 systems):
+- `init.client.luau` [c] — **master bootstrap**: wires every subsystem with a
+  giant argument bundle (remotes: morphs/actions/abilities/hitReg/gameStats/
+  expressions/headRotation/blink/replication/infect/abilityCooldowns/
+  movement/playerSounds/unreliableReplication). Also Amy Prime global music muter.
+- `dataStorage.luau` [m] — **CLIENT DATA BIBLE** (see §6.2).
+- `default.luau` [m] — core defaults: removes CoreGui items, device detector,
+  mobile jump/ability buttons, movement replication (0.03s CFrame stream via
+  `remotes.movement`), reset button, debug GUI, torso tilting, jump cooldown,
+  ping/FPS stats.
+- `mobileButtons.luau` [m] — mobile HUD button factory (icons from dataStorage).
+- `CharacterLoadoutGUI.client.luau` [c] — "Arsenal V5" loadout editor (key L),
+  cloud keys `Loadout_<char>_<slot>`, casts via `_G.CastCustomLoadoutSpell`.
+- `SpellThiefGUI.client.luau` [c] — Spell Thief HUD (30 spells, V cast,
+  `SpellThiefRemote`: CastStoredSpell/ApplyCustomCooldown).
+- `GrabClient.client.luau` [c] — owner-only trophy/grab menu (`GrabEvent`).
+- `PlayerHammerGUI.client.luau` [c] — Amy hammer arsenal GUI
+  (`PlayerHammerRemote`, `GetCustomHammers`).
+- `{Amy,Sonic,Rouge,Sally,Manuel,Shady}VariantGUI.client.luau` [c] — 6
+  owner-gated skin menus → `<X>VariantChange` + `morphs` + `Get<X>Variants`.
+- `AmyExpressionsGUI.client.luau` [c] — owner facial expression panel
+  (`expressions` remote).
+- `AmyStandManagerGUI.client.luau` + `SharedStandReceiver.client.luau` [c] —
+  stand lend/revoke + receiver cast (`StandShareRemote`, key V).
+- `TheWorldClient.client.luau` [c] — Za Warudo time stop (key U, `TheWorldRemote`).
+- `KingCrimson.client.luau` [c] — Epitaph/Time Erase with 2.5s ghost replay
+  (keys T/Y, `KingCrimsonAction`).
+- `RequiemClient.client.luau` [c] — GER Return-to-Zero rewind (keys G/H/J,
+  `RequiemAction`).
+- `AdminStickyChaosUI.client.luau` [c] — portal stand panel (key X,
+  `AdminStickyChaosRemote`).
+- `DarkFlashUI.client.luau` [c] — owner test AoE (`DarkFlashTest`).
+- `SuperFormInput.client.luau` [c] — Super Form + flight (P/R,
+  `ToggleSuperForm`).
+- `SuperGhostEffect.client.luau` [c] — pink afterimages for super players.
+- `Anti-Ragdoll.client.luau` [c] — BodyGyro + state forcing anti-ragdoll.
+- `GlobalAudioPreloader.client.luau` [c] — batch preloader (skips music in
+  LowResourceMode).
+- `HitboxDebugger.client.luau` [c] + meta — hitbox visualizer (**disabled**).
+- `SoulLogClient.client.luau` [c] — temp diagnostic (soul system).
+- `DiagnosticoEscudo.client.luau` [c] — temp shield diagnostic (was removed
+  once; re-added by rollback — candidate for deletion).
+- `FinalEscapeFix.client.luau` [c] — client fixes for finalEscape zones
+  (`finalEscapeZone` remote, chase music/camera cleanup).
+- `StudioDefaultSettings.client.luau` [c] — Studio-only dev defaults.
+- `LowResourceMode.client.luau`, `AmyPrimeVisuals.client.luau` [c] —
+  self-destroying stubs (moved into `Client/GUIHub`).
+- `continue.luau` [m] — death "CONTINUE?" arcade screen (`remotes.infect`
+  Restore/Shatter; dummies from `ReplicatedStorage.dummies.continue`).
+- `downed.luau` [m] — downed HUD + crawl boost.
+- `revive.luau` [m] — revive prompt + `actions:FireServer("revive", target)`.
+
+`client/buttons/` — AFK toggle, settings panel (volumes, OM camera toggle,
+mobile button editor), spectate + full freecam engine (3 modules).
+
+`client/selection/` — **character select screen**: `init.luau` (tag
+`selecting` activates; candidate list = `requestAsset("characters","survivors"
+|"exes")`; D/A cycling; one-player-per-character lock via tags; confirm →
+**`morphs:FireServer(string.lower(name))**`; clones preview dummies from
+`dummies.selection`), `cameraLoop.luau` (selection cameras).
+
+`client/secondary/` (25) — HUD extras & replication stack:
+`crosshair` (ability crosshairs), `info` (lobby char info wall), `intro/`
+(round-start cinematic + per-char tips), `chase` (chase music/controller),
+`playerList` (scoreboard), `reactors`, `bloodPool`, `mechanics` (water/oxygen,
+shields, pinball/buzzsaw/laser map mechanics), `objects` (springs, rings,
+turrets), `cutscene` (tornado/eggman/cream NPCs), `camera` (shift-lock +
+lookAtMouse), `headRotation/` (camera-relative head look + replication),
+`texts/` (HUD texts + objectives; HorrorLMS block has a syntax corruption),
+`panic`, `gameOver` (rank screen S–F), `blink` (eye blink replication),
+`ladders`, `expressions` (contextual faces via `expressions` remote),
+`clientReplication/` (**the FX stack**: `replication.luau` routes ~60 action
+strings, `unreliableReplication.luau` water FX, `screenEffects.luau` overlays,
+`shortcuts.luau` 2.5k-line visual effects library).
+
+`client/indicators/` — outline/tag/radar system: `init`, `shortcuts`,
+`directionalIndicators`, detectors: `abilityDetector` (shield/heal colors),
+`hitIndicator`, `redRingDetector`, `sensorDetector` (+hideTarget),
+`soulSight` (Prime relationship labels), `exeDetector`, `teamDetector`,
+`indicatedDetector`, `downedDetector`, `morphedDetector`.
+
+`client/abilities/` — see §6.3 (framework + per-char folders: amy, amylegacy,
+sonicexe, sally, sallytrue, blaze, tails, tailsdoll, kolossos, eggman,
+vanilla, knuckles, shadow, rouge, silver, metalsonic, sonic, cream).
+
+`client/animator/` — custom Animate replacement: `init.luau` (table loading,
+jump/land/climb handlers, Amy roll-land hip guard), `animationTables.luau`
+(5 named tables; per-char IDs come from dataStorage; super/carry sets
+hardcoded), `updateAnimations.luau` (state machine), `movement.luau`
+(**Stats→Humanoid bridge**, run mechanic, per-EXE caps, double jump
+rouge/eggman/fiona, flutter cream/vanilla), `runEffects.luau` (FOV; bobble
+dead), `speedBoosts.luau` (buff guardian), `shortcuts.luau` (state animators:
+pushed/downed/grabbed/dead/stunned/hammer), `playerSounds/` (material
+footsteps + replication + Amy Prime jump voices).
+
+`client/enviroment/` — map atmosphere/music state machine + skybox switcher +
+solo detector. `client/healthbars/` — HUD health bars (health/blood/shield/
+evasion, cooldown icon glow via `abilityCooldowns` remote, chase hands,
+donor gradients; `shortcuts.luau` holds `characterInfo` per-char ability
+icons + ~70 special names).
+
+`gui/camera/LocalScript.client.luau` [c] — lobby camera view button.
+`artWall/` — global ranking board (was fan-art; `dir.luau` still has art).
+
+### 5.3 Server/ (175 files)
+
+Root scripts: `AdminServerHandler.server.luau` [s] (own `AdminRemote`,
+skipMap/setMode, admin id 9052988857), `DummySetup.server.luau` [s]
+(Studio-only dummy-as-players, `_G.GetPlayerProxy`), `AmyPrimeDeathSoul.server.luau`
+[s] (soul/continue system, `remotes.infect` + `SoulContinueTest`),
+`EmeraldPulseEffect.server.luau` + `FireTornadoEffect.server.luau` [s]
+(pure VFX loops).
+
+`Main/` — template remnants: `init.server.luau` (Xiangling demo via place-file
+remotes `Assets.Remotes.Ability/FX`), `Hitbox.luau` (raycast wrapper). Dead.
+
+`global/` — `RigConverter.server.luau` [s] (**R15 stabilizer**: on every
+`morphs` event disables R15 auto-states, per-char HipHeight, RigBuffer,
+transparency watchdog; **critical for Dante R15**), `adminCommands/` (chat
+command modules: endRound, startRound, setTimer, setWalkspeed, setRunningSpeed,
+setHealth, addscore/setscore/removerank (owner), disableCooldowns,
+printHelloWorld; EXECUTION_LEVEL 1 meta).
+
+`modules/` — `cooldowns.luau` [m] (**THE cooldown system**: NumberValues in
+`displayPlayers.<player>.cooldowns`, `workspace.NoCd` global bypass),
+`CooldownOLD.luau` (empty), `AmyMusicManager.luau` [m] (LMS music+buff,
+`GetServerAudioIDs` RF), `AmyMusicDocumentation/Test` (stale), `HammerSkinResolver.luau`
+[Amy hammer resolution chain), `verifyPlayerMagnitude` (anti-teleport check),
+`customThrottle` (throttle factory), `SecureWebhook` (Discord via proxies),
+`FirebaseService` (RTDB wrapper).
+
+`game/` root:
+- `init.server.luau` [s] — bootstrap: requires every ModuleScript under
+  `ServerScriptService.game` in task.spawn+pcall.
+- `morphs.server.luau` [s] — **THE morph system** (see §6.1).
+- `rounds.luau` [m] — game loop (intermission → selection → match → end;
+  gamemodes classic/doubleTrouble/teamVsTeam/finalEscape with 8-zone chain).
+- `player.luau` [m] — teleports (black box, random spawns) + anti-fall
+  rescue. NOT character loading.
+- `dataStorage.luau` [m] — **server speed catalog** `speedsBoosts`
+  ({runSpeed, tag} pairs; NOT the same as client dataStorage).
+- `gui.luau` [m] — `changePlayerStats` (writes PlayerGui.stats attributes)
+  + speed defender/fiscal loops.
+- `exeList.luau` [m] — EXE designation + lobby leaderboard + Shuffle.
+- `stunning.luau` [m] — **combat core**: DAMAGE_VALUES catalog, ApplyStun/
+  ApplyDamage (chain evasion→shield→temporal→health), EXE iframe V2,
+  Ragdoll, decoy mirror.
+- `tortureState.luau` [m] — Tails Doll shadow-life state.
+- `abilityCooldowns.luau` [m] — icon color echo remote handler.
+- `actions.server.luau` [s] — `remotes.actions` dispatcher (0.02s flood
+  guard): settings, afk, revive, hazards, ringCollected, debug panel...
+- `replication.luau` [m] — server→client FX bridge.
+- `soundEffects.luau` [m] — 3D sound utility.
+- `maps.luau` [m] — map registry (26 entries, TD/OM categories).
+- `revives.luau` [m] — revive eligibility + LMS execution.
+- `joined.server.luau` [s] — displayStats build, DataStore settings
+  (`PlayerSettingsStoreV2`), canPlay tag, Died tag-strip.
+- `cleanup.server.luau`, `corpses.server.luau` (map corpse NPCs),
+  `studio.server.luau` (dev overrides), `SoulLog.server.luau` (temp diag),
+  `springHandler_HILLTOP.server.luau` (dormant map).
+
+`game/abilities/` — `init.luau` [m] (**dispatcher**: `remotes.abilities` →
+~90 action keys → per-char modules; injects spellThief.onAbilityCast) +
+per-char: `amy` (hammer kit + Super aura), `sonic` (dropDash, peelOut+carry
+Amy), `tails` (glide, armCannon, turretRepair), `knuckles`, `shadow`
+(homing/boost), `rouge`, `silver`, `blaze`, `cream`, `eggman`, `sally`,
+`vanilla` (grab), `metalsonic`, `others.luau` (**EXE + minion kit**, 3109
+lines: attack/grab/spindash/teleport/invisibility/decoy/fly/torture...),
+`decoyAI.luau` (Sonic.EXE clone AI, 2329 lines), `spellThief`+`thiefAbilities`
++`thiefHelpers` (stolen-spell system), `SpellThief.server.luau` (dead proto).
+
+`game/misc/` — 7 owner-gated `*VariantSystem.server.luau` (skins → player
+attr `Selected<X>Skin`; AmyVariantSystem doubles as owner command hub),
+`timeSurvived`, `infect` (stub), `blink`, `solo`, `playerSounds`,
+`movement` (relay), `movementGuard` (anticheat + 4 honeypot remotes),
+`hitReg` (central melee M1 + resistance profiles), `downed` (bleedout state
+machine), `beingChased`, `headRotation`, `expressions` (**duplicate** of
+admin one — bug), `AmyMusicOverride`, `GlobalRanking` (DataStore leaderboard),
+`TheWorldSystem`, `DarkFlash`, `debug`, `AdminStickyChaos`, `KingCrimsonServer`,
+`RequiemSystem`, `StandShareSystem` (**broken, 3 syntax errors**),
+`SuperForm`, `GrabServer`, `DevGUIConfigStore` (cloud GUI keys
+`SaveGUIConfig`/`GetGUIConfigs`), `DummySpawnerSystem` (dead module),
+`privateServers` (VIP HUD).
+
+`game/mapMechanics/` — `hazardWatchdog` (server hazard scanner),
+`hazardChain` (saw/laser/drown/tornado damage core), `kafFireworks`,
+`kafBlackout`, `hillFlooding`, `notPerfectAnimations`, `ChaosEmeralds`
+(super-form system, currently disabled by config).
+
+`admin/` — `adminCmds.server.luau` (TextChat loader), `GameLogger`
+(webhook, URL empty = inert), `expressions.server.luau` (newer duplicate),
+`moderationGui/` (ACTIVE panel: `remotes.moderationGui` RF dispatch, group
+35960318 ranks, kick/ban/announce/timer/speed commands, airstrike),
+`adminCmdsOLD/` + `modPanelOLD/` (disabled legacy, contains old Firebase
+secret), `banRedirect/` (disabled).
+
+`other/` — `outLaik` (targeted leaker ban), `collisions` (R6 no-collide
+group), `PlayerHammerSystem`, `remove unused`, `migration` (soft shutdown),
+`accountAge` (7-day gate), `GarbageCollector` (physics/tag janitor),
+`ManualCleaner` (owner cleanup).
+
+### 5.4 Workspace/ (28 files)
+
+- `characters/init.meta.json` — container is a **Configuration**.
+- `characters/dante/` — Model meta + `Animate.client.luau` = **2-line dump
+  stub at HEAD** (full 434-line version recoverable in git — §9).
+- `characters/maria/` — Model meta + `Footstep.client.luau` [c] (material
+  footsteps, 37 lines, functional).
+- `characters/vanilla/` — Model meta + `anim.client.luau` [c] (full 531-line
+  decompiled R6 Animate with animation drawers).
+- `SSCHARA/` — standalone HD-Admin-style showcase rig; only
+  `StarterCharacterScripts.server.luau` (death dissolve VFX) functional;
+  rest dump stubs.
+- `game/credits/` — SurfaceGui board + rebuilt credits script (hardcoded
+  staff + ORIGINAL_DATA attr backup).
+- `game/donations/` — board + donationsHandler (**disabled**; depends on
+  Studio-only `key`/`donateRemote` children) + decompiled shortcuts
+  (products $5–$5000, donor leaderboard).
+- `Model/` — `print("Hello world!")` stub.
+
+### 5.5 Client/ (14 files — StarterPlayerScripts)
+
+- `LocalScript.client.luau` [c] — **DoomWings procedural wing engine**
+  (scans for "DoomWings"/"Doom" parts; Blender bone chains Bone..Bone.007;
+  states Hover/Idle/Gliding/FlyingForward/Physics/Dead; flight detected via
+  **tags `flying`/`gliding`** or attr `IsSuperForm`). Directly relevant to
+  Dante's wings.
+- `Client/init.client.luau` [c] — Xiangling test (C key).
+- `Client/Replicator.client.luau` [c] — FX module replicator.
+- `cleanup.client.luau` [c] — wipes StarterPlayerScripts after 1st tick
+  (running clones survive).
+- `antiDex.client.luau` + `antiDecompileIntegration.client.luau` [c] —
+  anti-exploit pair (mutual watchdog; UGCValidationService spam trick).
+- `adminCmds.client.luau` [c] — hides admin chat commands by RankLevel.
+- `GUIHub.client.luau` [c] — **GUIHub v4.1** owner menu (options:
+  martillo/loadout/camara/bajos/musica/skins/cara/diag; cloud keys
+  `GUIHub_*`, `LowResourceMode_Active`).
+- `Camara de OM.client.luau` [c] — **OM Cam v4** over-shoulder camera
+  (toggle from `displayStats.<player>.settings.omCamera`; QoL fixes F1-F6).
+- `Test de musica.client.luau` [c] — owner audio master GUI (M key,
+  `AmyMusicOverride` remote).
+- `Test de movimiento martillo.client.luau` [c] + meta — hammer C0 debugger
+  (**disabled**, buggy past line 141).
+
+## 6. CORE SYSTEMS
+
+### 6.1 Character selection → morph (the flow to extend for Dante)
+
+1. `rounds.startRound()` teleports `canPlay` players to the black box, adds
+   tags `selected`+`selecting` (+ `exe` for designated EXEs).
+2. Client `selection/init.luau` shows carousel from
+   `dataStorage.requestAsset("characters","survivors"|"exes")`; confirm →
+   **`remotes.morphs:FireServer("charname")`** (lowercase string).
+3. `Server/game/morphs.server.luau` validates vs `characterNames` (26
+   entries; one player per char via tags; EXE chars need `exe` tag;
+   amyrosefrontier locked to owner) → clones model from
+   `ServerStorage.characters.<name>` (Workspace.characters was moved there
+   at boot) or `ServerStorage.skins/<char>/<skin>` → migrates Motor6Ds/
+   Welds + folders (torso, arm1/2...) onto the player's real R6 rig →
+   hides R6 parts → adds char tag + `morphed` → builds
+   `displayPlayers.<player>` (stats folder, health with per-char maxHealth,
+   cooldowns folder) → per-char HipHeight + hitbox attachments from
+   `ServerStorage.assets` → `alive` tag for survivors.
+4. `RigConverter.server.luau` (same event) stabilizes R15 rigs.
+5. `rounds.processSelectionPhase()` → `in-game`/`canHit`/`canGrab` tags →
+   `teleportRandomLocation` (exe→side2, survivors→side1) → match loop.
+
+### 6.2 Client dataStorage.luau — the data bible
+
+- `characters.names` (25): sonicexe, kolossos, tailsdoll, tails, knuckles,
+  eggman, amy, cream, sally, shadow, rouge, metalsonic, silver, blaze, sonic,
+  amylegacy, amyrosefrontier, vanilla, fiona, maria, whisper, tangle,
+  amyspectr, sallyspect, lilac.
+- `characters.exes` (3): sonicexe, kolossos, tailsdoll.
+- `characters.survivors` (20): all others (note: amyrosefrontier &
+  amyspectr are in names but not survivors; sallytrue has assets but no
+  list entry — morph/variant-only).
+- Per-char entry: `characters[char] = {[1]=cameraOffset, [2]=WalkSpeed,
+  [3]=Jump, [4]=RunSpeed}` (e.g. sonic {-0.2,22,6,30}, amylegacy fastest).
+- `characterIcons[char] = {4 decal ids}` (4 expression states; several reuse
+  placeholders).
+- Other tables: `mobileButtons`, `abilityPositions` (7 HUD slots),
+  `crosshairs`, `deviceIcons`, `bindIcons`, `healthbarTextures`,
+  `speedsBoosts` (~28 named speed states), `soundtracks`, `abilityAnimations`
+  (with tag-based interception: amylegacy/sallyspect/amyspectr remap),
+  `abilityIcons`, `animations[char] = {idle, walk, run, jump, fall, land,
+  grabbed, downed, dead, stunned, hallucinating}` arrays of 2-4 ids.
+- `requestAsset(category, key...)` = universal getter. `findCurrentCharacter`,
+  `createAnimation`, `stopAnimations`, `updateMobileButtonsData`.
+
+### 6.3 Abilities architecture (client → server)
+
+- **Level 1** `client/init.client.luau` → `abilities.setAbilities(42 args)`.
+- **Level 2** `abilities/init.luau`: waits `morphed` tag; `createAbility(
+  name, pcKey, xboxKey, icon, dualMouse, handler|"empty", enabled)` binds
+  ContextActionService priority 2001 + mobile button; variant→base mapping
+  (amyrosefrontier/maria/amyspectr→amy, sallytrue/sallyspect→sally,
+  fiona→rouge, whisper/tangle→silver, lilac→shadow); cloud loadouts
+  (`Loadout_<char>_<slot>` keys replace native buttons, cast via
+  `_G.CastCustomLoadoutSpell`); COOLDOWN_TO_ABILITY map wires
+  `displayPlayers.<me>.cooldowns` ChildAdded → icon countdown.
+- **Level 3** `abilityBasics/<char>/init.luau` `set<Char>Variables`:
+  builds `abilitiesUI`, anims, cooldown pairs, requires ability modules.
+- **Level 4** `abilityBasics/<char>/<ability>.luau`: `v0.<ability>(
+  inputState)` / `call<Ability>` / `cancel<Ability>`; shared toolkit in
+  `abilities/shortcuts.luau`: `checkForCooldowns`, `secureLocalCooldowns`,
+  `setAbilityCooldowns` (icon states + cancel-on-downed/dead/stunned),
+  **`setHitbox` / `syncHitboxes`** (RenderStepped GetPartsInPart over
+  parts named `collision`/`blockHitbox`; tag rules exe↔alive/decoy/turret;
+  fires `abilities:FireServer(targetModel, clientDistance)`).
+- **Server** `game/abilities/init.luau`: `remotes.abilities` → 0.03s
+  throttle → ~90-key dispatch → per-char module handlers → cooldowns via
+  `modules/cooldowns.createCooldown(player,"<char><Ability>Cooldown",s)`
+  → damage via `stunning.ApplyStun(...,"<DamageKey>")`.
+- Hitbox naming convention: `hitbox`, `hammerHitbox`, `spindashHitbox`,
+  `chargeHitbox`, `pushHitbox`, `fireTornadoHitbox`... (NOT "hurtbox").
+
+### 6.4 Stats / speeds (no per-rig Stats folder in TD!)
+
+- TD has **no Stats folder inside rigs** (that is PursuitCore convention).
+  TD state = CollectionService tags (alive, exe, morphed, in-game, downed,
+  iframes, invincibility, flying...) + `PlayerGui.stats` attributes
+  (`walkingSpeed`, `runningSpeed`, `jumpPower`, `canMove/Run/Jump`,
+  `isRunning`, `isDowned`, `isStunned`...) written via
+  `gui.changePlayerStats` + cooldown NumberValues in
+  `displayPlayers.<player>.cooldowns`.
+- Client bridge: `animator/movement.luau` applies stats→Humanoid each
+  change; Heartbeat anticheat clamps (walk 16/run 30 base; per-EXE caps
+  39-45); server side `gui.luau` defender/fiscal loops + `movementGuard`.
+- Server speed catalog: `Server/game/dataStorage.luau` `speedsBoosts`
+  {runSpeed, requiredTag}; client copy in client dataStorage.
+
+### 6.5 Damage chain (universal)
+
+evasionMeter → shieldHealth → temporalHealth → health. EXE iframe V2
+(kneeling/standing, `ExeIframeState` attr). Central catalog
+`stunning.DAMAGE_VALUES`. Hazards via `mapMechanics/hazardChain`.
+
+### 6.6 Cooldowns
+
+`modules/cooldowns.luau`: NumberValues in
+`ReplicatedStorage.displayPlayers.<player>.cooldowns` (replicates to all
+clients for UI). Global bypass attr `workspace.NoCd`.
+
+## 7. REMOTE EVENT CATALOG (ReplicatedStorage.remotes unless noted)
+
+Core: `morphs` (char select), `abilities` (~90 msgs), `actions` (bus),
+`hitReg`, `replication` + `unreliableReplication` (FX), `gameStats` (RF),
+`abilityCooldowns` (icon color echo), `movement`, `playerSounds`, `blink`,
+`headRotation`, `expressions`, `infect`, `reportDevice`,
+`finalEscapeZone`, `roundEnded` (RS root).
+Cloud: `SaveGUIConfig` / `GetGUIConfigs` (RF), `GetServerAudioIDs` (RF).
+Stands/owner: `TheWorldRemote`, `KingCrimsonAction`, `RequiemAction`,
+`AdminStickyChaosRemote`, `StandShareRemote` + `GetStandPlayersList` (RF,
+broken), `ToggleSuperForm` (RS root), `DarkFlashTest`, `GrabEvent`,
+`PlayerHammerRemote` + `GetCustomHammers` (RF), `AmyMusicOverride`,
+`SpellThiefRemote`, `SoulContinueTest`, `DummySpawnerRemote` (dead),
+`moderationGui` (RF), `GetAutoCompleteCommands` (RF), `announcement`,
+`UpdateGlobalRanking`, `DebugForceClean`, `AdminRemote` (RS root).
+Variants: `<Amy/Sonic/Shady/Rouge/Sally/Manuel>TailsDoll>VariantChange` +
+`Get<X>Variants` (RF). Honeypots: `AC_SetWalkSpeed`, `AC_Teleport`,
+`AC_GodMode`, `AC_KillAll`.
+Place-file-only (NOT in repo): `Assets.Remotes.Ability/FX`,
+`donateRemote`. Missing-but-referenced: `ChatMessage`.
+
+## 8. HOW TO ADD A NEW SELECTABLE CHARACTER (verified checklist)
+
+1. `Server/game/morphs.server.luau` → add name to `characterNames` (~line
+   34) + per-char maxHealth/HipHeight entries where tables exist.
+2. `StarterGui/client/dataStorage.luau` → `characters.names` +
+   `characters.survivors` + `characters[char]={offset,walk,jump,run}` +
+   `characterIcons[char]={4 ids}` + `animations[char]` +
+   `abilityIcons`/`abilityAnimations` if it has abilities.
+3. `Workspace/characters/<name>/` → `init.meta.json` (className Model) +
+   rig scripts inside the model (Animate/anim/Footstep pattern).
+4. `ReplicatedStorage/dummies/selection/<name> dummy/` → preview dummy
+   (init.meta.json Model) so selection/intro screens show it.
+5. Client abilities: `StarterGui/client/abilities/abilityBasics/<name>/
+   {init.luau, <ability>.luau}` + per-char `createAbility` block in
+   `abilities/init.luau` + router branch in `abilityBasics/init.luau`.
+6. Server abilities: `Server/game/abilities/<name>.luau` + handler entries
+   in `Server/game/abilities/init.luau` dispatch table; cooldown names
+   `<name><Ability>Cooldown` via modules/cooldowns.
+7. `StarterGui/client/healthbars/shortcuts.luau` → `characterInfo[char]`
+   (ability icons + chase indicator position).
+8. Tag cleanup lists: `rounds.luau` `CHARACTER_NAMES` +
+   `actions.server.luau` char list (BOTH are currently incomplete/buggy —
+   add the new char to both).
+9. Optional: intro tips (`secondary/intro/shortcuts.luau`), jump cooldown
+   list in `default.luau`, LMS music (`modules/AmyMusicManager`), super
+   visuals (`mapMechanics/ChaosEmeralds`), expressions tables.
+10. R15 rigs additionally: `Server/global/RigConverter.server.luau`
+    HipHeight table + morphs R15 handling (this is where past Dante work
+    concentrated — see §9).
+11. EXEs also need: `exeList` awareness, chase music in `secondary/chase`,
+    EXE-side indicators, `others.luau` kit or custom.
+
+## 9. DANTE — STATUS & HISTORY (the current mission)
+
+**Current state at HEAD (updated 2026-12-28, Session 40): INTEGRATED as
+"Part 1" — see §12 for the full architecture. The text below this line keeps
+the Session-39 historical record.**
+
+**Historical state at Session 39 (2026-12-27): NOT integrated.**
+- `Workspace/characters/dante/` = Model meta + 2-line stub Animate only.
+- No `dante` in morphs `characterNames`, client dataStorage, abilities,
+  healthbars, or ANY code (rg -i "dante" = 0 code matches).
+- Rig/Stats details the user provided (R15 MeshParts, Tail, Wings,
+  Hurtbox 3x6x3, axe weapon with Motor6D in RightHand, Stats folder
+  WalkSpeed16/RunSpeed30/Sprinting/StunTime/IFrames, Wingbeat flight,
+  Quick Swing, custom Animate with downed/crawl/SprintJump) come from
+  **PursuitCore conventions** — TD equivalents must be adapted (§6.4).
+
+**Git history holds a COMPLETE previous integration (deleted by user in
+commit `cd2a5d9` "ok", 2026-12-27 — the Session-38 rollback that also
+removed all session docs/CACHE/LEARNING). Recoverable blueprints:**
+- `git show cd2a5d9^:Server/game/abilities/dante.luau` (304 lines: Quick
+  Swing E — windup 0.1, range 15, hitbox 4x5x6 @(0,0,-2), knockback 25,
+  iframes 0.8, cd 22; Wingbeat Q — sets TD tag `flying`, cd 30/10/20,
+  stun 1.5; uses stunning/soundEffects/cooldowns/movementGuard).
+- `git show cd2a5d9^:StarterGui/client/abilities/abilityBasics/dante/
+  {init.luau(26), quickSwing.luau(73), wingbeat.luau(169)}` (wingbeat =
+  RenderStepped AssemblyLinearVelocity toward camera 80+20 up, local
+  hitbox 7.5^3, `wingbeatHit`/`wingbeatEnd` FireServer, WingbeatPrepare/
+  WingbeatLeap anims, HUD cooldown integration).
+- `git show cd2a5d9^:Server/game/misc/danteAnimator.server.luau` (329:
+  proxy-rig animator driving the nested visible rig).
+- `git show cd2a5d9^:Client/DanteJumpDiag.client.luau` (164: jump diag).
+- `git show 61bb2d0:Workspace/characters/dante/Animate.client.luau` (434:
+  drawer-based animation reader: NumberValue-with-ID / child Animation /
+  Animation-as-drawer / StringValue formats; states idle/walk/run/jump/
+  fall/sit/die/downed; proxy-rig architecture; failed-ID logging).
+- `git show cd2a5d9^:Server/game/morphs.server.luau` (dante integrated:
+  `PURSUITCORE_NAMES = {dante = true}`, anti-R15 bypass, HipHeight 1.75
+  pinned, collision revert, jump-power guardian — the S38c v4 fix set).
+- `git show cd2a5d9^:Server/global/RigConverter.server.luau` (349 lines
+  vs HEAD; pursuitcore tag respect).
+- Also at `61bb2d0`: `ReplicatedStorage/CharacterMovesets/{Users,Zombies}/
+  Dante/**` — **original PursuitCore moveset sources** (Wingbeat, Quick
+  Swing, Leap, Swing + ClickPrompt pattern) copied from the dump.
+- Old memory files: `git show cd2a5d9^:CACHE.md` (2298 lines),
+  `git show cd2a5d9^:LEARNING.md` (222 lines), `git show cd2a5d9^:
+  GUIA_SESION*.md` (10-38c_v4), `GUIA_REINSTALACION.md`.
+
+**Lessons from the rolled-back era (why it was rolled back)**: the proxy
+architecture (invisible avatar + nested visible rig) accumulated physics
+bugs — the final unresolved one was the **jump wedge on slopes** (HipHeight
+2.1875 regression + runtime collision re-enables + TD friction 2.0 on
+"leg" parts burying feet uphill; JumpPower zeroed by stuns). S38c v4
+shipped morphs v4 (HipHeight 1.75, collision revert, JumpPower guardian)
++ `default.luau` FIRMA-C fix, but user rolled everything back to restart
+clean. **Do NOT blindly resurrect the proxy approach; user may prefer a
+native morph this time — ASK before designing (Part 2 decision).**
+
+**Flight note**: `Client/LocalScript.client.luau` (DoomWings engine)
+auto-animates wings for any character tagged `flying`/`gliding` or with
+`IsSuperForm` attr — the old integration used TD tag `flying` to drive it.
+
+## 10. KNOWN BUGS / DEAD CODE (verified Session 39)
+
+Bugs:
+- `StandShareSystem.server.luau` — 3 syntax errors (`StandStatsyStand]`
+  lines 574/788/807) → whole script dead.
+- `expressions` remote handled TWICE (`game/misc/expressions.server.luau`
+  vs `admin/expressions.server.luau` — newer admin copy wins; misc one
+  should be deleted).
+- `secondary/texts/init.luau` HorrorLMS block has decompiler syntax
+  corruption (`curseWordsath.random(...)`) — would error if HorrorLMS ran.
+- `rounds.luau` CHARACTER_NAMES + `actions.server.luau` lists are
+  incomplete (miss sonic/vanilla/fiona/maria/whisper/tangle; amylegacy
+  dup) → stale tags can survive rounds.
+- `TheWorldSystem`/`RequiemSystem` use undeclared globals
+  (`primeIntroPending`, `sparedPlayer`) that work by accident.
+- `revives.luau` unreachable `blood<=200` branch.
+- `Client/Client/Replicator.client.luau` `require(...) or warn(...)` —
+  warn never fires for missing module (would error instead).
+- modPanelOLD contains a hardcoded Firebase secret (disabled but present).
+- GameLogger + moderationGui webhook URLs empty → Discord logging inert.
+
+Dead/stubs: `Dark Flash.client.luau` (0 bytes), `Modules/Shared/Abilities`,
+`CooldownOLD`, `AmyMusicTest` (stale APIs), `Main/**` (place-file remotes),
+`SpellThief.server.luau` (proto), `DummySpawnerSystem.luau` (never
+required), `infect.server.luau` (intentional stub), `springHandler_HILLTOP`
+(map not in rotation), `qTexture` tree (broken APIs + duplicate copy),
+`amy/Superfly.luau` (empty), `amy/hammerCounter.luau` (orphaned),
+`metalsonic/selfRepair.luau` (unwired), `runEffects.setRunningBobble`
+(early return), `tailsdoll/laugh.luau` (replaced by torture), sallytrue/
+folder = byte-identical clones of sally/ (sync hazard), `DiagnosticoEscudo`
++ `SoulLogClient` + `SoulLog.server` (temp diagnostics), donationsHandler
+(disabled + missing Studio children).
+
+## 11. SESSION LOG POINTER
+
+Full history in LEARNING.md. Sessions 1-38 recovered from git
+(`cd2a5d9^:LEARNING.md` + GUIA_SESION*.md). Session 39 = this file's
+rebuild after the full rollback.
+
+## 12. SESSION 40 — DANTE PART 1: NATIVE CHARACTER + ANTI-R15 BYPASS + DEBUG (2026-12-28)
+
+User request: add Dante the character itself (Part 1, NO abilities yet —
+"only the character"), keep the R15 body SAFE from the anti-rig-15 patch,
+and add a SPECIAL movement debug for every type of movement he has, to
+monitor desyncs ("defases") and where errors generate.
+
+### 12.1 Architecture chosen (and WHY — read before touching Dante again)
+
+- The TD client is HARD-BOUND to the avatar: `animator/init.luau` captures
+  `player.Character` at join (module init) and listens for the `morphed`
+  tag ON THAT INSTANCE. A character swap (player.Character = rig) would
+  leave the whole TD client (anims, movement mechanics, sounds, downed
+  system) pointing at a dead instance. → Character swap is NOT viable.
+- Therefore Dante enters as **proxy-welded rig** (same pattern as every TD
+  cosmetic morph, but with a complete R15 model): the player's avatar
+  (R6 or R15) stays as the physics "proxy", Dante's R15 rig is welded
+  root-to-root inside the character as child model **"DanteRig"**, all rig
+  parts CanCollide=false + massless + guarded, rig Humanoid forced to
+  Physics state (visual puppet only). This is NOT the old S37-38 proxy:
+  HipHeight is COMPUTED (see 12.4), rig never scales, no friction on rig
+  legs, no jump-power regressions.
+- The anti-R15 patch (== `Server/global/RigConverter.server.luau`) destroys
+  R15 parts RECURSIVELY (0.1 size + transparency + RigBuffer) on every
+  morphs event for R15 avatars. Dante's parts (UpperTorso, Head, limbs)
+  WOULD be destroyed. → Triple bypass: tag "dante" + attribute
+  `DanteRigAttached` + child model "DanteRig"; RigConverter excludes the
+  whole rig subtree from BOTH destroy loops AND the Heartbeat transparency
+  enforcer, and KEEPS morphs' HipHeight (its default 1.75 would float/sink
+  Dante).
+
+### 12.2 Files touched this session (the zip contains exactly these)
+
+MODIFIED (7):
+- `Server/game/morphs.server.luau` — dante in `characterNames`; health 165
+  in createDisplayFolder; `resolveDanteRig()` (robust: container
+  "Dante"→StarterCharacter, or Model "dante"/"Dante" with Humanoid; skips
+  the Rojo stub that has no Humanoid); `findDanteAnimateTemplate()` (looks
+  for a LocalScript named "DanteAnimate" inside any dante-named container);
+  the ATTACH block (see 12.3); hidePlayerParts now takes an exclusion
+  container; dante skips ClearCharacterAppearance (only strips
+  accessories/clothing at character ROOT level — rig nested content is
+  untouchable); dante skips OM-map ScaleTo; friction 2.0 excluded from rig
+  parts (the S38 wedge cause); newMorphedCharacter/dummy paths nil-safe.
+- `Server/global/RigConverter.server.luau` — anti-R15 bypass (12.1).
+- `StarterGui/client/dataStorage.luau` — names+survivors+dante stats
+  `{-0.2,16,6,30}` + characterIcons (AMY PLACEHOLDER — replace with Dante's
+  own art later) + characterIconStats + gameOverIconStats +
+  playerListIconStats (Amy placeholders) + full `animations.dante` table
+  (spec ids; land/grabbed/stunned/hallucinating use game generics; SprintJump
+  82626657604989 lives in the rig's animator, not here).
+- `StarterGui/client/healthbars/shortcuts.luau` — characterInfo.dante
+  (nil icons, default chase-indicator position; ready for Part 2 abilities).
+- `StarterGui/client/selection/init.luau` — dummy preview is now TOLERANT
+  (missing "<char> dummy" or missing HRP/controller → warn + skip instead of
+  hanging WaitForChild forever); v67 height table: dante=4.5 +
+  DEFENSIVE FIX lilac=4 (was missing → Vector3.new(0,nil,0) crash for lilac
+  players!).
+- `Server/game/rounds.luau` — CHARACTER_NAMES += dante (also removed the
+  accidental duplicated "amylegacy").
+- `Server/game/actions.server.luau` — characterNames += dante.
+
+CREATED (3):
+- `Workspace/characters/dante/DanteAnimate.client.luau` — the rig's own
+  animator (cloned/activated by morphs; the dump's original Animate is
+  preserved renamed "Animate_Drawers" as ID source). Plays on the rig's own
+  Animator (its R15 Motor6Ds: Tail/Weapon/limbs). States: die > downed/
+  crawl > stunned/grabbed(idle pose) > fall > jump/sprintJump > run > walk >
+  idle. Run decision: TD stats `isRunning` intent first, adaptive threshold
+  (walkingSpeed+4) fallback (S34 lesson). Drawer reader supports the 4 dump
+  formats (NumberValue / Animation children / Animation-as-drawer /
+  StringValue); DEFAULT_IDS = the 9 spec anims. Publishes
+  `rig.DanteAnimState` attribute for the debug to cross-check. In
+  standalone (selection dummy/shop) it only idles and lets external
+  controllers drive.
+- `StarterGui/client/DanteMovementDebug.client.luau` — CLIENT movement
+  monitor (owner only): humanoid states, WalkSpeed/JumpPower/HipHeight/
+  PlatformStand anomalies (0 values without downed/stunned/dead/grabbed
+  tags), rig weld offset (DEFASE soldadura >0.2), CanCollide/Transparency/
+  Size watchers per rig part, RigBuffer abduction + SIZE SHRINK (anti-R15
+  strike signatures), RIG_STATE_HIJACK (rig humanoid leaving Physics),
+  STUCK/WEDGE detector (input active + speed <1 for 1.5s + floor material +
+  slope angle), JUMP_BLOCKED (jump requested, velY<15 at 0.15s — tuned so a
+  legit JumpPower-60 jump reads ~30), anim-vs-movement defase via
+  DanteAnimState, TD stats attribute log. On-screen panel (F8 toggles,
+  draggable). Kill-switch: `workspace:SetAttribute("DanteDebug", false)`.
+- `Server/game/misc/DanteDebug.server.luau` — SERVER mirror: per-character
+  1 Hz sampling (stuck with input, >45 speed log), JumpPower/WalkSpeed
+  zeroing without legit cause, rig CanCollide re-enables REVERTED + logged
+  with full part path (reveals WHO re-enables), SIZE SHRINK / RigBuffer /
+  rig-state watchers, cleanup on death/removal/tag-loss. Same kill-switch.
+
+### 12.3 The morph attach block (morphs.server.luau, order matters)
+
+1. Resolve rig (no tags yet → a missing/broken rig returns cleanly with a
+   `selectionError` StringValue: "dante-rig-missing"/"dante-rig-broken").
+2. Validate HumanoidRootPart+Humanoid, THEN add tags "dante"+"morphed" +
+   attribute (RigConverter wakes 0.3s after the same remote event; this
+   handler is synchronous so the tag is always there in time — but never
+   tag before validation or an early return leaves a ghost morph).
+3. Animate: original → "Animate_Drawers" (disabled, kept as ID source);
+   "DanteAnimate" enabled or cloned from the template.
+4. Rig parts: CanCollide=false (with auto-revert guard + 2s throttle),
+   CanQuery/CanTouch=true, Massless, unanchored.
+5. Rig Humanoid: puppet mode (Physics forced + StateChanged re-forcer,
+   WalkSpeed 0, AutoRotate off, Health/MaxHealth huge, states disabled,
+   DisplayDistanceType None).
+6. Parent rig into character as "DanteRig", rigRoot.CFrame = proxy HRP
+   CFrame, WeldConstraint "NativeRigWeld" HRP↔HRP.
+7. Hurtbox 3x6x3 (respect existing one; only fix CanCollide/CanQuery/
+   Massless; create defensively if the rig lacks it).
+8. Proxy HipHeight = COMPUTED (see 12.4) + attributes DanteBaselineHip /
+   DanteFeetOffset for the debug to compare.
+9. Unlock proxy (PlatformStand/Sit false, AutoRotate true, WalkSpeed 16 if
+   it arrived 0). Print with all the numbers.
+
+### 12.4 HipHeight math (do not "fix" without testing slopes)
+
+feetOffset = rigHip.HipHeight + rigRoot.Size.Y/2 (distance rig HRP→feet).
+Proxy must stand with HRP center at feetOffset above ground:
+- R6 proxy: HipHeight = feetOffset − 3.0 (R6 HRP rests at 3.0 by default).
+- R15 proxy: HipHeight = feetOffset − proxyRoot.Size.Y/2.
+With the spec rig (HipHeight 2.2, root 2 studs tall → feetOffset 3.2):
+R6 proxy HipHeight 0.2, R15 proxy 2.2. Clamped to [-1, 3], rounded 2
+decimals. RigConverter keeps it (bypass). The old S38 bug was HipHeight
+2.1875 from the ×1.25 OM rule — dante never scales now, so that path is
+dead.
+
+### 12.5 Studio-side requirements (TELL THE USER when Part 1 is delivered)
+
+1. The Dante rig model must be in `Workspace.characters` (moved at boot to
+   ServerStorage.characters) as EITHER a Model "Dante"/"dante" containing
+   the R15 rig with its own Humanoid, OR a container "Dante" with the rig
+   as child Model "StarterCharacter" (+ FacialExpressions etc. can stay in
+   the container).
+2. The Rojo stub `Workspace/characters/dante/` (repo) provides
+   "DanteAnimate" — the morph finds and clones it into the rig
+   automatically. If the user's own Animate (drawers) is inside the rig,
+   it is preserved as "Animate_Drawers" and PREFERRED over defaults.
+3. Selection preview: create `ReplicatedStorage.dummies.selection["dante
+   dummy"]` (any copy of the rig) for the carousel/intro screen. Without
+   it the game now WARNS and skips the preview (no hang) — but the black
+   box will show no body for that player, so adding it is recommended. A
+   user-made dummy without "controller" is also skipped gracefully.
+4. Icons: characterIcons.dante currently reuses AMY placeholders — replace
+   the 4 decal ids with Dante art when available.
+5. Health 165, walk 16 / run 30 (PursuitCore spec, matches TD base speeds).
+
+### 12.6 What Part 2 (abilities) will need — DO NOT FORGET
+
+- abilityBasics/dante/{init,quickSwing,wingbeat} + abilities/init.luau
+  createAbility block + Server/game/abilities/dante.luau + dispatch entry
+  (blueprints in git history: `git show cd2a5d9^:...` per §9).
+- Wingbeat flight uses TD tag `flying` (DoomWings engine auto-animates
+  wings — Client/LocalScript.client.luau).
+- Update characterInfo.dante icons + abilityIcons/abilityAnimations when
+  the abilities get art.
+- The debug system already cross-checks DanteAnimState; extend it with
+  wingbeat-specific monitors (flight velocity, cooldown echo).
+
+### 12.7 Verification performed this session
+
+- Python Luau block/bracket/string checker on all 10 touched files: PASS
+  (scripts/check_luau.py pattern — re-run it after any future edit).
+- Full read-through of the attach block, RigConverter bypass paths, and
+  all three new scripts (scopes, upvalues, connection cleanup).
+- git diff -w parity check (no accidental whitespace damage on tab files;
+  all edits applied via Python with \t strings per LEARNING.md rule).
+- Known-unsafe patterns checked: no character swap, no HipHeight override
+  by RigConverter, no ClearCharacterAppearance on the rig, no friction on
+  rig legs, no OM scaling of the rig, tags only after rig validation.

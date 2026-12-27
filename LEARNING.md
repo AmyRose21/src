@@ -1,0 +1,218 @@
+# LEARNING.md — Assistant Learning Memory
+
+> PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
+> every future session starts smarter (Golden Rule 5b). ALWAYS include this
+> file in the delivery zip. Written in English (user request).
+> Last updated: 2026-12-28 (Session 40 — Dante Part 1 shipped).
+
+---
+
+## GOLDEN RULES (from user, 2026-11-30, reconfirmed 2026-12-27 — NEVER violate)
+
+1. **Always fetch the repo on every query**, no matter what, to keep the
+   internal map fresh. Never work from memory of a previous session's clone.
+2. **The delivery zip contains ONLY modified/created files** — never intact
+   files. (Cache + learning files are ALWAYS included: they are "created"
+   every session.)
+3. **Only re-analyze files that were really edited recently** (user side) or,
+   in some cases, only the files I previously modified before pulling.
+   Do not waste effort re-reading untouched code.
+4. **Investigate completely and keep a registry file** of the work done so
+   future chats know what each thing does.
+5. **Maintain CACHE.md** (repo knowledge cache, in English) at all times —
+   the security net both for new chats and to never lose context. Update it
+   obligatorily every session.
+5b. **Write everything learned into LEARNING.md** — successes AND errors, as
+    a memory/learning mode, always improving.
+6. **Verify 100%**: test and test again until fully sure the code works.
+   Be extremely careful with files I modified: check they open without errors
+   and don't break at runtime. Always self-check modified files.
+
+## SESSION LOG
+
+### History sessions 1-38 (RECOVERED from git after the user's rollback — commit `cd2a5d9` deleted all docs; recover with `git show cd2a5d9^:LEARNING.md`, `git show cd2a5d9^:GUIA_SESION*.md`, `git show cd2a5d9^:CACHE.md`)
+
+- **S1**: DiagnosticoEscudo removal (later re-appeared due to rollback).
+- **S2**: Golden rules established; hitbox audit (7 findings); docs created.
+- **S3**: Chaos Emeralds deep-dive (system DORMANT — ENABLE_ROOM_MECHANIC
+  =false; E1 remote-validation exploit, E2 counter not reset, E3 no client
+  firer in repo).
+- **S4-7**: Emerald V4→V6 fix cycle; user applied V5/V6.
+- **S8**: PursuitCore dump analysis (`upload/nucleo.rar`, 485 .luau, 31
+  server stubs). KEY: PursuitCore = OTHER game ("Terminators vs Users"),
+  porting DATA from it. Architecture contrast: remotes {Controller,
+  MakeHitbox, DealDamage, LocalVisual...}, state via `Character.Stats.*`
+  values (NO CollectionService tags). Client-authoritative damage in dump.
+- **S9-11**: PursuitCore bridge design + first Dante build (proxy
+  architecture: avatar = invisible physics proxy, nested rig = visible body
+  welded; RigConverter bypass via `pursuitStandard.prepareProxy`; Dante
+  moves from copied InputControl).
+- **S12-19**: Iterations ("Dante no se selecciona" fix, bulletproof install,
+  live diagnosis...). User's Studio data was reset at S20 ("lugar perdió
+  todo lo pegado") → GUIA_REINSTALACION.md rebuilt everything.
+- **S20-36**: "Mundo B" architecture (pursuitBridge.luau, pursuitWorld
+  registry), guards R6/R15, movement guard, fixes S17 (headRotation,
+  mechanics, playerSounds).
+- **S37-38 (DANTE NATIVO TD)**: native attempt — abilityBasics/dante/
+  {init, quickSwing, wingbeat}, Server/game/abilities/dante.luau,
+  danteAnimator.server.luau, DanteJumpDiag. **Ended debugging the
+  jump-wedge-on-slopes bug** (HipHeight 2.1875 regression + runtime
+  collision re-enables + TD friction 2.0 on "leg" parts + JumpPower zeroed
+  by stuns). S38c v4 shipped morphs v4 (HipHeight 1.75 pinned, collision
+  revert, JumpPower guardian) + default.luau FIRMA-C fix. **User then
+  rolled back EVERYTHING (commit `cd2a5d9` "ok", 2026-12-27)** including
+  all docs/caches → clean restart.
+
+### Session 39 (2026-12-27) — THIS SESSION: full sweep + cache rebuild
+
+- User request: Part 1 of "include Dante as a selectable character in TD" =
+  full sweep/recognition of ALL files + list of what each one represents +
+  rebuild the cache/learning files (in English) after the rollback.
+- Fresh clone done (rule 1). 458 files mapped via 6 parallel explore agents
+  (ReplicatedStorage, StarterGui core, StarterGui abilities, Server core,
+  Server misc, Workspace+Client) + personal verification of critical facts.
+- **Discoveries**: (a) Dante NOT integrated at HEAD (0 code matches;
+  characters/dante/Animate = 2-line stub); (b) the ENTIRE previous Dante
+  work is recoverable in git history (see CACHE.md §9 for exact commands);
+  (c) the rollback also deleted the old CACHE.md/LEARNING.md — this session
+  regenerates both from the sweep + recovered history; (d) repo counts:
+  Client 14, ReplicatedStorage 41, Server 175, StarterGui 200, Workspace 28.
+- Deliverables: rebuilt CACHE.md (complete 458-file map + systems + Dante
+  section + bugs) + this LEARNING.md, both zipped (only created files).
+
+## TECHNICAL KNOWLEDGE ACQUIRED (cumulative)
+
+- Repo = Rojo-style Luau source ("GuardiaSoulHub", Sonic.EXE TD survival).
+  Services mapped by top folder NAME; no default.project.json at HEAD.
+  Only scripts versioned — rigs/GUIs/ServerStorage assets live Studio-side.
+- Character pipeline: selection UI → `remotes.morphs:FireServer(name)` →
+  morphs.server.luau clones `ServerStorage.characters.<name>` (Workspace/
+  characters moved there at boot) → tags + displayPlayers + hitboxes →
+  RigConverter (R15) → rounds teleports. Full checklist in CACHE.md §8.
+- TD has NO per-rig Stats folder (that is PursuitCore). TD state =
+  CollectionService tags + PlayerGui.stats attributes + displayPlayers
+  cooldown NumberValues. Dante's PursuitCore Stats (WalkSpeed/RunSpeed/
+  Sprinting/StunTime/IFrames/Cooldowns.Wingbeat) must be ADAPTED, not pasted.
+- Hitbox naming in TD: `hitbox`, `collision`, `blockHitbox`,
+  `<ability>Hitbox` — never "hurtbox". Damage chain evasion→shield→
+  temporal→health via stunning.ApplyStun.
+- Wing flight: TD tag `flying` (used by tailsdoll fly + others.luau);
+  DoomWings engine (Client/LocalScript.client.luau) animates wings
+  automatically from tags `flying`/`gliding` or attr `IsSuperForm`.
+- Speed system: server dataStorage.speedsBoosts {speed, tag} + client
+  copy; applied through gui.changePlayerStats; anticheat caps (movement.luau
+  client, gui.luau + movementGuard server); grace tags acTpGrace/acPhysGrace.
+- Cooldowns: `modules/cooldowns.createCooldown(player, "<char><Ability>
+  Cooldown", seconds)` → NumberValue in displayPlayers.<player>.cooldowns
+  (auto-replicates for HUD); global kill-switch attr `workspace.NoCd`.
+- Per-EXE speed caps: sonicexe 45, tailsdoll 43, kolossos 41, sallytrue 41,
+  generic exe 39; base walk 16 / run 30.
+- Ability UI: ContextActionService priority 2001 for ability buttons,
+  2002-2005 sub-binds, 3000 selection; mobile buttons cloned from
+  abilityTemplate via mobileButtons.createMobileButton.
+- Owner gating convention: `player.Name ~= "AmyRose_Dm0" and not IsStudio
+  → script:Destroy()`. Owner UserId 9052988857. Keep it when touching
+  owner GUIs.
+- morphs.server.luau has a case-insensitive fallback for character models,
+  but keep all keys lowercase ("dante") everywhere.
+
+## MISTAKES / ERRORS TO AVOID (accumulated)
+
+- Don't run broad ripgrep over the repo root without excluding binary
+  archives (zip/rar) — 120s timeout hang (S2, hit again in S39 — the
+  awk-pipe over `rg --files` also timed out; write file lists to /tmp first).
+- Don't confuse the diagnostics: DiagnosticoEscudo (shield, temp),
+  HitboxDebugger (hitboxes, disabled), SoulLog (logging, temp).
+- Don't rely on GitHub API from sandbox (rate limit) — clone instead.
+- A fresh clone WIPES previous session's docs/ in the sandbox — regenerate
+  CACHE/LEARNING each session (or recover from git history: the user now
+  commits... actually the user DELETED the docs; assume they may or may not
+  be on GitHub — always check `ls` + `git log` first).
+- The Edit/MultiEdit tool EXPANDS TABS to 8 spaces across the WHOLE file
+  when the target is tab-indented (S11). FIX: apply edits with a Python
+  script using \t strings; `git diff -w` to see the real change. TD files
+  are mostly space-indented but morphs.server.luau history had tabs.
+- MultiEdit "atomic" is not fully trustworthy — after a failed MultiEdit,
+  verify per-edit state before retrying (S11).
+- Bash output DISPLAY eats `[<letter>` sequences (ANSI-like) — never trust
+  displayed output for bracket-sensitive verification; assert from Python
+  reading the file (S11).
+- FindFirstChild case sensitivity caused a real bug hunt in the past —
+  prefer exact lowercase names.
+- Scripts CANNOT set .Source at runtime — ship stubs as real files (S11).
+- cat >> heredoc appends cleanly; prefer append/Python for tab-sensitive
+  files (S11).
+- Never suggest pushing with credentials; always deliver patch/zip or
+  GitHub-UI instructions.
+- **Dante-specific (from S37-38, do not repeat)**: do not let the morph
+  apply ×1.25 ScaleTo to Dante (TD does it on OM maps); do not leave TD
+  friction/collision on rig "leg" parts; HipHeight 1.75 was the working
+  value; stuns zero JumpPower server-side (needs guardian/restore).
+  The proxy approach accumulated unfixable slope-jump physics — consider
+  native morph; ASK THE USER which architecture they want before building.
+
+## PENDING / NEXT POSSIBLE TASKS
+
+- [x] **Dante Part 1 — DONE (Session 40)**: character selectable, R15 rig
+  proxy-welded + anti-R15 bypass + movement debug (client HUD + server
+  mirror). Architecture + HipHeight math + studio TODOs in CACHE §12.
+- [ ] **Part 2 — Dante abilities**: Quick Swing + Wingbeat (recovered
+  blueprints in git history `git show cd2a5d9^:...`, see CACHE §9/§12.6),
+  characterInfo icons, ability icons/anims, wingbeat monitors in the debug.
+- [ ] Verify next session: did the user apply the S40 zip? Did Dante morph
+  correctly in Studio (check [MORPHS][DANTE] print + [DANTE-DEBUG] logs)?
+  Was the "dante dummy" preview created? Any defase alerts to triage?
+- [ ] Ask user: recover the old GUIA_SESION docs into repo or keep history-
+  only? (Rolled back with everything else.)
+- [ ] Bugs worth flagging to user (CACHE §10): StandShareSystem syntax
+  errors, duplicate expressions handler, incomplete character tag lists in
+  rounds/actions (matters for ANY new character incl. Dante), texts/init
+  HorrorLMS corruption, modPanelOLD Firebase secret exposure.
+- [ ] Verify next session: whether user applied this zip (CACHE/LEARNING on
+  GitHub or not — check after fetch).
+
+### Session 40 (2026-12-28) — DANTE PART 1: character + anti-R15 bypass + debug
+
+- User request: add Dante "1 el personaje como tal" (the character itself,
+  ONLY the character — abilities are Part 2), R15 body must survive the
+  anti-rig-15 patch, plus a special debug for ALL his movement types to
+  monitor desyncs ("defases") and where errors generate.
+- **Architecture decision (critical for future sessions)**: character swap
+  is IMPOSSIBLE in this codebase — `animator/init.luau` (and the whole TD
+  client) binds to `player.Character` captured at join; swapping the
+  character orphans the client systems. Dante = proxy-welded rig: child
+  model "DanteRig" welded HRP-to-HRP inside the avatar, rig Humanoid forced
+  to Physics (puppet), proxy keeps physics. NOT the S37-38 proxy: HipHeight
+  is computed per proxy rig type (feetOffset = rigHip.HipHeight +
+  rigRoot.Size.Y/2; R6 −3.0, R15 −root half), never scaled on OM maps, no
+  friction 2.0 on rig legs, collision auto-revert guards.
+- **Anti-R15 patch = RigConverter.server.luau** (destroys R15 parts
+  recursively). Bypass = tag "dante" OR attribute DanteRigAttached OR child
+  "DanteRig"; excludes the rig subtree from both destroy loops + the
+  Heartbeat transparency enforcer, and preserves morphs' HipHeight.
+- **Animate strategy**: new script "DanteAnimate" (name-marked, NOT
+  attribute-marked — Rojo cannot set instance attributes on synced scripts
+  without meta.json tricks) cloned into the rig by the morph; the dump's
+  original Animate is preserved renamed "Animate_Drawers" as the ID source
+  (4 drawer formats supported); DEFAULT_IDS are the 9 spec anims so it
+  works even with zero drawers. Publishes rig.DanteAnimState for the debug.
+- Debug system delivered: client DanteMovementDebug (HUD panel F8,
+  stuck/wedge + JUMP_BLOCKED + weld-offset + anim-vs-movement defase +
+  anti-R15 strike signatures SIZE SHRINK/RIGBUFFER ABDUCTION) + server
+  DanteDebug mirror (reverts+logs CanCollide re-enables with full path).
+  Kill-switch: workspace:SetAttribute("DanteDebug", false).
+- Tag ordering bug caught in self-review: never AddTag before rig
+  validation — an early return would leave the player tagged-morphed with
+  no body ("dante fantasma"). Tags go after validation; safe because the
+  morph handler is synchronous and RigConverter only wakes 0.3s later.
+- Found + fixed latent bugs along the way: selection v67 height table was
+  missing "lilac" (Vector3.new(0, nil, 0) crash on lilac preview — also
+  guarded now for ANY missing dummy via FindFirstChild+skip instead of
+  hanging WaitForChild); rounds CHARACTER_NAMES had "amylegacy" twice.
+- Placeholders to replace later: characterIcons.dante + 3 iconStats tables
+  reuse Amy values; land/grabbed/stunned/hallucinating anims use game
+  generics (spec has no Dante art for those states).
+- Studio TODO told to user: rig must live in Workspace.characters (Model
+  "Dante"/"dante" with Humanoid, or container with StarterCharacter);
+  "dante dummy" in ReplicatedStorage.dummies.selection recommended for the
+  preview (now non-fatal if missing).

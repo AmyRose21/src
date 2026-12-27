@@ -46,6 +46,18 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 
 	if not humanoid or not rootPart then return end
 
+	-- [DANTE BYPASS ANTI-R15] ============================================
+	-- El cuerpo de Dante es un rig R15 COMPLETO que vive dentro del
+	-- personaje (hijo "DanteRig", tag "dante", atributo DanteRigAttached).
+	-- Este parche existe para destruir el AVATAR R15 del jugador
+	-- (anti-caja), NO al personaje: se excluye TODO el subarbol del rig
+	-- y se conserva el HipHeight que calculo morphs (pies de Dante al piso;
+	-- el else por defecto pondria 1.75 y lo flotaria/hundiria).
+	local danteRig = character:FindFirstChild("DanteRig")
+	local isDanteChar = danteRig ~= nil
+		or character:HasTag("dante")
+		or character:GetAttribute("DanteRigAttached") == true
+
 	humanoid.AutomaticScalingEnabled = false
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
@@ -56,7 +68,10 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 		if scaleObj then scaleObj:Destroy() end
 	end
 
-	if character:HasTag("kolossos") then
+	if isDanteChar then
+		-- [DANTE] conservar el HipHeight calculado por morphs (baseline
+		-- en el atributo DanteBaselineHip). No tocar JAMAS.
+	elseif character:HasTag("kolossos") then
 		humanoid.HipHeight = 3.0
 	elseif character:HasTag("eggman") then
 		humanoid.HipHeight = 2.7
@@ -86,6 +101,10 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 	for _, partName in ipairs(R15_PARTS_TO_HIDE) do
 		local part = character:FindFirstChild(partName, true)
 		if part and part:IsA("BasePart") then
+			-- [DANTE] parte del rig protegido: no se toca NUNCA
+			if danteRig and part:IsDescendantOf(danteRig) then
+				continue
+			end
 			if part.Name == "HumanoidRootPart" then
 				part.CanCollide = true
 				part.Massless = false
@@ -140,6 +159,10 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 		for _, partName in ipairs(R15_PARTS_TO_HIDE) do
 			local part = character:FindFirstChild(partName, true) or (trash and trash:FindFirstChild(partName, true))
 			if part and part:IsA("BasePart") then
+				-- [DANTE] el cuerpo visible de Dante nunca se vuelve invisible
+				if danteRig and part:IsDescendantOf(danteRig) then
+					continue
+				end
 				if part.Transparency ~= 1 then
 					part.Transparency = 1
 				end
@@ -162,7 +185,11 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 		stopStabilizerLoop(character)
 	end)
 
-	print("[RigStabilizer]: Fix aplicado a " .. character.Name .. " (Movimiento libre restaurado).")
+	if isDanteChar then
+		print("[RigStabilizer]: Fix aplicado a " .. character.Name .. " (Movimiento libre restaurado) + BYPASS ANTI-R15 ACTIVO: rig DanteRig protegido, HipHeight conservado).")
+	else
+		print("[RigStabilizer]: Fix aplicado a " .. character.Name .. " (Movimiento libre restaurado).")
+	end
 end
 
 morphsRemote.OnServerEvent:Connect(function(player: Player)

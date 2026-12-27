@@ -16,14 +16,16 @@ local dataTable = {
                         "amy", "cream", "sally", 
                         "shadow", "rouge", "metalsonic",
                         "silver", "blaze", "sonic", "amylegacy", "amyrosefrontier", "vanilla", "fiona", "maria", "whisper",     
-                        "tangle", "amyspectr", "sallyspect", "lilac"
+                        "tangle", "amyspectr", "sallyspect", "lilac",
+                        "dante" -- [DANTE PARTE 1] personaje nativo R15
                 }, 
 
                 survivors = {
                         "tails", "knuckles", "eggman",
                         "amy", "cream", "sally",
                         "shadow", "rouge", "metalsonic",
-                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy"
+                        "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy",
+                        "dante" -- [DANTE PARTE 1] superviviente (User-class de PursuitCore)
                 }, 
 
                 exes = {
@@ -81,6 +83,8 @@ local dataTable = {
                 amylegacy = { -0.2, 34, 16, 50 }, 
 
                 amyrosefrontier = { -0.2, 21, 6, 22 },
+
+                dante = { -0.2, 16, 6, 30 }, -- [DANTE PARTE 1] [Offset, WalkSpeed, Jump, RunSpeed] — spec PursuitCore: WalkSpeed 16 / RunSpeed 30 (estandar TD)
         }, 
 
         mobileButtons = {
@@ -267,6 +271,8 @@ local dataTable = {
                 sallyspect = { 132270169506652, 89776928421990, 77436716531210, 119693913286935 }, 
                 
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
+
+                dante = { 96663607263210, 104403443600670, 134980833028385, 90712541285728 }, -- [DANTE] PLACEHOLDER: usa iconos de Amy (reemplazar por los propios de Dante)
         }, 
 
         characterIconStats = {
@@ -315,6 +321,8 @@ local dataTable = {
                 sallyspect = { UDim2.new(0.395, 0, 1.771, 0), UDim2.new(-0.125, 0, -0.756, 0) },
                 
                 lilac = { UDim2.new(0.452, 0, 2.199, 0), UDim2.new(-0.14, 0, -1.097, 0) },
+
+                dante = { UDim2.new(0.384, 0, 1.736, 0), UDim2.new(-0.13, 0, -0.782, 0) }, -- [DANTE] PLACEHOLDER: stats de Amy
         },
 
         gameOverIconStats = {
@@ -363,6 +371,8 @@ local dataTable = {
                 sallyspect = { UDim2.new(0.081, 0, 2.754, 0), UDim2.new(-0.076, 0, -1.255, 0) },
                 
         lilac = { UDim2.new(0.092, 0, 3.123, 0), UDim2.new(-0.078, 0, -1.926, 0) },
+
+                dante = { UDim2.new(0.077, 0, 2.754, 0), UDim2.new(-0.075, 0, -1.543, 0) }, -- [DANTE] PLACEHOLDER: stats de Amy
         },
 
 
@@ -414,6 +424,8 @@ local dataTable = {
                 amylegacy = { UDim2.new(0.19, 0, 2.216, 0), UDim2.new(-0.208, 0, -1.032, 0) },
 
                 amyrosefrontier = { UDim2.new(0.19, 0, 2.216, 0), UDim2.new(-0.208, 0, -1.032, 0) },
+
+                dante = { UDim2.new(0.19, 0, 2.216, 0), UDim2.new(-0.208, 0, -1.032, 0) }, -- [DANTE] PLACEHOLDER: stats de Amy
         }, 
 
         bindIcons = {
@@ -1400,6 +1412,21 @@ local dataTable = {
                         dead = { 119860625469763 },
                         stunned = { 120901300892348 },
                         hallucinating = { 121608455022003 }
+                },
+
+                dante = {
+                        idle = { 91492825273416, 91492825273416, 91492825273416 },
+                        walk = { 110160786959640, 110160786959640, 110160786959640 },
+                        run = { 91764629779829, 91764629779829, 91764629779829, 91764629779829 },
+                        jump = { 129999532164337 },
+                        fall = { 82434822065857 },
+                        land = { 123297577549073 }, -- generico del juego (la spec de Dante no trae land)
+                        grabbed = { 104708347226899 }, -- generico del juego
+                        downed = { 140045885855455, 71615767369070 }, -- downed + crawl (Dante arrastrandose)
+                        dead = { 135994046136925 },
+                        stunned = { 80350488309660 }, -- generico del juego
+                        hallucinating = { 75783412643676 } -- generico del juego
+                        -- NOTA: SprintJump (82626657604989) se usa desde el Animate del rig (salto corriendo)
                 }
         },
 

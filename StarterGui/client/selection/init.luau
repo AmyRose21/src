@@ -176,7 +176,11 @@ selection.setSelectionScreen --[[ Line: 3 ]] --[[ Name: setSelectionScreen ]] = 
 
 		amyspectr = 4,       -- Misma altura que Amy
 
-		sallyspect = 4       -- Misma altura que Sally
+		sallyspect = 4,      -- Misma altura que Sally
+
+		lilac = 4,           -- [FIX DEFENSIVO] faltaba (Vector3.new(0, nil, 0) rompia el preview)
+
+		dante = 4.5          -- [DANTE PARTE 1] rig R15 (algo mas alto que un personaje TD)
 	}
 	
 	local v68 = nil
@@ -242,9 +246,21 @@ selection.setSelectionScreen --[[ Line: 3 ]] --[[ Name: setSelectionScreen ]] = 
 				local l_positions_0 = v27:WaitForChild("positions")
 				local l_survivors_0 = l_positions_0:WaitForChild("survivors")
 				local l_exes_0 = l_positions_0:WaitForChild("exes")
-				local v91 = v28:WaitForChild(v87 .. " dummy"):Clone()
-				local l_HumanoidRootPart_0 = v91:WaitForChild("HumanoidRootPart")
-				local l_controller_1 = v91:WaitForChild("controller")
+				-- [DANTE PARTE 1] Tolerancia a dummies faltantes: antes un
+				-- WaitForChild sin dummy colgaba el preview para siempre.
+				local l_dummy_0 = v28:FindFirstChild(v87 .. " dummy")
+				if not l_dummy_0 then
+					warn("[SELECCION] Falta el dummy de preview '" .. v87 .. " dummy' (crearlo en ReplicatedStorage.dummies.selection): se omite su preview.")
+					continue
+				end
+				local v91 = l_dummy_0:Clone()
+				local l_HumanoidRootPart_0 = v91:FindFirstChild("HumanoidRootPart")
+				local l_controller_1 = v91:FindFirstChild("controller")
+				if not l_HumanoidRootPart_0 or not l_controller_1 then
+					warn("[SELECCION] Dummy '" .. v87 .. " dummy' sin HumanoidRootPart/controller: se omite su preview.")
+					v91:Destroy()
+					continue
+				end
 				local v94 = "player" .. #CollectionService:GetTagged("alive")
 				local v95 = v20:WaitForChild("selectionDummyTag"):Clone()
 				local l_username_0 = v95.username

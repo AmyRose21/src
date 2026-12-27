@@ -67,7 +67,8 @@ local isStudio = not disableStudioTest and RunService:IsStudio()
 local CHARACTER_NAMES = {
         "sonicexe", "kolossos", "tailsdoll", "tails", "knuckles", "eggman",
         "amy", "cream", "sally", "shadow", "rouge", "metalsonic",
-        "silver", "blaze", "sallytrue", "amylegacy", "amyrosefrontier", "amyspectr" , "sallyspect", "lilac", "amylegacy"
+        "silver", "blaze", "sallytrue", "amylegacy", "amyrosefrontier", "amyspectr" , "sallyspect", "lilac", -- [FIX] se quito el amylegacy duplicado
+        "dante" -- [DANTE PARTE 1] limpieza de tags del rig nativo
 }
 
 -- // TABLAS DE CONTROL //

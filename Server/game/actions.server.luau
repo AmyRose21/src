@@ -36,7 +36,8 @@ local BUZZSAW_HIT_INTERVAL = 25
 local characterNames = {
         "sonicexe", "kolossos", "tailsdoll", "tails", "knuckles", "eggman",
         "amy", "cream", "sally", "shadow", "rouge", "metalsonic", "silver",
-        "blaze", "sallytrue", "sonic", "amylegacy", "amyspectr", "lilac"
+        "blaze", "sallytrue", "sonic", "amylegacy", "amyspectr", "lilac",
+        "dante" -- [DANTE PARTE 1] limpieza de tags
 }
 
 -- // FUNCIONES INTERNAS //

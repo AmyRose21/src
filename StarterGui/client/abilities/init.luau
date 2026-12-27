@@ -725,6 +725,14 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                                 elseif v56 == "blaze" then
                                         v0.setupAbilitySlot("blaze", "Slot1", "fireTornado", "F", "ButtonR2", "blazeFireTornado")
                                         v0.setupAbilitySlot("blaze", "Slot2", "heatWave", "E", "ButtonX", "blazeHeatWave")
+                                elseif v56 == "dante" then
+                                        -- [DANTE/PURSUITCORE] HUD del TD para sus 2 habilidades del moveset:
+                                        -- Quick Swing (E) y Wingbeat (Q). La ejecucion real la maneja el sistema
+                                        -- PursuitCore del personaje; estos botones solo muestran icono y nombre
+                                        -- en el HUD del TD (iconos: danteQuickSwing / danteWingbeat en dataStorage).
+                                        v0.createAbility("quickSwing", "E", "ButtonX", "danteQuickSwing", false, nil, true)
+                                        v0.createAbility("wingbeat", "Q", "ButtonB", "danteWingbeat", false, nil, true)
+
                                 end
 
                                 v50.setAbilityBasics(script, v7, v6, v8, v56, v1, v3, v5, v4, v58, v15, v16, v17, v34, script, v23, v10, v9, v11, v14, v12, v13, v21, v22, v24, v18, v25, v26, v27, v28, v29, v30, v31, v32, v33, v35, v36, v37, v38, v39, v40, v41)

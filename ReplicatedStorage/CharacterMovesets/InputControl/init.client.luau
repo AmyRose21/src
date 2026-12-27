@@ -2,10 +2,40 @@
 
 -- https://lua.expert
 
+-- [SESION 36] ARRANQUE A PRUEBA DE CARRERAS DE REPLICA ========================
+-- POR QUE NO APARECIAN LOS BOTONES (icono/tecla) EN TD: este script hacia
+-- TRES lecturas DIRECTAS (sin espera) en el PRIMER frame del clon del
+-- Backpack, y el clon arranca a la vez que el morph server-side replica:
+--   1) line 7  player.PlayerGui.GameGUI     -> si GameGUI aun no replico:
+--      "GameGUI is not a valid member of PlayerGui" -> SCRIPT MUERTO -> 0 botones.
+--   2) line 69 char.Stats.Cooldowns          -> si Stats aun no replico:
+--      "attempt to index nil" -> MUERE el for de botones -> 0 botones.
+--   3) line 88 script.ServerRemote            -> si falta el RemoteEvent en
+--      la copia de Studio -> MUERE el for -> 0 botones.
+-- Las TRES esperan AHORA (WaitForChild con timeout generoso y aviso en
+-- consola si algo falta), y ServerRemote se RESUELVE con FindFirstChild
+-- (si no existe, el gating propio del InputControl sigue: simplemente no
+-- habra eco del server, que ya nadie escucha en TD — ver pursuitHost S36).
+-- Rollback: devolver s36_previo.txt (copia en el zip de la sesion).
+-- ============================================================================
 player = game.Players.LocalPlayer
 char = player.Character
-gui = player.PlayerGui.GameGUI
+gui = player.PlayerGui:WaitForChild("GameGUI", 30) -- [S36] antes: index directo (carrera)
+if not gui then
+    warn("[PursuitCore] InputControl: GameGUI no aparecio en 30 s (¿falta en PlayerGui?) — abortando sin error.")
+    return
+end
 task.wait(1)
+-- [S36] re-leer el character TRAS la espera (pudo cambiar por respawn) y
+-- esperar Stats (carrera #2): sin esto el for de botones muere en char.Stats.
+char = player.Character or char
+local statsOk = false
+if char then
+    statsOk = (char:WaitForChild("Stats", 30) ~= nil)
+end
+if not statsOk then
+    warn("[PursuitCore] InputControl: Stats del personaje no aparecio en 30 s — el InputControl seguira (los cooldowns locales no contaran).")
+end
 -- [S11 + S26] PursuitTeam bridge + sin cooldown de salto propio
 	teammovesets = game.ReplicatedStorage.CharacterMovesets:FindFirstChild(char:GetAttribute("PursuitTeam") or char.Parent.Name)
 tweenservice = game:GetService("TweenService")
@@ -66,8 +96,26 @@ if teammovesets then
             clone.Keybind.XboxIcon.Image = ConsoleIcons[tostring(ConsoleControls[tostring(v1.Stats.Keybind)])]
         end
 
-        local v4 = char.Stats.Cooldowns:FindFirstChild(v1.Stats.Name)
+        -- [S36] carrera #2 arreglada: char.Stats puede no haber replicado
+        -- todavia (statsProvider corre server-side en el morph). Sin esto,
+        -- "attempt to index nil with 'Cooldowns'" mataba el for y CERO
+        -- botones aparecian. Esperamos; si tampoco esta, el boton se crea
+        -- igual (sin conteo de cooldown en vivo, pero visible y usable).
+        local v4 = nil
+        do
+            local statsFolder = char:FindFirstChild("Stats")
+            if statsFolder then
+                local cds = statsFolder:FindFirstChild("Cooldowns") or statsFolder:WaitForChild("Cooldowns", 10)
+                if cds then
+                    v4 = cds:FindFirstChild(v1.Stats.Name) or cds:WaitForChild(v1.Stats.Name, 10)
+                end
+            end
+        end
+        if not v4 then
+            warn("[PursuitCore] InputControl: Stats.Cooldowns de '" .. tostring(v1.Stats.Name) .. "' no aparecio — boton visible sin conteo.")
+        end
 
+        if v4 then
         v4.Changed:Connect(function() -- line: 73
             -- upvalues: clone (copy), v4 (copy)
             if not (v4.Value > 0) then
@@ -80,12 +128,19 @@ if teammovesets then
             clone.Text = if v4.Value <= 5 then math.ceil(v4.Value * 10) / 10 else math.ceil(v4.Value)
             clone.Icon.ImageColor3 = Color3.new(0.5, 0.5, 0.5)
         end)
+        end
 
         local n1 = 0
         local n2 = 0
         local v7 = false
 
-        script.ServerRemote.OnClientEvent:Connect(function(p1) -- line: 98
+        -- [S36] carrera #3 arreglada: script.ServerRemote solo si existe (el
+        -- original se perdio con el dump; la guia S11 decia crearlo vacio —
+        -- si la copia de Studio no lo tiene, esto ya no mata el for).
+        local serverRemote = script:FindFirstChild("ServerRemote")
+        local serverRemoteConn = nil
+        if serverRemote and serverRemote:IsA("RemoteEvent") then
+        serverRemote.OnClientEvent:Connect(function(p1) -- line: 98
             -- upvalues: v1 (copy)
             if p1.Stats.Name ~= v1.Stats.Name then
                 return
@@ -96,10 +151,14 @@ if teammovesets then
             task.wait(v8)
             deb = false
         end)
+        end -- [S36] cierra 'if serverRemote' (OnClientEvent solo si existe)
 
         local function ActivateMove(p2) -- line: 109
             -- upvalues: v2 (ref), clone (copy), v1 (copy), v4 (copy), n1 (ref), n2 (ref), v7 (ref)
-            if clone.Visible ~= true or not (v4.Value <= 0) or not (char.Stats.StunTime.Value <= 0) or os.clock() - n2 < 0.01 then
+            -- [S36] v4 puede no existir (Stats sin replicar): sin Cooldown
+            -- provisto, tratamos el move como LISTO (sin conteo, no bloqueado
+            -- para siempre) — antes 'v4.Value' con v4 nil mataba el input.
+            if clone.Visible ~= true or not (v4 == nil or v4.Value <= 0) or not (char.Stats.StunTime.Value <= 0) or os.clock() - n2 < 0.01 then
                 return
             end
 
@@ -161,7 +220,7 @@ if teammovesets then
                     repeat
                         task.wait(0.1)
                         n3 += 0.1
-                    until v4.Value > 0 or n3 >= 1
+                    until (v4 == nil or v4.Value > 0) or n3 >= 1 -- [S36] v4 nil-safe
 
                     v7 = false
                 end))

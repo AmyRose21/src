@@ -32,50 +32,14 @@
 --
 -- Rollback: borrar este archivo. Nada más.
 --
--- [SESION 22] EJECUTOR DE SALTO (FIRMA C: "el estado entra pero el impulso se
--- cancela"). El trazado del debug mostro 18 frames con la senal de salto viva,
--- JumpPower=60, en el suelo y velY clavada en -0.0: algo apaga el impulso en el
--- MISMO frame (el SetJumpCooldown del TD para chars fuera de keepJumpActive —
--- fix paralelo en default.luau — y cualquier writer que re-clava la velocidad
--- Y a 0 mientras el humanoid sigue en Running). Es el MISMO bug que tuvo el
--- trampolin, y se resuelve igual: si la senal de salto se disparo y al frame
--- siguiente NO hay despegue fisico (sigue en el suelo, velY ~0, compuertas
--- OK), el impulso se escribe POR FUERA de la maquina de estados:
--- AssemblyLinearVelocity.Y = JumpPower + ChangeState(Freefall) para soltar el
--- pin del Running. Solo para pursuit (Dante); los TD nativos ni se enteran.
---
--- [SESION 24] "AUN SIGUE PASANDO... ¿por que hay 2 botones de salto?"
--- El usuario ve DOS botones de salto y sospecha del InputControl copiado —
--- con razon. El InputControl de PursuitCore es el sistema de controles
--- COMPLETO del juego original (CharModule L148 lo clona al Backpack) y trae
--- SU PROPIA UI de salto (GameGUI). Los dos botones son:
---   1. el NATIVO de Roblox (TouchGui/TouchControlFrame/JumpButton, el que el
---      TD estiliza en default.setCustomJumpButton) -> ControlModule ->
---      Humanoid del proxy. ESTE FUNCIONA.
---   2. el del InputControl COPIADO (vive en el GameGUI que provisionamos en
---      S19 si-falta, o en la copia del usuario) -> logica PursuitCore, que
---      en el mundo TD (proxy + rig anidado) ejecuta su salto contra el
---      Humanoid que NO maneja la fisica -> FIRMA C: la senal se dispara pero
---      el impulso muere. Si el usuario presiona ESTE, el salto muere aunque
---      el rescate S23 este perfecto... porque el executor solo escuchaba
---      humanoid.Jumping del proxy y esa senal NUNCA llego.
--- El fix S24 tiene 3 piezas:
---   a) DISPARADOR POR INPUT CRUDO: Espacio / ButtonA / boton tactil NATIVO
---      registran el intento DIRECTAMENTE (ya no dependemos de que la senal
---      del humanoid llegue viva). Las compuertas del executor siguen
---      decidiendo si se rescata (downed/stun/etc. bloquean igual que antes).
---   b) RESCATE ANTI-DESTRUCTOR: si el boost es destruido antes de despegar
---      (un ghost que lo mata cada frame), se RE-CREA mientras el intento
---      viva (0.9 s, re-creacion max 1 vez cada 0.12 s). Solo re-crea si
---      SIGUE en el suelo con velY < 5: si despego, el intento se suelta
---      (imposible vuelo gratis).
---   c) OCULTADOR DEL 2do BOTON: para pursuit, se ocultan los GuiButtons
---      ajenos cuyo nombre/texto dice "jump"/"salto" (el nativo queda intacto
---      — se lo identifica por su ruta TouchGui>TouchControlFrame) + un
---      inventario UNICO de los botones del GameGUI en consola (si el boton
---      duplicado tiene un nombre raro, el log lo nombra y lo cazamos).
--- ============================================================================
-
+-- [SESION 37] UN SOLO SISTEMA DE SALTO: EL NATIVO DEL TD ========================
+-- El ejecutor de rescate de salto (S22-S36: LinearVelocity persistente +
+-- ChangeState(Freefall) + re-creaciones anti-ghost cada 0.12 s) fue RETIRADO
+-- por completo: apilaba un SEGUNDO impulso sobre el salto nativo del TD y era
+-- la causa del lag al saltar. El salto es ahora 100% el sistema nativo del
+-- TD (ControlModule -> Humanoid.Jumping -> JumpPower). De este archivo queda
+-- el guardian de movimiento (velocidad, controles, estados) y el ocultador
+-- del 2do boton de salto ajeno (para que exista UN solo sistema visible).
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 
@@ -94,32 +58,10 @@ local MOVE_KEYS = {
 }
 
 local CHECK_INTERVAL = 0.5 -- 0.5 s: gana la carrera a casi cualquier congelamiento
-local JUMP_RESCUE_VELY = 5 -- velY >= 5 ya cuenta como despegue fisico real
-local JUMP_LAUNCH_VELY = 30 -- en SUELO: solo un impulso REAL (salto nativo 60+, trampolin) supera esto. Caminar/correr una rampa empinada da velY 5-21 y NO es despegue.
-local JUMP_RESCUE_COOLDOWN = 0.4 -- s entre rescates (anti-rebote del propio rescate)
-local JUMP_BOOST_NAME = "PursuitJumpRescue" -- [S23] nombre del LinearVelocity de rescate
-local JUMP_BOOST_TIME = 0.18 -- [S23] s de vida del constraint (~11 frames): le gana
-	-- la carrera a CUALQUIER escritor de velY que re-clave 0 despues del impulso
-	-- (InputControl copiado, scripts del rig, el propio Running). La solucion es
-	-- la MISMA del trampolin que SI funciona en este juego (objects.luau: el
-	-- LinearVelocity persistente gana el pulso porque la fisica lo re-aplica
-	-- cada frame; una escritura de un solo frame se la come el writer siguiente).
 local WARN_COOLDOWN = 5 -- un aviso por tema cada 5 s (consola limpia)
 local CONTROLS_GRACE = 1.5 -- s de teclas presionadas sin respuesta antes de tocar el ControlModule
-local JUMP_ATTEMPT_WINDOW = 0.9 -- [S24] s que vive un intento de salto por input crudo
-	-- (mas largo que la ventana de senal 0.25 s: da tiempo a la re-creacion anti-destructor)
-local JUMP_RECREATE_INTERVAL = 0.12 -- [S24] s minima entre creaciones de boost (anti-spawn:
-	-- si un ghost lo destruye cada frame, re-creamos a ~8 Hz, no a 60 Hz)
 
-local lastWarn = { floor = 0, controls = 0, stand = 0, diag = 0, err = 0, jumpstate = 0, jumpexec = 0, usejp = 0, stale = 0, ghostbtn = 0 }
-local jumpSignalAt = nil -- [SESION 22] cuando disparo la senal humanoid.Jumping
-local jumpSignalConn = nil -- reconectar por personaje
-local jumpInputAt = nil -- [S24] cuando el usuario presiono Espacio/ButtonA/boton tactil NATIVO
-local attemptStartAt = nil -- [S24] cuando empezo el intento ACTUAL (input o senal):
-	-- distingue "primer rescate del intento" (respeta cooldown 0.4 s) de
-	-- "re-creacion anti-destructor" (solo throttle 0.12 s)
-local lastJumpRescue = -math.huge -- throttle del ejecutor de salto (arranca sin bloquear)
-local lastBoostCreate = -math.huge -- [S24] throttle de creacion/re-creacion del boost
+local lastWarn = { floor = 0, controls = 0, stand = 0, diag = 0, err = 0, jumpstate = 0, usejp = 0, stale = 0, ghostbtn = 0, mirage = 0 }
 local stillSince = nil -- cuándo empezó "teclas presionadas + MoveDirection en 0"
 
 local function throttled(topic: string): boolean
@@ -218,18 +160,6 @@ local function describeState(character: Instance, humanoid: Humanoid, hrp: BaseP
 	)
 end
 
--- [SESION 22] EJECUTOR DE SALTO =================================================
--- La senal humanoid.Jumping se dispara aunque el impulso muera en el mismo
--- frame (por eso "suena el salto" sin despegar). Aqui escuchamos esa senal y,
--- en el Heartbeat SIGUIENTE, si no hubo despegue fisico y todas las compuertas
--- estan abiertas, ejecutamos el salto a mano (solucion trampolin): impulso
--- directo + ChangeState(Freefall) para que Running no re-clave velY a 0.
--- [SESION 23] El rescate ahora usa la RECETA COMPLETA del trampolin: ademas de
--- la escritura puntual, un LinearVelocity PERSISTENTE (0.18 s) sostiene el
--- impulso contra cualquier writer que lo re-clave a 0 en los frames siguientes
--- (el asesino FIRMA C no es del TD — los nativos saltan igual con el mismo
--- cooldown — sino algo exclusivo del lado pursuit: InputControl copiado o los
--- scripts embebidos del rig, que viven en Studio y no podemos editar).
 local RunService = game:GetService("RunService")
 
 -- [SESION 27] Reconocimiento pursuit INMUNE a la perdida de tag: el tag
@@ -251,297 +181,6 @@ local function isPursuitCharacter(character: Instance): boolean
 	end)
 	return ok and has
 end
-
-local function jumpGatesOpen(character: Instance, humanoid: Humanoid, hrp: BasePart): boolean
-	if humanoid.Health <= 0 then
-		return false
-	end
-	if hasLegitHold(character) then
-		return false
-	end
-	if hrp.Anchored then
-		return false
-	end
-	if hrp:FindFirstChild("knockback") or hrp:FindFirstChild("knockbackOrientation") then
-		return false
-	end
-	local st = getStats()
-	if st and st:GetAttribute("canMove") == false then
-		return false -- congelado del intro/cutscene: el juego manda
-	end
-	if humanoid.JumpPower <= 0 then
-		return false
-	end
-	-- [S28] cooldown legítimo: el TD apaga el estado Jumping 1.8 s tras
-	-- aterrizar. Con el executor ahora abierto a todos los characters (sin
-	-- gate de tag), sin esta compuerta el boost rescataría DURANTE ese
-	-- cooldown y rompería el ritmo de salto de los TD nativos.
-	if humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping) == false then
-		return false
-	end
-	return true
-end
-
--- Se llama en cada Heartbeat mientras haya un intento de salto pendiente
--- (senal del humanoid S22 O input crudo S24).
-local function runJumpExecutor()
-	if not jumpSignalAt and not jumpInputAt then
-		return
-	end
-	local character = localPlayer.Character
-	-- [S28] el rescate de salto ya NO exige ser pursuit: el bug del impulso
-	-- cero no respeta tags (captura del usuario: char sin pursuitcore ni
-	-- adapter, salto muerto igual). jumpGatesOpen sigue filtrando todos los
-	-- estados legítimos (muerte, knockback, congelado, agarres, anclado).
-	if not character or not character.Parent then
-		jumpSignalAt = nil
-		jumpInputAt = nil
-		return
-	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local hrp = character:FindFirstChild("HumanoidRootPart")
-	if not humanoid or not hrp or not hrp:IsA("BasePart") then
-		jumpSignalAt = nil
-		jumpInputAt = nil
-		return
-	end
-
-	-- [S24] El intento vive lo mas largo de las dos fuentes (input crudo
-	-- 0.9 s / senal 0.25 s). El input crudo es la fuente CONFIABLE: si el
-	-- usuario presiono el boton, el intento existe aunque la senal del
-	-- humanoid muera al instante (FIRMA C por el 2do sistema de salto).
-	local now = os.clock()
-	if jumpSignalAt and now - jumpSignalAt > 0.25 then
-		jumpSignalAt = nil
-	end
-	if jumpInputAt and now - jumpInputAt > JUMP_ATTEMPT_WINDOW then
-		jumpInputAt = nil
-	end
-	if not jumpSignalAt and not jumpInputAt then
-		attemptStartAt = nil
-		return
-	end
-	if attemptStartAt == nil then
-		attemptStartAt = now
-	end
-
-	-- Ya despego por si mismo (salto normal sano): nada que hacer. PERO si
-	-- el despegue lo causo NUESTRO boost (el write inmediato + constraint
-	-- viven), el intento se limpia igual: la fisica ya tomo el control y el
-	-- constraint sostiene el impulso el resto de la ventana.
-	if humanoid.FloorMaterial == Enum.Material.Air then
-		jumpSignalAt = nil
-		jumpInputAt = nil
-		attemptStartAt = nil
-		return
-	end
-	local vel = hrp.AssemblyLinearVelocity
-	-- [S23] defensa: si por cualquier causa la velocidad (o su componente Y)
-	-- no es legible, no dejemos morir al ejecutor con un error — un error aqui
-	-- mataria TODOS los rescates futuros. Se re-intenta en el proximo Heartbeat
-	-- mientras el intento este vivo.
-	if type(vel) ~= "table" and typeof(vel) ~= "Vector3" then
-		return
-	end
-	if type(vel.Y) ~= "number" then
-		return
-	end
-	-- [S24] Despegue = FloorMaterial Air (fisica tomo el control) O velY ya
-	-- subiendo por otra causa (salto nativo sano, trampolin, lanzamiento):
-	-- en esos casos NUNCA apilamos nuestro boost encima (un trampolin que
-	-- lanza a 100 no debe ser frenado por nuestro constraint de 60). La
-	-- re-creacion anti-destructor solo corre cuando el ghost re-clavo
-	-- velY < 5 — exactamente su firma.
-	-- [FIX RAMPA] Aqui el personaje esta EN EL SUELO (FloorMaterial ~= Air,
-	-- ya chequeado arriba). Un velY moderado (5-21) en suelo es solo
-	-- LOCOMOCION en pendiente, no despegue: caminando una rampa a 30 studs/s
-	-- con 45 grados da velY ~21. Confundirlo con despegue matuba el salto en
-	-- subidas (el intento se limpiaba sin rescate y el ghost writer mataba
-	-- el salto nativo). Solo un impulso REAL de lanzamiento (>= 30) cuenta
-	-- como "ya despego solo" estando en el suelo.
-	if vel.Y >= JUMP_LAUNCH_VELY then
-		jumpSignalAt = nil
-		jumpInputAt = nil
-		attemptStartAt = nil
-		return
-	end
-
-	-- El intento sigue vivo y en el suelo: compuertas y rescate.
-	if not jumpGatesOpen(character, humanoid, hrp) then
-		return
-	end
-
-	-- [S24] RESCATE ANTI-DESTRUCTOR =================================================
-	-- Dos casos, dos reglas:
-	--   * PRIMER rescate del intento: respeta el cooldown 0.4 s (anti-spam
-	--     entre intentos distintos).
-	--   * RE-CREACION dentro del mismo intento: el boost que creamos ya no
-	--     existe (un ghost lo destruyo) y el personaje SIGUE en el suelo con
-	--     velY < 5. Aqui el cooldown 0.4 s seria un regalo para el ghost:
-	--     re-creamos con solo el throttle corto 0.12 s. Si despego de verdad,
-	--     ya retornamos arriba (velY >= 5 / FloorMaterial Air) — imposible
-	--     sostener el vuelo con esto.
-	local isFirstRescueOfAttempt = (lastJumpRescue < (attemptStartAt or now))
-	if isFirstRescueOfAttempt and now - lastJumpRescue < JUMP_RESCUE_COOLDOWN then
-		return
-	end
-	if now - lastBoostCreate < JUMP_RECREATE_INTERVAL then
-		return
-	end
-
-	-- Impulso POR FUERA de la maquina de estados (fix trampolin) + Freefall
-	-- para soltar el pin de Running sobre la velocidad Y.
-	local st = getStats()
-	local jp = humanoid.JumpPower
-	local stJp = st and st:GetAttribute("jumpPower")
-	if type(stJp) == "number" and stJp > 0 then
-		jp = stJp
-	end
-	if jp <= 0 then
-		jp = 60
-	end
-
-	-- [FIX SESION 23] LA RECETA COMPLETA DEL TRAMPOLIN (no solo la escritura).
-	-- El S22 escribia AssemblyLinearVelocity UNA vez y el impulso muria al
-	-- frame siguiente: algo que SOLO corre para personajes pursuit (el
-	-- InputControl copiado del juego de origen en el Backpack, o los scripts
-	-- embebidos del rig) re-clava la velocidad Y a 0 DESPUES del impulso,
-	-- aunque el estado haya llegado a Freefall (FIRMA C persistente: "el
-	-- estado entro pero el impulso se cancelo", 18 frames a velY=-0.0). Los
-	-- TD nativos saltan normal con el mismo SetJumpCooldown, asi que el
-	-- asesino no es del TD: es un writer exclusivo del lado pursuit que no
-	-- esta en este repo (vive en Studio). No podemos editar lo que no vemos:
-	-- PODEMOS ganarle el pulso con fisica. El trampolin de este juego
-	-- (objects.luau, fix "trampolin en suelo") ya lo resolvio igual: un
-	-- LinearVelocity PERSISTENTE con MaxAxesForce alto gana contra cualquier
-	-- escritura de velocidad porque el motor de fisica lo re-aplica cada
-	-- frame; el pin de Running "le gana el pulso" a una escritura puntual,
-	-- no a un constraint vivo.
-	lastBoostCreate = now
-
-	local attachment = hrp:FindFirstChildOfClass("Attachment")
-	if not attachment then
-		attachment = Instance.new("Attachment")
-		attachment.Name = "PursuitJumpRootAttachment"
-		attachment.Parent = hrp
-	end
-	local boost = Instance.new("LinearVelocity")
-	boost.Name = JUMP_BOOST_NAME
-	boost.Attachment0 = attachment
-	boost.RelativeTo = Enum.ActuatorRelativeTo.World
-	boost.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-	boost.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-	-- Solo eje Y: la velocidad horizontal la sigue manejando el jugador.
-	boost.MaxAxesForce = Vector3.new(0, 100000, 0)
-	boost.VectorVelocity = Vector3.new(0, jp, 0)
-	boost.Parent = hrp
-	-- Escritura inmediata tambien (arranca el despegue en ESTE frame, como
-	-- el trampolin) + Freefall para soltar el pin de Running.
-	hrp.AssemblyLinearVelocity = Vector3.new(vel.X, jp, vel.Z)
-	pcall(function()
-		humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-	end)
-	-- Vida corta del constraint: se autodestruye al cumplir el tiempo. Un
-	-- LinearVelocity muerto vivo = vuelo gratis; por eso el plazo es corto
-	-- y ademas el intento se suelta en cuanto hay despegue real (arriba).
-	task.delay(JUMP_BOOST_TIME, function()
-		if boost and boost.Parent then
-			boost:Destroy()
-		end
-	end)
-
-	lastJumpRescue = now
-	-- [S24] La senal del humanoid se limpia tras el primer rescate (como
-	-- S23). El intento por INPUT CRUDO sigue vivo: si el ghost destruye el
-	-- boost, el proximo Heartbeat lo re-crea (anti-destructor). El intento
-	-- muere solo al despegar de verdad o al cumplir 0.9 s.
-	jumpSignalAt = nil
-	if isFirstRescueOfAttempt then
-		if throttled("jumpexec") then
-			warn(string.format(
-				"[PursuitCore] Guardián de movimiento (cliente): salto de %s RESCATADO con impulso persistente (FIRMA C: senal disparada sin despegue, velY=%.1f) -> LinearVelocity %.0f por %.2f s + Freefall (receta trampolin; gana el pulso a cualquier writer que re-clave la velocidad).",
-				localPlayer.Name, vel.Y, jp, JUMP_BOOST_TIME))
-		end
-	else
-		if throttled("jumpexec") then
-			warn(string.format(
-				"[PursuitCore] Guardián de movimiento (cliente): boost de salto de %s DESTRUIDO antes de despegar (ghost writer) -> RE-CREADO (%.0f, ventana %.1f s restante). El intento sigue vivo.",
-				localPlayer.Name, jp, math.max(0, JUMP_ATTEMPT_WINDOW - (now - (attemptStartAt or now)))))
-		end
-	end
-end
-
--- Escucha la senal de salto del personaje ACTUAL (re-conecta por respawn).
-local function wireJumpSignal(character: Instance)
-	if jumpSignalConn then
-		pcall(function()
-			jumpSignalConn:Disconnect()
-		end)
-		jumpSignalConn = nil
-	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not humanoid then
-		return -- el respawn re-llamara cuando exista
-	end
-	jumpSignalConn = humanoid.Jumping:Connect(function()
-		jumpSignalAt = os.clock()
-	end)
-end
-
--- [S24] DISPARADOR POR INPUT CRUDO =================================================
--- La senal humanoid.Jumping puede NUNCA llegar (2do sistema de salto que muere
--- antes de tocar el Humanoid del proxy — FIRMA C total). Por eso el intento
--- tambien se registra directamente desde el INPUT del usuario: Espacio (PC),
--- ButtonA (gamepad) y el boton tactil NATIVO de Roblox (TouchGui>
--- TouchControlFrame>JumpButton, el que SI funciona). gameProcessed se ignora
--- A PROPOSITO para el boton NATIVO (es un GuiButton: siempre llega marcado);
--- para teclado/gamepad si se respeta (un salto tipeado en el chat no es un
--- intento de saltar).
-local rawInputConn = nil
-local function wireRawJumpInput()
-	if rawInputConn then
-		return
-	end
-	rawInputConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
-			if gameProcessed then
-				return
-			end
-			jumpInputAt = os.clock()
-			return
-		end
-		-- Boton tactil NATIVO: llega como InputObject de tipo Touch sobre el
-		-- JumpButton de TouchGui. gameProcessed==true es lo esperado (es un
-		-- boton de UI). Solo nos interesa si el toque empezo EN el JumpButton.
-		if input.UserInputType == Enum.UserInputType.Touch and gameProcessed then
-			local touchGui = playerGui:FindFirstChild("TouchGui")
-			if not touchGui then
-				return
-			end
-			local frame = touchGui:FindFirstChild("TouchControlFrame")
-			if not frame then
-				return
-			end
-			local jb = frame:FindFirstChild("JumpButton")
-			if jb and input.KeyCode == Enum.KeyCode.Unknown then
-				-- Verificacion de posicion: el toque cae dentro del JumpButton
-				-- (el boton nativo es el unico juez de su propio area).
-				local okPos = true
-				pcall(function()
-					local pos = input.Position
-					local abs = jb.AbsolutePosition
-					local sz = jb.AbsoluteSize
-					okPos = pos.X >= abs.X and pos.X <= abs.X + sz.X
-						and pos.Y >= abs.Y and pos.Y <= abs.Y + sz.Y
-				end)
-				if okPos then
-					jumpInputAt = os.clock()
-				end
-			end
-		end
-	end)
-end
--- FIN DISPARADOR POR INPUT CRUDO ==================================================
 
 -- [S24] OCULTADOR DEL 2do BOTON DE SALTO ===========================================
 -- El InputControl copiado de PursuitCore trae SU PROPIA UI de salto (GameGUI):
@@ -744,48 +383,9 @@ local function healJumpMirage(character: Instance, humanoid: Humanoid)
 		end
 		return
 	end
-	-- [S28] Constraint huérfano clavando Y: LinearVelocity/BodyVelocity del
-	-- HRP con fuerza en Y y velocidad Y=0 anulan el impulso cada frame. Solo
-	-- se desactivan DURANTE un intento de salto vivo (jumpInputAt/jumpSignalAt)
-	-- y sin estado legítimo que los justifique (knockback ya se excluyó por
-	-- nombre en jumpGatesOpen). Los nombres del juego (DyingBV del downed,
-	-- CreamFlutter, etc.) nunca cumplen "Y=0 clavada" a la vez que canJump=true.
-	local hrp = character:FindFirstChild("HumanoidRootPart")
-	if not hrp or not hrp:IsA("BasePart") or hrp.Anchored then
-		return
 	end
-	if not jumpSignalAt and not jumpInputAt then
-		return
-	end
-	local healed = {}
-	for _, ch in ipairs(hrp:GetChildren()) do
-		local isPin = false
-		if ch:IsA("LinearVelocity") and ch.Enabled
-			and ch.MaxAxesForce.Y > 0 and math.abs(ch.VectorVelocity.Y) < 0.01 then
-			isPin = true
-		elseif ch:IsA("BodyVelocity") and ch.MaxForce.Y > 0
-			and math.abs(ch.Velocity.Y) < 0.01 then
-			isPin = true
-		end
-		if isPin and ch.Name ~= JUMP_BOOST_NAME then
-			ch.Enabled = false
-			table.insert(healed, ch.Name)
-		end
-	end
-	if #healed > 0 then
-		lastMirageFix = now
-		if throttled("piny") then
-			warn("[PursuitCore] Guardián de movimiento (cliente): constraint(s) clavando velocidad Y desactivados durante el salto de "
-				.. localPlayer.Name .. ": " .. table.concat(healed, ", ") .. " (FIRMA G)")
-		end
-	end
-end
 
 RunService.Heartbeat:Connect(function()
-	local ok, err = pcall(runJumpExecutor)
-	if not ok then
-		warn("[PursuitCore] Guardián de movimiento (cliente): error no fatal del ejecutor de salto: " .. tostring(err))
-	end
 	-- [S24] Sweep del ocultador por Heartbeat con throttle adaptativo:
 	-- 0.5 s en reposo (despreciable), 0.1 s mientras el InputControl copiado
 	-- insista en re-mostrar su boton (ataque de UI). Solo pursuit, en pcall.
@@ -807,10 +407,8 @@ RunService.Heartbeat:Connect(function()
 		end
 	end
 end)
-wireRawJumpInput() -- [S24] input crudo: funciona desde el frame 1, sin personaje
 localPlayer.CharacterAdded:Connect(function(character)
 	task.defer(function()
-		wireJumpSignal(character)
 		ghostHiddenCount = 0 -- [S24] reinicia el contador de ocultados por personaje
 		task.defer(function()
 			-- el GameGUI puede aparecer un frame despues del morph
@@ -820,13 +418,11 @@ localPlayer.CharacterAdded:Connect(function(character)
 	end)
 end)
 if localPlayer.Character then
-	wireJumpSignal(localPlayer.Character)
 	task.defer(function()
 		inventoryGameGUIButtons()
 		hideAlienJumpButtons(true) -- force: barrido inmediato del arranque
 	end)
 end
--- FIN EJECUTOR DE SALTO =======================================================
 
 -- Un "tick" del guardián. Devuelve siempre (nunca lanza): el bucle externo
 -- además lo envuelve en pcall por si algún edge case escapa.
@@ -841,13 +437,6 @@ local function tick()
 	if not humanoid or not hrp or not hrp:IsA("BasePart") then
 		stillSince = nil
 		return
-	end
-
-	-- [SESION 22] Re-conexion de respaldo de la senal de salto: si el
-	-- CharacterAdded llego antes de que existiera el Humanoid del proxy,
-	-- wireJumpSignal se rindio; aqui se recupera en el siguiente tick.
-	if not jumpSignalConn or not jumpSignalConn.Connected then
-		wireJumpSignal(character)
 	end
 
 -- Solo personajes PursuitCore (Dante y futuros). Los TD tienen su propia

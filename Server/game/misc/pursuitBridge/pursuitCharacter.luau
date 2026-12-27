@@ -93,6 +93,8 @@ end
 
 -- Idempotent InputControl clone into the Backpack (the original CharModule
 -- did this on every SetChar; we replace stale clones to avoid duplicates).
+-- [SESION 35] despues de clonar, conecta los RemoteEvents de los movesets
+-- (MightAswellJump del Wingbeat/Leap) por si el host expone el helper.
 local function deployInputControl(player: Player)
         local movesetsRoot = ReplicatedStorage:FindFirstChild("CharacterMovesets")
         if not movesetsRoot then
@@ -112,6 +114,17 @@ local function deployInputControl(player: Player)
         end
         local clone = inputControl:Clone()
         clone.Parent = backpack
+        -- [SESION 35] enlazar los remotes de los movesets copiados
+        local getHost = siblings()
+        local hostModule = getHost("pursuitHost")
+        if hostModule and hostModule.connectMovesetRemotes then
+                local okBind, errBind = pcall(function()
+                        hostModule.connectMovesetRemotes(player)
+                end)
+                if not okBind then
+                        warn("[PursuitCore] connectMovesetRemotes fallo: " .. tostring(errBind))
+                end
+        end
 end
 
 function characterBridge.attach(player: Player, tdName: string)

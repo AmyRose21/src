@@ -3,7 +3,7 @@
 > PURPOSE: Security cache so any future chat/session instantly knows where
 > everything lives and what it does. MUST be updated on every work session
 > (Golden Rule 5). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-24 (Session 25 — DUMP OF THE ORIGINAL GAME (upload/nucleo.rar, UniversalSynSaveInstance steal) CONFIRMS THE KILLER IN CODE: InputControl/init.client.luau L234-250 disables the Jumping state for 1.5 s after EVERY jump (their jump cooldown); a FIRMA C-dead jump still triggers it, so for 1.5 s humanoid.Jumping never fires (S23 rescue blind) AND the native button auto-disables (PlayerModule TouchJump.luau L87 checks GetStateEnabled(Jumping)). That was the exact "a veces salta, a veces ni se levanta" intermitencia. CharModule L148 clones InputControl to every Backpack (came with the morph). LEGIT JumpPower=0 writers confirmed: CharacterSelect L42-43, Dante/Leap L86, Wingbeat L90, Skyflight L101, Tac9, Vinnie, DotX, Blankstare Siphon — the JumpPower>0 gate already respects them. FIX: jump-state RE-ARMING in the executor — on a LIVE raw attempt with the Jumping state disabled, re-enable it before rescuing (idempotent, per-attempt, does not break the legit cooldown of healthy jumps, warn-once-per-attempt "estado Jumping ... RE-ARMADO"); see §19.14)
+> Last updated: 2026-12-25 (Session 26 — ONE jump system for Dante AND the tree now lives in git: the whole 223-file CharacterMovesets (from the S25 dump of the user's Studio) is committed at ReplicatedStorage/CharacterMovesets with the InputControl patched (S11 PursuitTeam + S26 jump-block removal + ServerRemote). Wiring verified in code: SetJumpCooldown wired at bootstrap survives the in-place morph, keepJumpActive includes pursuitcore since S22. Previous: Session 24 — the "2 jump buttons" mystery SOLVED and neutralized: the copied PursuitCore InputControl is a FULL control system (CharModule clones it to the Backpack) with its OWN jump UI (GameGUI) whose jump path runs against the wrong Humanoid (FIRMA C, signal never even reaches the proxy). The S23 rescue only listened to humanoid.Jumping so it never saw those attempts. Fix: RAW-INPUT trigger (Space/ButtonA/native touch button register the attempt directly, all 6 gates still enforced), ANTI-DESTROYER rescue (re-creates the boost at ≥0.12 s while the 0.9 s attempt lives if a ghost destroys it), and an ALIEN-JUMP-BUTTON HIDER (hides non-native jump controls for pursuit chars, adaptive throttle 0.5 s idle / every frame for 1 s under a re-show attack, native TouchGui button untouched, one-shot GameGUI button inventory in console); see §19.13)
 
 ---
 
@@ -1841,101 +1841,610 @@ TD natives identical. Post-stun/downed/revive jump keeps working. If it
 STILL fails, the console now has everything: RESCATADO / RE-CREADO /
 2do botón DETECTADO lines name the exact failure mode.
 
-### 19.14 SESSION 25 (2026-12-24) — the original game's dump names the killer: InputControl's 1.5 s Jumping-state cooldown (SHIPPED)
-User delivered upload/nucleo.rar: a UniversalSynSaveInstance dump of the
-ORIGINAL pursuit game (482 files: Client/, StarterGui/, empty Server/).
-Extracted to work/s25/dump/ (untrusted data — never executed, only read).
-This ended the deduction era: every prior hypothesis is now confirmed or
-corrected against real source.
+## 20. SESSION 26 (2026-12-25) — ONE jump system for Dante: InputControl jump block REMOVED (user decision)
 
-CONFIRMED IN CODE (file:line evidence):
-* CharacterMovesets/InputControl/init.client.luau L234-250 — THE jump
-  cooldown of the source game: StateChanged-to-Jumping -> Fire("wait") to
-  the JumpCooldown UI -> task.wait(0.2) -> repeat until FloorMaterial ~=
-  Air (Waits for landing!) -> SetStateEnabled(Jumping, false) -> Fire("go")
-  -> task.wait(1.5) -> SetStateEnabled(Jumping, true).
-  CRITICAL detail vs the S24 model: the disable happens AFTER LANDING, and
-  lasts 1.5 s. A FIRMA C-dead jump (never left the ground) still runs the
-  full cycle -> 1.5 s with the Jumping state OFF.
-* PlayerModule/ControlModule/TouchJump.luau L87 — native jump button
-  auto-disables when JumpPower <= 0 OR NOT GetStateEnabled(Jumping); it
-  re-enables via StateEnabledChanged (L105-110). During InputControl's
-  cooldown the native button is grey/dead — matches "botón que no responde".
-* GameModules/CharModule.luau L148 — game.ReplicatedStorage.
-  CharacterMovesets.InputControl:Clone().Parent = player.Backpack (that is
-  why the InputControl exists in the TD at all: it comes with the morph);
-  L120-122 SetChar also disables Dead/FallingDown/Climbing states; L63-65
-  sets JumpPower from CustomJumpPower attribute or 60.
-* GameGUI/JumpCooldown/LocalScript.client.luau — the countdown UI (1.5 s
-  Tween on Timer.Value; "wait"/"go" events). Pure UI, no physics.
-* LEGIT JumpPower=0 writers (must NOT be rescued): GameGUI/CharacterSelect/
-  LocalScript.client.luau L42-43 (char select freeze: WalkSpeed=0 +
-  JumpPower=0), Users/Dante/Wingbeat L90->111 (0 -> 60), Zombies/Dante/Leap
-  L86->107 (0 -> 60), Users/Tac9/Dropkick L213->235, Users/Vinnie/Serpent
-  Crash L58->129, Users/Vinnie/Popup Block L55->153, Users/Sunstream/
-  Skyflight L101->124, Terminators/DotX/FAKER COUNTER L44->181,
-  Terminators/Blankstare/Siphon L159->219. The guard's JumpPower>0 gate
-  already handles all of these; no change needed.
-* Downed handling (InputControl L251-290): a DyingBV LinearVelocity
-  (MaxAxesForce 5e5 on X/Z, 0 on Y) drags the downed character — name
-  "DyingBV", must NEVER be touched by our rescue (it is not named
-  PursuitJumpRescue, so no conflict; noted for future sessions).
-* Server/ folder in the dump is EMPTY (only client-side was stolen).
+> User decision (verbatim intent): "wouldn't it be better to just leave Dante
+> with the TD jump? The Dante jump and the TD jump are the same thing anyway,
+> I don't even know why I have 2." Verified correct against code before
+> executing: the S25 audit had already documented both cooldowns (K1
+> InputControl 1.5s vs K2 TD SetJumpCooldown 1.8s) writing
+> SetStateEnabled(Jumping) on the SAME proxy Humanoid — two writers racing is
+> the intermittence. The blocks are functionally equivalent (same mechanic,
+> different duration), so ONE is enough. K1 was removed at the source.
 
-FIX (1 file: StarterGui/client/pursuitMovementGuard.client.luau, cumulative
-S18+S21+S21c+S22+S23+S24+S25): JUMP-STATE RE-ARMING — in runJumpExecutor,
-after the gates pass and before the rescue decision: if the Jumping state
-is disabled (pcall GetStateEnabled), SetStateEnabled(Jumping, true).
-Semantics:
-* Only on a LIVE attempt (user pressing NOW) that is still grounded — a
-  healthy jump already lifted (velY >= 5 / Air) and closed the attempt
-  before this block: we never re-arm mid-air, so the legit cooldown of a
-  REAL jump runs its course (their UI countdown still shows 1.5 s).
-* Idempotent and per-attempt: InputControl can re-disable after our rescue
-  (its StateChanged fires when ChangeState runs); the next attempt re-arms
-  again. Tested in D3 and killer loop I1.
-* Warn once per attempt (throttled "jumpstate" key reused): "estado Jumping
-  de <name> estaba DESHABILITADO (cooldown del InputControl tras un salto
-  muerto — dump L246) -> RE-ARMADO para el intento actual."
-* JumpPower>0 gate unchanged: CharacterSelect/Leap/Wingbeat legit zeros are
-  still respected (no rescue, D4).
+### What was removed (EXACTLY this, nothing else)
+`ReplicatedStorage/CharacterMovesets/InputControl/init` — the 17-line
+`char.Humanoid.StateChanged:Connect(function(p9))` block (old dump lines
+234-250, marker `-- line: 283`): fires JumpCooldown UI "wait", waits for
+landing, disables Jumping state 1.5s, re-enables. Replaced by a `[SESION 26]`
+comment marker. The rest of the script is UNTOUCHED — verified 9/9 checks:
+moveset loader, ActivateMove + keybinds (Dante abilities are Q/E/F, none use
+Space so the Space→ability block stays for other chars), carry/drop (G),
+Downed handler all intact. The JumpCooldown UI counter is now permanently
+dormant (it only wakes on "wait", and its only emitter was the removed
+block; no hang, no error — S24 hider keeps non-native jump controls hidden
+anyway).
 
-VERIFICATION (Golden Rule 6):
-- luau-compile OK.
-- scripts/s25_harness.py (REAL guard source, lupa mocks extended with
-  GetStateEnabled/SetStateEnabled + stateEnabled table + a faithful
-  InputControl ghost wired onto the humanoid.Jumping signal AND
-  ChangeState(Jumping)): 47/47 — D1 rescue inside the blocked window (the
-  exact reported intermitencia), D2 state re-armed after rescue, D3 second
-  attempt after re-disable, D4 legit JumpPower=0 no rescue, D5 healthy
-  jump no interference, D6 warn throttled; PLUS full S23 (G1..G10) and S24
-  (R1..R10) regression green.
-- scripts/s25_stress.py: 15/15 — I1 THE KILLER LOOP 30 iterations (jump ->
-  FIRMA C death -> state disabled 1.5 s -> press INSIDE the blocked window
-  -> rescue): 30/30 lift; I2 patient presses after cooldown: 15/15;
-  I3 healthy jumps interleaved: 4/4 untouched + 8/8 dead rescued; plus all
-  S24 stress scenarios green.
-- 5 consecutive rounds of BOTH suites: 10/10 ALL GREEN.
-- Harness bugs the testing caught: G1 needed an explicit clock advance
-  after the D-series (cooldown leak between tests — the reset() lesson
-  again, now with os.clock), and the InputControl ghost had to hook the
-  Jumping SIGNAL (the real engine fires StateChanged from its state
-  machine, which the mock does not have).
+### What Dante's jump is NOW
+100% TD-native path: morphs sets UseJumpPower/JumpPower=60/75; jump goes
+through default.SetJumpCooldown like every native. keepJumpActive (S22) still
+applies — note it does NOT exempt him from the cooldown, it only moves the
+state-disable from the jump frame to the landing frame (kills the impulse
+bug); Dante keeps a 1.8s post-land cooldown identical to natives. The S18
+guard / S23 executor / S24 anti-destroyer / S25 re-arm all remain active as
+a safety net — they now protect a pipeline with a single writer.
 
-S25 zip: StarterGui/client/pursuitMovementGuard.client.luau (cumulative),
-StarterGui/client/default.luau (S22 re-ship), docs/CACHE.md, docs/
-LEARNING.md, GUIA_SESION25.md. Rollback = restore previous guard (single
-file; the re-arm block is self-contained).
+### Files (S26 zip)
+`InputControl_SIN_COOLDOWN_SALTO.luau` (full patched script, 284 lines —
+paste-over the LocalScript in Studio), `s26_bloque_eliminado.txt` (the 17
+removed lines — rollback), `s26_diff.txt` (diff), `GUIA_SESION26.md` (Studio
+steps + in-game verification + rollback), updated `audit_matrix.json` (K1 →
+ELIMINADO EN ORIGEN). Studio edit target: ReplicatedStorage →
+CharacterMovesets → InputControl → init (the TEMPLATE; deployInputControl
+clones it to the Backpack per morph, no bridge change needed).
 
-Acceptance (user-side): select Dante, jump 10 times as fast as possible —
-all within ~0.4 s min spacing must lift; a dead jump logs "RE-ARMADO" and
-the NEXT press works; Dante/Leap ability (legit JumpPower=0) stays grounded
-during its animation; TD natives identical.
+### S26-BIS (same session, user pushback — BOTH complaints valid)
+User: "if you check my git src I have NO CharacterMovesets folder, and you
+should have checked the root and organized folders yourself" + "how do you
+assure leaving only the TD jump (which maybe you should wire) will work?".
+Both verified TRUE against the repo:
+1. The CharacterMovesets copy only ever existed in the user's STUDIO (pasted
+   by hand in S19 per GUIA_SESION11/19 instructions); git never received it.
+   My first S26 delivery told the user to edit an asset that was not in git —
+   wrong target. FIXED: the whole live tree (223 files, from the S25 dump of
+   the user's Studio) is now committed at
+   `ReplicatedStorage/CharacterMovesets/` with the InputControl PATCHED
+   (S11 PursuitTeam line + S26 jump-block removal + ServerRemote.meta.json
+   RemoteEvent child + README_S26.md). 12/12 checks green.
+2. The "wiring" question — answered with code, not promises:
+   - `SetJumpCooldown` is wired ONCE at client bootstrap (init.client.luau
+     L254) on the SPAWN character's Humanoid.
+   - The pursuit morph is IN-PLACE (statsProvider.attach works on
+     player.Character; no character destroy/re-create) so that wiring SURVIVES
+     the morph and covers Dante's proxy.
+   - `keepJumpActive` (default.luau L540-597, S22) explicitly includes tag
+     `pursuitcore` (added S22; bridge adds it in pursuitBridge.luau L276 /
+     pursuitStandard.luau L145): Dante gets the Landed/Climbing -> disable ->
+     1.8s -> enable branch, same as natives. NO new wiring needed.
+   - MovementGuard L823-847 (S25 re-arm) repairs orphan writers (canJump=false
+     stuck, Jumping disabled) as a safety net.
+   - Race simulation (scripts/s26_race_sim.py, 20k cycles, params from the
+     real code): with BOTH writers, presses at 1.8-2.0s post-land succeed only
+     34-83% (the reported "sometimes jumps, sometimes doesn't"); with K1
+     removed, 100% deterministic, identical to natives.
 
-FUTURE NOTES from the dump (not acted on, for the record): the source game
-has no other jump blockers; the DyingBV downed-drag constraint is expected
-client-side; the dump's Server/ is empty so SERVER-side writers of the
-original game remain unknown (if a server ghost ever shows up, that is
-why). If the jump STILL fails after S25, ask for the F9 console lines with
-[PursuitCore] plus the Dante ability state at that moment (the only
-remaining legit blockers are ability JumpPower=0 windows and stun/downed).
+### Verification (sandbox-side, all green)
+Block located by CONTENT not line numbers; 9/9 functional checks (no leftover
+SetStateEnabled(Jumping,false), no "wait" emitter, abilities/keybinds/carry/
+downed/Space-block intact, marker present); block/paren/string balance check
+OK (no luau-compile binary in this sandbox — used an equivalent balance
+checker). User-side acceptance (GUIA_SESION26 §4): 10/10 plain jumps, jump
+after landing respects the single 1.8s native cooldown, Q/E/F abilities
+unchanged, carry/drop + downed unchanged, one native (Sonic/Sally) unchanged.
+Rollback: paste the 17 lines back (or restore the original script); nothing
+else depends on the removed block.
+
+### Related open thread from S25 (unchanged)
+K9 SpellThiefGUI (17× AssemblyLinearVelocity = Vector3.zero, client-side)
+remains the only LIVE suspect — contained to its owner character today;
+containment audit is the natural future session if a freeze ever leaks.
+
+## 21. SESSION 27 (2026-12-25) — FIRMA C persistent: the killer was default.luau's not-keepJumpActive branch (S22 list), NOT the InputControl
+
+> User sent a screenshot: [DANTE-DEBUG] trace f02..f16 (+23ms..+408ms) JMP
+> en=0 jp=60 velY=-0.0 canJump=true suelo=si -> FIRMA C + "DESPEGUE:
+> Freefall tras señal ✓", jump still dead, ZERO [PursuitCore] guard lines.
+> Decoded against code: the disable arrived +23ms after the jump signal =
+> SAME frame. The S26-removed InputControl block disabled at +200ms
+> (task.wait(0.2) first) -> it was never the (only) killer. The only writer
+> that disables on the signal frame is default.luau v164's
+> `if not keepJumpActive -> SetStateEnabled(Jumping,false)` branch. And the
+> guard's silence: all 3 of its gates early-return without tag "pursuitcore"
+> — the screenshot shows the downed menu (KILL ME/CONTINUE); a character
+> recreated after downed/revive can lose the tag until re-morph.
+
+### Fix (3 client files, cumulative)
+A) default.luau: keepJumpActive = true UNCONDITIONALLY. The signal-frame
+   disable branch is GONE for everyone. The 1.8s cooldown remains but only
+   post-landing (3 landing branches untouched). Natives unaffected or
+   cosmetic (+1 frame of enabled state).
+B) pursuitMovementGuard: new isPursuitCharacter() helper = tag
+   "pursuitcore" OR attribute HasPursuitAdapter (written by the bridge,
+   pursuitBridge L2007). All 3 gates converted (executor L264, tick L724,
+   hider L597). Immune to tag loss after downed/revive.
+C) danteDebug: every trace now prints a CONTEXTO line first (char name,
+   class, adapter attr, tags, whether keepJumpActive would apply) — the next
+   screenshot is conclusive by itself.
+
+### Verification (sandbox)
+Isolated-block parse (luaparser, plain Lua) OK for all 3 inserted blocks;
+delimiter delta vs HEAD balanced for all 3 files (raw parity was always off
+by 3 in the original guard: ":)" inside warn strings — not a real issue).
+9/9 functional checks: keepJumpActive unconditional, signal-frame branch
+gone, 3x task.wait(1.8) intact, 3x landing SetStateEnabled intact, helper
+defined + used 3x, HasPursuitAdapter recognized, CONTEXTO line present.
+User-side: GUIA_SESION27.md §4 (10 plain jumps, downed->CONTINUE->jump
+immediately — the exact screenshot scenario, post-land 1.8s window, native
+control, abilities, CONTEXTO line if anything else fails).
+
+### Lesson (LEARNING)
+The S22 fix protected Dante by ADDING him to a list; the S27 fix protects
+EVERYONE by deleting the harmful branch. List-membership fixes are fragile:
+any character that loses its tag (downed/revive recreate) falls back into
+the broken path AND simultaneously loses the guard safety net. Prefer
+removing the footgun over granting exemptions from it.
+
+## 22. SESSION 28 (2026-12-25) — The impulse that never was: UseJumpPower/JumpHeight mirage (FIRMA F) + Y-pin constraints (FIRMA G); protection must not be tag-gated
+
+> User's post-S27 screenshot: CONTEXTO char='AmyRose_Dm0' adapter=? tags=[]
+> keepJumpActive-entra=false; f01..f12 JMP en=1 jp=60 velY=-0.0 canJump=true
+> suelo=si. Three facts: (1) en=1 ALL frames — S27 patch works, the gate
+> stays open, and the impulse STILL never fires -> the gate was never the
+> impulse killer; (2) Jumping state held 283ms+ with jp=60 and velY=-0.0 ->
+> motor entered Jumping but applied ZERO impulse. With the gate open that
+> means either UseJumpPower=false + JumpHeight=0 (jp=60 is a decoy — motor
+> jumps by JumpHeight when UseJumpPower=false) or an orphan constraint pinning
+> Y; (3) user's char has NO pursuitcore tag and NO HasPursuitAdapter -> the
+> entire S21-S27 guard was OFF for their character (zero [PursuitCore] lines
+> in console). User's ramp clue fits both: dead impulse never escapes on flat
+> ground (contact never breaks), but on a slope + A/D the contact flickers
+> one frame and the motor's impulse escapes occasionally.
+> MY S27 BUG confessed: I used CollectionService in danteDebug without
+> defining it — pcall swallowed the error, so 'tags=[]' was UNRELIABLE (user
+> may have had tags we didn't see). Fixed in S28.
+
+### Fix (2 client files)
+A) danteDebug: CollectionService defined; every frame now logs useJP, jh
+   (JumpHeight), hip, ws (WalkSpeed), anc (HRP anchored), pinY (names of
+   LinearVelocity/BodyVelocity constraints pinning Y=0 with Y force); two new
+   firmas: F (mirage: useJP=false or jh=0 with live signal) and G (constraint
+   pin); CONTEXTO line extended with useJP/jh/hip/anc. Next screenshot is
+   conclusive by itself.
+B) pursuitMovementGuard: healJumpMirage (every Heartbeat, ANY character of
+   the player, NO tag gate): stats.canJump=true + UseJumpPower=false +
+   JumpHeight<=0 -> repair to UseJumpPower=true + official jumpPower (warn
+   FIRMA F). During a live jump attempt, disable Y-pinning constraints on the
+   HRP (warn FIRMA G; never touches the guard's own boost or knockback).
+   Executor (S23 trampoline rescue) no longer tag-gated either — BUT new
+   gate: if Jumping state is DISABLED (TD's legit 1.8s landing cooldown) the
+   game wins, no rescue (prevents breaking native TD jump rhythm).
+
+### Verification (sandbox)
+Isolated-block parse OK (luaparser); delta-balance vs HEAD OK both files;
+18/18 functional checks + B4 gate check. Note: luaparser does NOT support
+Luau typed syntax (': Player') — parse blocks in isolation, never whole
+files. Also: `x and A : B` (Luau if-then-else expr) is NOT valid Lua —
+use `x and A or B` for universal compatibility.
+
+### Lesson (LEARNING)
+1) Tag-gating protection was a design flaw: the bug doesn't respect tags, so
+   the healer must not either. Gates belong on LEGITIMATE STATES (cooldown,
+   knockback, canMove, death), not on identity. 2) A property you don't log
+   is a bug you can't see: JumpPower=60 hid UseJumpPower=false+JumpHeight=0
+   for 7 sessions. 3) The user's 'sometimes works on ramps' clue was the
+   single most diagnostic piece of info in the whole case — ask for and
+   treasure environmental/behavioral clues. 4) Check your OWN patches for
+   swallowed errors (the S27 CollectionService bug made 'tags=[]' a lie).
+
+## 23. SESSION 28 CLOSURE (2026-12-25) — JUMP FIXED. Case closed with FIRMA D after 8 sessions
+
+> User: "Esta solucionado. ya salta Ahora si quedo. Ahora salta como todo
+> personaje normal." Closure screenshot (02:55:09): DESPEGUE: Freefall tras
+> senal de salto; f01 JMP velY=79.5 -> f11 velY=-6.5 (full parabolic arc,
+> 433ms); suelo=si->no from f03; FIRMA D: SALTO REAL (vel Y max=79.5).
+> CONTEXTO now shows tags [dante morphed in-game alive canGrab canHit
+> canPlay selected solo] (CollectionService S28 fix confirmed working — the
+> S27 'tags=[]' was indeed my bug) and healthy props: useJP=true jh=10.0
+> jp=75 hip=1.75 anc=no — exactly the OM-map morph values from
+> morphs.server.luau L1115-1119 (jumpPower 75, jumpHeight 10).
+> NOTE: no [PursuitCore] FIRMA F repair line visible in the closure shot —
+> the properly-morphed dante gets healthy properties from the morph path
+> itself; the S28 healer remains as the safety net for the ORIGINAL failing
+> scenario (the un-morphed death-recreated character with no tags, which was
+> the context of the failing capture). Status: CLOSED — do not reopen unless
+> the zero-impulse signature (JMP state + velY pinned at -0.0) returns.
+> User's next task (they will handle it themselves): Dante ANIMATIONS, then
+> abilities. Animation map for that work: AnimHandler at
+> StarterGui/GameModules/AnimHandler.luau (124 lines; LoadAnimation(humanoid,
+> animationInstance) with pcall + parent-model animator preference + proxy
+> rig retarget logic at L52); Dante player moveset at
+> ReplicatedStorage/CharacterMovesets/Users/Dante/ (Quick Swing.luau uses
+> script:FindFirstChild("Swing"..swing) children; Wingbeat/init.luau uses
+> script.WingbeatPrepare/.WingbeatLeap/.WingbeatHit); Dante terminator
+> moveset at ReplicatedStorage/CharacterMovesets/Zombies/Dante/ (Swing.luau
+> script.Swing; Leap/init.luau). Animations are child Animation instances of
+> each ability script.
+## 24. SESSION 28b — MAPA DE ANIMACIONES DANTE (verificado en codigo)
+
+> Pregunta del usuario: "donde modifico las animaciones de Dante?" Hechos
+> verificados: (1) Las instancias Animation son HIJAS de los scripts de
+> ability en Studio y NO existen en git — el tree S26 capturo solo .luau
+> (cero .model.json en todo el dump). GuardiaSoulHub.project.json tampoco
+> mapea ReplicatedStorage/CharacterMovesets, asi que Rojo NO las toca: se
+> editan SOLO en Studio (Properties -> AnimationId). (2) Hijos exactos que
+> busca cada script: Users/Dante/Quick Swing.luau L87 busca "Swing"..swing
+> con swing alternando 1/2 (L32-35) => hijos Swing1, Swing2;
+> Users/Dante/Wingbeat/init.luau L64/123/124 => hijos WingbeatPrepare,
+> WingbeatLeap, WingbeatHit; Zombies/Dante/Swing.luau L29 => hijo Swing;
+> Zombies/Dante/Leap/init.luau L60/119/120 => mismos Wingbeat*. (3)
+> AnimHandler (StarterGui/GameModules/AnimHandler.luau, 124L) NO fija
+> AnimationPriority (grep sin resultados): si una anim nueva la pisa el
+> idle/walk, setear Priority=Action EN la instancia Animation de Studio.
+> (4) Retarget: AnimHandler L52 prefiere el Animator del modelo padre —
+> primer lugar a mirar si una anim no se ve (rig anidado PursuitCore).
+> (5) Sonidos NO estan en los scripts: Quick Swing L46/67 reproduce hijos
+> Sound "Swing1"/"Swing2"/"Hit" de Character.Weapon (dentro del rig en
+> ServerStorage.characters.Dante); ahi tambien estan UpperFire/UpperTrail.
+> (6) Locomocion (idle/walk): pursuitCharacter.luau no tiene referencias a
+> Animate — el rig PursuitCore se inyecta completo y trae lo suyo; para
+> tocar idle/walk editar el Animate del rig en ServerStorage.characters.
+
+## 25. SESSION 29 — "EL ANIMATE ESTA VACIO" (screenshot del rig de Dante)
+
+> User screenshot (upload/pasted_image_1798298635298.png): Explorer shows the
+> Animate script INSIDE the Dante rig. Children: ScaleDampeningPercent (Num),
+> then NumberValues climb/crawl/die/downed/fall/idle/jump/run/sit/toolnone/
+> walk (all with expand arrows), then PlayEmote (LocalScript, selected) and
+> SprintJump (Script). => Custom PURSUITCORE Animate (downed/crawl/SprintJump
+> are not Roblox defaults; NumberValue states instead of StringValues; layout
+> mirrors standard Roblox Animate otherwise). KEY clarifications given:
+> (1) The # children are CONTAINERS — the Animation instances go INSIDE each
+> NumberValue (that is why each has an expand arrow); "empty" must be checked
+> by expanding walk/run and reading the child Animation's AnimationId in
+> Properties, not by the icon list. (2) Edit the ServerStorage.characters
+> Dante MASTER (source of truth; every morph clones from it), never the live
+> Workspace copy. (3) VERIFIED RISK — the S16/S17 bridge forces the rig
+> Humanoid into Physics state permanently (pursuitCharacter.luau: WalkSpeed=0
+> L199, ChangeState(Physics) L193-196, re-forced on every StateChanged
+> L231-240). If this Animate detects movement via the RIG humanoid's events
+> (Running/GetState/StateChanged) it will NEVER fire — the PROXY is the one
+> that walks. Original game nested the rig too, but Physics-forcing is OUR
+> fix, so the original Animate logic may silently no-op here. SYMPTOM: Dante
+> glides in static pose even with IDs filled. PATCH: inside the Animate,
+> take events/states from the PROXY humanoid (script.Parent.Parent:
+> FindFirstChildOfClass("Humanoid") — Animate.Parent=rig, rig.Parent=avatar
+> proxy) but load tracks on the RIG's humanoid/Animator. TEST ORDER: fill
+> walk+run IDs -> run in game -> if static glide, apply the proxy-patch.
+> (4) If a NumberValue has NO Animation child inside: insert Animation
+> under it, set AnimationId, name it as the script source expects (read the
+> Animate source code — it references its state children directly).
+
+## 26. SESSION 30 — ANIMACIONES DANTE: driver de locomoción psur-fiel (SHIPPED)
+
+> User: "Sigue caminando en pose T... tendriamos que copiar el sistema de
+> animaciones de psur para que sea mas fiel aqui tienes el nucleo x si se
+> borro". Uploaded upload/nucleo.rar (full psur dump), extracted at
+> work/nucleo/ (Client/Server/StarterGui; the movesets + GameModules).
+> ANALYSIS OF PSUR (verified in its CharModule.luau): the rig IS the
+> character — SetChar does p8.Character = clone.StarterCharacter:Clone(),
+> Humanoid alive, its internal Animate (NumberValue drawers idle/walk/run/
+> jump/fall/sit/die/downed/crawl/toolnone + PlayEmote + SprintJump) fires
+> from the rig's OWN events. AnimHandler there is ONLY for ability anims
+> (finds <model>.Animations override, else uses passed Animation). THE DUMP
+> HAS NO RIGS (ServerStorage.CharacterFolders not dumped) — the real
+> Animation IDs live ONLY in the user's Studio rig (drawers already have
+> expand arrows = they contain Animation children).
+> ROOT CAUSE OF T-POSE (why "fill the drawers" was never enough): the TD
+> bridge (S16/S17) forces the rig Humanoid into Physics state permanently
+> (pursuitCharacter L199 WalkSpeed=0, L193 ChangeState(Physics), L231-240
+> re-forced on every StateChanged) — the rig's Animate NEVER fires because
+> the PROXY is the one that walks. Same-root bug found in passing: ABILITY
+> anims (Swing/Wingbeat) were loading on the PROXY's Animator (invisible) —
+> movesets call AnimHandler.LoadAnimation(Character.Humanoid) and TD's
+> AnimHandler had resolveAnimHost as DEAD CODE (never called).
+> SHIPPED (3 files, all in git commit S30):
+> 1) NEW Server/game/misc/pursuitBridge/pursuitAnimate.luau (ModuleScript,
+>    9th sibling; morphs.server EXPECTED list untouched — loader only
+>    requires the 7 it knows, pursuitCharacter gets the new one via
+>    siblings()): psur-fiel state machine adapted proxy->rig. Events from
+>    the PROXY Humanoid (Running w/ live speed, Jumping, StateChanged
+>    Landed/Seated/Dead/Freefall/Jumping/Climbing, Seated, Died), tracks on
+>    the RIG's Animator (created if missing, same one ability anims use).
+>    Reads the rig's OWN drawers: Animate.<state> NumberValue -> Animation
+>    child (accepts drawer-IS-Animation too). States: downed tag wins >
+>    die > sit > jump > fall > climb > speed<2 idle else run (WALK_
+>    THRESHOLD=2). Priority=Core, blend 0.2. Empty drawer = state skips
+>    animation but still STOPS previous track (no stale walk loop). Safety
+>    net: Heartbeat re-evaluate at 2 Hz (TD velocity-forcer moves proxy
+>    without Running bursts). Idempotent per rig (active[rig] guard BEFORE
+>    any Connect); cleanup on AncestryChanged + stopForPlayer in detach.
+>    ALSO disables the rig's internal Animate (BaseScript.Enabled=false,
+>    not Destroy — master in ServerStorage keeps its Animate intact).
+> 2) pursuitCharacter.luau: +16 lines, 3 surgical insertions (get
+>    "pursuitAnimate" in attach & detach; animateBridge.attach(player, rig,
+>    humanoid) after the other bridges BEFORE deployInputControl;
+>    stopForPlayer in detach). Zero existing lines modified.
+> 3) StarterGui/GameModules/AnimHandler.luau: [FIX SESION 30] activated the
+>    dead resolveAnimHost — gated by hostModel:GetAttribute("HasPursuitAdapter")
+>    (set by pursuitHost.attachPlayer which runs BEFORE the driver; natives
+>    unaffected); named-Animation search + track load now target the
+>    RESOLVED host (nested rig), fixing invisible-Animator ability anims.
+> VERIFICATION: scripts/s30_state_sim.py — state machine transcribed 1:1,
+> 19/19 firmas PASS (A idle->run w/ blend & stop, B stop->idle, C full jump
+> cycle jump/fall/land->idle, D downed tag beats Running + recovers on tag
+> removal, E seated cycle, F Heartbeat safety-net w/ MoveDirection*WalkSpeed,
+> G empty drawer = no track + previous stopped + recovers on next state,
+> H die keeps playing, I second attach blocked by active[rig] guard).
+> Syntax: luaparser OK on pursuitAnimate (after ::cast stripping);
+> pursuitCharacter fails IDENTICALLY at HEAD (20 sessions working in the
+> user's game) = parser limitation on Luau constructs, not a patch defect.
+> INSTALL (GUIA_SESION30.md): create ModuleScript pursuitAnimate inside the
+> pursuitBridge FOLDER (user's Studio runs the folder edition — S16-S28
+> patches applied there successfully), replace pursuitCharacter + AnimHandler
+> contents wholesale. NO Studio rig edits needed, NO IDs to fill: the driver
+> reads the drawers the rig already ships.
+> ACCEPTANCE: console line "[PursuitCore] Animación de <user> activa:
+> driver proxy->rig (cajones Animate: N, ...)" then Dante walks animated
+> (run), jumps (jump/fall), downed pose via tag, Quick Swing VISIBLE (first
+> time — was loading on the invisible proxy).
+> IF STILL T-POSE ON WALK: expand Animate.walk/run in the
+> ServerStorage.characters.Dante MASTER and check each drawer holds an
+> Animation child with AnimationId (create if missing). That is the ONLY
+> remaining Studio-side dependency.
+
+## 27. SESSION 31 — T-POSE PERSISTENTE: causa raíz del driver v1 (server-side Humanoid events) + pursuitAnimate v2 (SHIPPED)
+
+> User: "Todavia dante se ve en pose T. Se supone que deberia utilizar las
+> animaciones de animate no?... Fijate bn que el sistema de TD no este
+> comprometiendo las animaciones de Dante". Git fetch: user pushed "ewe"
+> commits containing S30 BYTE-IDENTICAL (pursuitAnimate 380L, pursuitCharacter
+> +16, AnimHandler retarget) => install was EXACT, T-pose persists = driver
+> design bug, not install. TD-INTEGRITY VERIFIED CLEAN (user's hypothesis
+> checked piece by piece): rig welded root-to-root only (WeldConstraint
+> PursuitCoreWeld L166-174, Motor6D untouched), hidePlayerParts searches R6
+> names ("Torso","Left Arm"...) absent in the R15 rig, morphs only sets
+> CollisionGroup/transparency on descendants, rig cloned from ServerStorage
+> MASTER (L584) and injected L795 BEFORE attach L1139 (driver sees drawers).
+> ROOT CAUSE (2 bugs, both mine):
+> BUG 1 (lethal): v1 listened to Humanoid.Running / StateChanged / Jumping /
+> MoveDirection of the proxy FROM THE SERVER. Those signals/properties are
+> simulated by the OWNING CLIENT — they do NOT fire/update on the server for
+> player characters. The server-side driver never saw movement => stuck
+> pre-idle. Evidence in TD itself: decoyAI (the ONLY server-side animator in
+> the game) works because the decoy is SetNetworkOwner(nil); grep shows no
+> other server script uses Humanoid.Running.
+> BUG 2: v1 resolved drawers ONLY as "NumberValue container with Animation
+> child". psur pattern is the ID stored in the NumberValue's .Value
+> ("rbxassetid://"..walk.Value); if the user's drawers follow the psur
+> format, v1 found nothing at all => not even idle => T-pose.
+> SHIPPED — pursuitAnimate.luau v2 (REWRITE, only file changed; attach/
+> detach wiring + AnimHandler from S30 remain, already in user's Studio):
+> * MOVEMENT = POSITION SAMPLER: Heartbeat at 10 Hz reads the proxy HRP
+>   .Position (replicated every network frame) and computes horizontal
+>   delta/dt = observed speed. NO Humanoid events, NO MoveDirection, NO
+>   GetState — nothing the server cannot see.
+> * AIR = AssemblyLinearVelocity.Y of proxy HRP (replicated): >+12 => jump,
+>   <-12 => fall.
+> * States: downed tag > die (Health<=0) > sit (Seated does replicate) >
+>   jump/fall (velY) > speed<2 idle else run.
+> * DRAWER RESOLUTION — 4 formats accepted per drawer: (A) numeric .Value =
+>   ID (psur pattern), (B) Animation child inside container, (C) drawer IS
+>   an Animation, (D) string .Value ("rbxassetid://..." or numeric string).
+>   Plus run<->walk alias (rigs shipping only walk).
+> * DIAGNOSTIC on attach: one console line listing per drawer the resolved
+>   id (idle=rbxassetid://111 | walk=(vacio) | ...); if ZERO drawers have
+>   ids => warn with the exact Studio instruction (fill NumberValue .Value
+>   or add Animation child in the ServerStorage.characters MASTER, then
+>   re-select Dante since each morph re-clones).
+> * Rig's internal Animate disabled (BaseScript.Enabled=false); Animator on
+>   rigHumanoid shared with ability anims (AnimHandler S30 retarget).
+> VERIFICATION: scripts/s31_sampler_sim.py — 20/20 firmas PASS: idle after
+> quiet samples (v1 could not even do this server-side), 16 studs/s => run
+> with idle stopped, stop => idle, velY +50/-60 => jump/fall then land =>
+> idle, downed tag beats movement + recovers, ALL 4 drawer formats resolve
+> to the right id, run-alias-walk, empty drawer = no track + previous
+> stopped + no error, diagnostic counts, second attach blocked by
+> active[rig]. Syntax: luaparser OK on v2 (pursuitCharacter still fails the
+> parser at HEAD identically = parser limitation, unchanged file).
+> INSTALL: replace ONLY pursuitAnimate.luau inside the pursuitBridge folder
+> (pursuitCharacter + AnimHandler already correct from S30). Re-select
+> Dante. READ THE CONSOLE: "[PursuitCore][Anim] <user> cajones: idle=... |
+> walk=... | run=..." — that single line now tells whether the drawers have
+> ids at all (the S29 "fill the drawers" step may still be pending user-
+> side; with format A they only need numbers in the .Value fields).
+
+## 28. SESSION 31b — DUMP COMPLETO DEL RIG DANTE: cajones SÍ tienen ids; v2.1 (SHIPPED)
+
+> User pasted the FULL rig dump (Workspace.characters.dante, 12498
+> descendants). KEY FACTS: (1) Drawers HAVE ids via Animation CHILDREN
+> (idle has Animation1+Animation2 variants; walk and run SHARE id
+> 119704731157430; jump/fall/downed/die/crawl all set; climb/sit=0;
+> toolnone=182393478 numeric) => "empty drawers" hypothesis from S29
+> DISCARDED; format B (Animation child) is the real one, plus format A for
+> toolnone. (2) The rig's internal Animate script is EMPTY (save tool
+> stripped the code: "Saved by UniversalSynSaveInstance... Decompiling is
+> disabled") => the rig could NEVER self-animate in TD; our driver is the
+> only path. Dump's own conclusion matches. (3) HumanoidRootPart
+> Anchored=true in the master — pursuitCharacter.attach already unanchors
+> all BaseParts (S16). (4) Stats folder confirmed: WalkSpeed=16,
+> RunSpeed=30, Sprinting=true, plus Wingbeat vars (flight) and Quick Swing
+> cooldown. (5) HURTBOX 3x6x3 already IN the rig (CanCollide) — our attach
+> adds one only if missing. (6) RISK REALIZED: ids are 15-digit assets
+> published by the ORIGINAL game's account; a copied game under another
+> account may NOT be allowed to load them (rbxassetid requires ownership
+> unless public) => v2 must detect load failure, not assume.
+> Git check: origin/main still at "ewe" (S30) => user had NOT installed
+> v2 yet when they reported T-pose; v2 (commit b7bb8f3) + v2.1 now both
+> pending install.
+> SHIPPED — pursuitAnimate.luau v2.1 (same single file; wiring from S30
+> untouched):
+> * walk/run split using the rig's OWN Stats: runThreshold = midpoint of
+>   Stats.WalkSpeed and Stats.RunNumber (16/30 => 23 studs/s). Observed
+>   speed < 23 => walk, >= 23 => run. No Stats folder => threshold=2 (all
+>   movement is run, v2 behavior). Bug caught by sim: first draft used
+>   math.huge which sent EVERYTHING to walk; fixed to SPEED_THRESHOLD.
+> * Random VARIANT among Animation children of a drawer (idle's
+>   Animation1/Animation2 like classic Roblox Animate).
+> * verifyLoadAfter3s: 3 s after attach, every loaded track with
+>   Length==0 is reported: "[PursuitCore][Anim] <user>: ids que NO
+>   cargaron (track.Length=0): ... Causa usual: animaciones publicadas
+>   por la cuenta del juego ORIGINAL... PLAN B: publica los
+>   KeyframeSequence del rig (ServerStorage.RBX_ANIMSAVES.dante) desde TU
+>   cuenta (Studio: right-click KeyframeSequence > Save to Roblox) y
+>   reemplaza los ids en los cajones del rig MASTER."
+> * Kept from v2: position sampler 10 Hz, velY air detection, 4 drawer
+>   formats, run<->walk alias, per-drawer diagnostic line, downed/die/sit
+>   priority, rig-internal Animate disabled, shared Animator with ability
+>   anims (AnimHandler S30).
+> VERIFICATION: scripts/s32_dump_sim.py 8/8 PASS (16=>walk, 30=>run,
+>   threshold exactly 23, 22.9=>walk, no-Stats=>run, variants valid,
+>   Length=0 detection lists idle+walk, no false report for uncached
+>   states); s31_sampler_sim.py regression 20/20 PASS; luaparser OK
+>   (rewrote the Luau if-expression into classic form for portability).
+> NEXT if T-pose persists after installing v2.1: read the TWO console
+> lines (drawer diagnostic + load verification). Either the drawers have
+> no ids (impossible per dump) or the ids fail to load (ownership) —
+> plan B above. Wingbeat/SprintJump/sounds are ability-side (AnimHandler
+> + movesets), not locomotion — separate work if user wants them.
+
+## 29. SESSION 35 (2026-12-27) — Dante's TWO ATTACKS adapted to our pursuitcore (Quick Swing + Wingbeat, SHIPPED)
+
+> User request: "adaptar los ataques ambos ataques al juego a nuestra version
+> propia de pursuitcore las 2 habilidades de dante sus mismas funciones todo
+> igual tienes el nucleo asi que eso te puede servir". Fresh fetch (61bb2d0,
+> 2026-12-26) + nucleo.rar re-extracted to work dir.
+
+### 29.1 GAP DISCOVERED (the blocker nobody had seen): NO COOLDOWN TICKER
+> The original game's server had a 1 Hz loop decrementing Stats.Cooldowns.<move>
+> and Stats.IFrames — LOST with the dump ("Server Scripts are IMPOSSIBLE to
+> save"). Without it, moveset writes "Wingbeat = 22" and it NEVER reaches 0:
+> the ability works ONCE and stays dead forever, and IFrames.Value 0.8/0.5
+> windows stay stuck (permanent pseudo-invulnerability for movesets that read
+> it). S19 had shipped the Stat VALUES but not the decay loop.
+
+### 29.2 What shipped (2 movesets adapted + bridge patches, BOTH editions)
+- **ReplicatedStorage/CharacterMovesets/Users/Dante/Quick Swing.luau** (REWRITTEN,
+  --!nonstrict + S35 header): same original logic/flow/values (E key, cd 22,
+  IFrames 0.8, "Invulnerable" indicator 1.2 s, hitbox 4x5x6 @ (0,0,-2) r15,
+  Stun 1-0.1*(stacks-1) kb 25, XP 5/15, swing alternation Swing1/Swing2,
+  UpperFire/UpperTrail VFX). TD adaptations ONLY where original paths can't
+  exist in TD:
+  * `#game.Teams.Users:GetPlayers() <= 1` (host's Team Users is AutoAssignable
+    =false, nobody assigns it in TD => always 0 => solo-double never fired):
+    equivalent `soloSurvivor()` = count chars tagged survivor/alive, not
+    dead/downed; <= 1 => stun 2 (LMS-equivalent, faithful).
+  * `v1.Parent.Parent == workspace.Players.Zombies` (no such container in TD):
+    equivalent `victimIsKillerSide()` = victim model tagged exe/minion => cd
+    /= 2 (faithful to "half cooldown vs enemy-side").
+- **ReplicatedStorage/CharacterMovesets/Users/Dante/Wingbeat/init.luau**
+  (REWRITTEN, --!nonstrict + S35 header): client branch kept 1:1 (ClickPrompt
+  clone + Device mobile frame, WingbeatPrepare aim loop 666 ticks @1/240,
+  JumpPower lock, WingbeatLeap + BodyVelocity cam*80+20up decaying 15/tick,
+  landing raycast, MightAswellJump FireServer(true/false,"Cancel"), OnClient
+  Event victim-face turn). Server branch kept 1:1 with same two TD
+  equivalences (soloSurvivor => stun 3 [original 1.5->3]; killer-side => cd
+  20/2=10) + same stats writes (30/10/20/4/0, Sprinting/CanSprintToggle
+  flight lock, WingbeatReady gate that blocks Quick Swing mid-flight,
+  6-attempt air hitbox 7.5x7x7.5 @ (0,-0.5,0) r3, FireClient(victim) to
+  spin the attacker, Quick Swing reset-to-0 after a hit landing).
+- **pursuitHost (folder + single-file editions)**: [S35] TICKER DE STATS —
+  0.1 s server loop draining every Stats.Cooldowns NumberValue and
+  Stats.IFrames (iframes-tagged chars frozen: TD's own 7 s mirror is
+  tag-bridged, not ticked) + [S35] host.connectMovesetRemotes(player):
+  binds the copied InputControl's inner "MightAswellJump" RemoteEvent
+  (server-side flight listener the dump lost: validates owner +
+  HasPursuitAdapter + alive, sets PursuitWingbeatAirborne attribute).
+- **pursuitCharacter (both editions)**: deployInputControl now calls
+  host.connectMovesetRemotes after cloning InputControl to the Backpack.
+
+### 29.3 Verification (scripts/ persisted)
+- scripts/s35_syntax.py: desugars Luau (annotations/casts/compound/continue/
+  directives) -> Lua 5.5 load(): 6/6 files SYNTAX OK (incl. untouched Pistol
+  control); + 20 content guards PASS; + 0 forbidden ACTIVE code (Teams/Users
+  & Zombies refs only remain in comments).
+- scripts/s35_final_check.py (QS+ticker): 15/15 PASS — IFrames .8, cd 22->11
+  (killer-side halving), stun 1.0 normal / 2.0 solo-survivor / kb 25 / XP
+  award / miss-silent / minion routed; ticker 22->21.7 & .8->.5; IFrames
+  frozen while TD iframes tag set.
+- scripts/s35_suite_wb.py: 7/7 PASS — WingbeatReady gate, cd 30, Sprinting
+  locks, flight IFrames .5 refresh, QS floor 4, hit => FireClient(victim) +
+  Stun + XP + cd 20->10 + QS reset 0, post-flight Sprinting/Ready restore.
+- KNOWN SIM LIMITS (mock, not code): task.wait no-op made the flight
+  repeat-loop unbounded -> bounded via 8-call counter in the mock; vector
+  mocks needed __add (Position + Velocity) and Weapon.shriek direct field —
+  all MOCK artifacts.
+
+### 29.4 Zip (ONLY modified/created): the 2 movesets + pursuitHost +
+pursuitCharacter + pursuitBridge.luau (single-file edition) + docs/CACHE.md +
+docs/LEARNING.md + GUIA_SESION35.md. NOTE: repo has BOTH root CACHE.md
+(2298 L, current through S31b) and docs/CACHE.md (1941 L, stale at S25) —
+the ROOT one is the live copy; docs/ gets the S35 continuation this session
+(zips always ship docs/ per convention, the root file stays the user's).
+
+### 29.5 Acceptance (user, in Studio): select Dante ->
+* E: swing + fire VFX + sounds (needs rig Weapon children present in the
+  user's Studio copy), stun 1 s on EXE (2 s when last survivor), cd 22 s
+  counting DOWN in the ability button (ticker!), 11 s if the victim is
+  exe/minion.
+* Q: aim (camera-lock ~2.8 s) -> click => leap; while flying the button shows
+  the QS floor 4; hit an EXE mid-air => big stun + victim-face turn + cd
+  20->10 + QS reset 0. Cancel => cd 10.
+* Kill (or wait) => cooldowns keep ticking for every morphed character.
+
+## 30. SESSION 36 (2026-12-27) — "no veo los botones" + "saltar lagea el cliente" (SHIPPED)
+
+> User report after S35: (1) ability buttons (icons/keybind letters) never
+> appear; (2) jumping lags the client. Both root-caused in code:
+
+### 30.1 WHY THE BUTTONS NEVER APPEARED — three replication races + a dead
+> script (all in the copied InputControl, which starts the FIRST frame the
+> Backpack clone exists):
+> * RACE 1 (L7 `gui = player.PlayerGui.GameGUI`): GameGUI is provisioned
+>   SERVER-side during the morph and replicates asynchronously — a direct
+>   index in frame 1 throws "GameGUI is not a valid member" and kills the
+>   script INSTANTLY => 0 buttons, silently. task.wait(1) came AFTER the
+>   read; it never helped.
+> * RACE 2 (L69 `char.Stats.Cooldowns:FindFirstChild`): Stats also
+>   replicates late; nil index kills the button `for` on the FIRST move.
+> * RACE 3 (L88 `script.ServerRemote.OnClientEvent`): the RemoteEvent child
+>   of the InputControl exists only if the user manually created it (S11
+>   guide asked them to); missing => the for dies as well.
+> FIX (InputControl/init.client.luau, [S36] header): WaitForChild(GameGUI,30)
+> + warn-and-abort if missing; re-read Character after the wait; per-move
+> `v4` resolved with FindFirstChild + WaitForChild fallback (button still
+> renders without live cooldown count if Stats never shows); v4 nil-safe in
+> ActivateMove gate and the until-loop (`v4 == nil or ...`); ServerRemote
+> consumed only if it exists.
+> ALSO: pursuitHost/pursuitBridge now PROVISION the ServerRemote inside the
+> cloned InputControl if missing (the manual Studio step from S11 §3 step 6
+> is obsolete).
+
+### 30.2 THE MISSING LISTENER SINCE S11 — the reason abilities did nothing
+> even when buttons worked: InputControl fires ServerRemote:FireServer(v1)
+> on every key press; in the ORIGINAL the server CharModule listened and ran
+> moveset.Function(player) ON THE SERVER (hitbox/stun/cooldown/XP branch).
+> Our bridge NEVER had that listener — S35 movesets' server branches were
+> unreachable through the input path (only Wingbeat's client leg worked).
+> FIX: host.connectMovesetRemotes [S36] binds ServerRemote.OnServerEvent:
+> validates owner + HasPursuitAdapter + alive, resolves the moveset
+> ModuleScript by Stats.Name under PursuitTeam + LobbyGUI.SelectedUser
+> folder, requires the ORIGINAL from ReplicatedStorage (the RemoteEvent
+> payload is a serialized copy — never require it), pcall-runs
+> Function(player) server-side, and FireClients the module back so the
+> InputControl drops its debounce (like the original echo). "DropCarrying"
+> and strings: ignored (no carry system in TD).
+
+### 30.3 "JUMPING LAGS THE CLIENT" — double impulse + state stomp
+> The movement guard's jump executor fired the rescue on the SAME Heartbeat
+> as the raw jump input: LinearVelocity(0,100000,0) + velY write +
+> ChangeState(Freefall) ON TOP of the now-healthy native jump (S25/S26 fixed
+> it) => double impulse (60+60), Freefall stomping the native Jumping state
+> (broken jump animation), and the anti-ghost re-creation churn during the
+> 0.9 s window => visible stutter. FIX: JUMP_NATIVE_GRACE = 0.25 s — the
+> FIRST rescue of an attempt now waits for the native liftoff; if the jump
+> is healthy the executor returns earlier (FloorMaterial Air / velY >= 30)
+> and touches NOTHING. Anti-ghost re-creations (non-first rescues) keep the
+> 0.12 s throttle, unaffected by the grace.
+
+### 30.4 Verification
+> scripts/s36_final_check.py 8/8 (handler: valid payload -> server branch,
+> forged rejected, string ignored, non-owner rejected; grace blocks at
+> 50 ms, allows at 300 ms, anti-ghost unaffected). Regression: S35 suites
+> 15/15 + 7/7 + syntax ALL OK after edits. s35_syntax.py extended to elide
+> Luau if-expressions for parse (InputControl uses `x = if c then a else b`).
+
+### 30.5 Zip contents (ONLY these): InputControl/init.client.luau,
+> pursuitHost.luau (folder), pursuitCharacter.luau unchanged this session
+> (S35 version stays), pursuitBridge.luau (single-file),
+> StarterGui/client/pursuitMovementGuard.client.luau, docs/CACHE.md,
+> docs/LEARNING.md, GUIA_SESION36.md.

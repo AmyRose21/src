@@ -1,7 +1,47 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
--- https://lua.expert
-
+--!nonstrict
+-- [PURSUITCORE ADAPTADO — SESION 35] Users/Dante/Wingbeat =====================
+-- Fuente: dump del juego original (nucleo.rar),
+-- StarterGui/CharacterMovesets/Users/Dante/Wingbeat/init.luau (352 lineas).
+-- Adaptado a NUESTRA version propia de pursuitcore (TD + puente).
+--
+-- QUE HACE EL ORIGINAL:
+--   * Q (Keybind), Cooldown 0.1 en Stats (el REAL lo escribe el flujo:
+--     30 al iniciar la preparacion, 10 si cancelas, 20/10 al conectar el
+--     golpe — el "20/30" del CharacterDescriptions).
+--   * LADO CLIENTE: clona ClickPrompt a PlayerGui (frame PC o movil segun
+--     LobbyGUI.Device), reproduce WingbeatPrepare mirando hacia la camara,
+--     BLOQUEA el salto (JumpPower=0) mientras apuntas; al clickear (o 666
+--     ticks ~2.8 s) salta: WingbeatLeap + BodyVelocity en direccion de la
+--     camara (80 + 20 up, decae 15/tick en el aire), invulnerable mientras
+--     vuela (IFrames 0.5 refrescado por el servidor), aterriza al tocar
+--     suelo o al recibir FireClient del servidor (girar hacia la victima).
+--   * LADO SERVIDOR: marca Stats.Variables.WingbeatReady=true (los demas
+--     movesets — Quick Swing — no atacan mientras vuela), sonidos del rig,
+--     cooldown 30, sprint off durante el vuelo, escucha MightAswellJump
+--     (true/false/"Cancel"): al conectar el GOLPE en el aire hace un
+--     hitbox 7.5x7x7.5 @ (0,-0.5,0) rango 3 (6 intentos), stun 1.5s
+--     escalado por stacks o 3 si vas solo, cooldown 20 (mitad si la
+--     victima era Zombie), FireClient(p1, hitboxParent) para que el
+--     cliente gire, y al terminar devuelve el sprint + WingbeatReady=false
+--     + Quick Swing refrescado si quedo < 4.
+--
+-- ADAPTACION (misma logica, rutas TD):
+--   * Cooldowns/Variables/UserStacks: provisionados (statsProvider S19);
+--     el TICKER que los decrementa llega en la S35 (pursuitHost) — sin el,
+--     el 30 quedaba clavado y la habilidad moria para siempre.
+--   * #game.Teams.Users:GetPlayers() <= 1 y workspace.Players.Zombies:
+--     equivalentes TD (conteo de supervivientes vivos / tag exe|minion),
+--     mismos helpers del Quick Swing (misma decision, misma fidelidad).
+--   * DamageModule.Stun adaptado usa la via oficial TD (ApplyStun) — el
+--     stun del vuelo respeta TODA la cadena de protecciones del juego.
+--   * MightAswellJump: el listener del servidor se reconstruye en el
+--     pursuitHost (S35, connectMovesetRemotes) para el atributo de vuelo;
+--     el FireClient(victima) del golpe aereo lo dispara AQUI (rama
+--     servidor, igual que el original) — nada se duplica.
+--   * El ClickPrompt copiado vive como hijo del moveset en Studio (el
+--     dump solo guarda el .luau/.json del ScreenGui; ClickPrompt/init.meta
+--     ya esta en git). Device="Mobile" ya lo refleja ensureLobbyGUI.
+-- ============================================================================
 remotes = game.ReplicatedStorage.Remotes
 tweenservice = game:GetService("TweenService")
 runservice = game:GetService("RunService")
@@ -28,6 +68,33 @@ local v2, v3, v4
 local v5 = false
 local v6 = false
 local v7 = false
+
+-- [SESION 35] Equivalente TD del "#game.Teams.Users:GetPlayers() <= 1":
+-- queda UNICO superviviente vivo (LMS real) => stun triple (3 s), como el
+-- original triplicaba para el usuario solo (1.5 -> 3).
+local function soloSurvivor(): boolean
+	if runservice:IsServer() ~= true then
+		return false
+	end
+	local alive = 0
+	for _, plr in ipairs(game.Players:GetPlayers()) do
+		local char = plr.Character
+		if char and char.Parent
+			and (char:HasTag("survivor") or char:HasTag("alive"))
+			and not char:HasTag("dead") and not char:HasTag("downed") then
+			alive += 1
+		end
+	end
+	return alive <= 1
+end
+
+-- [SESION 35] Victima del bando enemigo (antes: workspace.Players.Zombies):
+-- exe/minion => cooldown del Wingbeat a la MITAD tras conectar el golpe.
+local function victimIsKillerSide(victimModel: any): boolean
+	return typeof(victimModel) == "Instance"
+		and victimModel:IsA("Model")
+		and (victimModel:HasTag("exe") or victimModel:HasTag("minion"))
+end
 
 return {
     Stats = {
@@ -318,7 +385,7 @@ return {
 
                         local v18 = 1.5 - 0.1 * (UserStacks:FindFirstChild("Dante").Value - 1)
 
-                        if #game.Teams.Users:GetPlayers() <= 1 then
+                        if soloSurvivor() then
                             v18 = 3
                         end
 
@@ -326,7 +393,7 @@ return {
                         datamanager.AwardPointsAndXP(p1, "Dante", 6, 20, "Stunned terminator with Wingbeat")
                         Character.Stats.Cooldowns:FindFirstChild(script.Name).Value = 20
 
-                        if v17.Parent.Parent == workspace.Players.Zombies then
+                        if victimIsKillerSide(v17.Parent) then
                             Character.Stats.Cooldowns:FindFirstChild(script.Name).Value /= 2
                         end
 

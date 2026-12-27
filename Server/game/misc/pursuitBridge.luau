@@ -2128,6 +2128,186 @@ task.spawn(function()
         end
 end)
 
+-- [SESION 35] TICKER DE STATS (Cooldowns / IFrames) ===========================
+-- POR QUE: el juego ORIGINAL tenia un bucle del servidor (perdido con el
+-- dump: "[FilteringEnabled] Server Scripts are IMPOSSIBLE to save") que
+-- decrementaba cada segundo Stats.Cooldowns.<move> y Stats.IFrames de cada
+-- personaje. Sin el, el moveset escribe "Wingbeat = 22" y NUNCA baja: la
+-- habilidad queda muerta para siempre (y el IFrames.Value = 0.8/0.5 del
+-- Quick Swing / Wingbeat se queda clavado, dejando al jugador "invulnerable"
+-- eterno para los movesets que lo leen). Este ticker lo reconstruye:
+--   * cada 0.1 s por cada personaje con carpeta Stats:
+--       - Cooldowns: -= dt (nunca < 0); el InputControl copiado muestra el
+--         conteo en vivo (v4.Changed) y habilita el boton al llegar a 0.
+--       - IFrames:  -= dt (nunca < 0) SOLO cuando el tag "iframes" del TD NO
+--         esta puesto (ese tag es propiedad del TD; su espejo Stats.IFrames=7
+--         se gestiona por los tag-bridges del statsProvider, no aqui).
+--   * Corre en el servidor (los NumberValues de Stats viven en el character
+--     del jugador, que el servidor si ve) y se apaga solo cuando el personaje
+--     desaparece.
+-- SIGUE FIEL AL ORIGINAL: cooldowns que se acortan a mitad ("value /= 2" del
+-- moveset al golpear a un terminator-zombie) funcionan igual: el ticker solo
+-- resta; cualquier escritura externa del moveset manda.
+-- ============================================================================
+do
+	local lastTick = os.clock()
+	task.spawn(function()
+		while true do
+			task.wait(0.1)
+			local now = os.clock()
+			local dt = now - lastTick
+			lastTick = now
+			for _, player in ipairs(Players:GetPlayers()) do
+				local character = player.Character
+				if character and character.Parent then
+					local stats = character:FindFirstChild("Stats")
+					if stats then
+						local cooldowns = stats:FindFirstChild("Cooldowns")
+						if cooldowns then
+							for _, cd in ipairs(cooldowns:GetChildren()) do
+								if cd:IsA("NumberValue") and cd.Value > 0 then
+									cd.Value = math.max(0, cd.Value - dt)
+								end
+							end
+						end
+						local iFrames = stats:FindFirstChild("IFrames")
+						if iFrames and iFrames:IsA("NumberValue") and iFrames.Value > 0
+							and not character:HasTag("iframes") then
+							iFrames.Value = math.max(0, iFrames.Value - dt)
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- [SESION 35] MIGHTASWELLJUMP — lado servidor del vuelo del Wingbeat ========
+-- POR QUE: Wingbeat (moveset del CLIENTE) hace script.MightAswellJump:
+-- FireServer(true/false, "Cancel"). En el juego original el servidor
+-- escuchaba ese RemoteEvent (hijo del propio script del moveset); ese
+-- listener se PERDIO con el dump. Aqui lo reconstruimos DE FORMA GENERICA:
+-- cuando el puente clona el InputControl al Backpack, conectamos el
+-- RemoteEvent "MightAswellJump" de dentro del clone (los movesets copiados
+-- — Dante Wingbeat/Leap y cualquier futuro con el mismo patron — lo
+-- heredan). El servidor valida al dueno y marca el vuelo (atributo).
+-- ============================================================================
+function host.connectMovesetRemotes(player: Player)
+	if not player or not player.Parent then
+		return
+	end
+	local backpack = player:FindFirstChild("Backpack")
+	if not backpack then
+		return
+	end
+	local movesetsRoot = ReplicatedStorage:FindFirstChild("CharacterMovesets") -- [S36]
+	if not movesetsRoot then
+		return
+	end
+	local inputControl = backpack:FindFirstChild("InputControl")
+	if not inputControl then
+		return
+	end
+	local remote = inputControl:FindFirstChild("MightAswellJump", true)
+	if not remote or not remote:IsA("RemoteEvent") then
+		return
+	end
+	if remote:GetAttribute("PursuitHostWired") then
+		return
+	end
+	remote:SetAttribute("PursuitHostWired", true)
+	remote.OnServerEvent:Connect(function(firingPlayer: Player, jumping: any, reason: any)
+		if firingPlayer ~= player then
+			return
+		end
+		local character = player.Character
+		if not character or not character.Parent then
+			return
+		end
+		if not character:GetAttribute("HasPursuitAdapter") then
+			return
+		end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health <= 0 then
+			return
+		end
+		if jumping == true then
+			character:SetAttribute("PursuitWingbeatAirborne", true)
+		else
+			character:SetAttribute("PursuitWingbeatAirborne", false)
+		end
+	end)
+	-- [SESION 36] SERVERREMOTE: el InputControl hace FireServer(v1) al usar
+	-- una habilidad; el CharModule ORIGINAL llamaba moveset.Function(player)
+	-- EN SERVIDOR. Aqui: provisionamos el RemoteEvent si falta y disparamos
+	-- la rama server del moveset original de ReplicatedStorage (identificado
+	-- por Stats.Name + PursuitTeam + LobbyGUI.SelectedUser). "DropCarrying"
+	-- y strings: ignorados (sin carry en TD). Eco FireClient para el
+	-- debounce del InputControl. (Detalle completo: pursuitHost S36.)
+	local serverRemote = inputControl:FindFirstChild("ServerRemote")
+	if not serverRemote then
+		serverRemote = Instance.new("RemoteEvent")
+		serverRemote.Name = "ServerRemote"
+		serverRemote.Parent = inputControl
+	end
+	if serverRemote:IsA("RemoteEvent") and not serverRemote:GetAttribute("PursuitHostWired") then
+		serverRemote:SetAttribute("PursuitHostWired", true)
+		serverRemote.OnServerEvent:Connect(function(firingPlayer: Player, v1: any, holdend: any)
+			if firingPlayer ~= player then
+				return
+			end
+			if type(v1) == "string" then
+				return
+			end
+			if type(v1) ~= "table" or type(v1.Stats) ~= "table" or type(v1.Stats.Name) ~= "string" then
+				return
+			end
+			local character = player.Character
+			if not character or not character.Parent then
+				return
+			end
+			if not character:GetAttribute("HasPursuitAdapter") then
+				return
+			end
+			local humanoid = character:FindFirstChildOfClass("Humanoid")
+			if not humanoid or humanoid.Health <= 0 then
+				return
+			end
+			local teamFolderName = character:GetAttribute("PursuitTeam")
+			local playerGui = player:FindFirstChild("PlayerGui")
+			local lobbyGUI = playerGui and playerGui:FindFirstChild("LobbyGUI")
+			local selectedValue = lobbyGUI and lobbyGUI:FindFirstChild("SelectedUser")
+			local selected = (selectedValue and selectedValue:IsA("StringValue")) and selectedValue.Value or ""
+			local teamFolder = teamFolderName and movesetsRoot:FindFirstChild(teamFolderName)
+			local charFolder = teamFolder and teamFolder:FindFirstChild(selected)
+			if not charFolder then
+				return
+			end
+			local moveName = v1.Stats.Name
+			local moveScript = charFolder:FindFirstChild(moveName)
+			if not moveScript or not moveScript:IsA("ModuleScript") then
+				return
+			end
+			local okRequire, movesetModule = pcall(function()
+				return require(moveScript)
+			end)
+			if not okRequire or type(movesetModule) ~= "table" or type(movesetModule.Function) ~= "function" then
+				return
+			end
+			local okCall, errCall = pcall(function()
+				movesetModule.Function(player)
+			end)
+			if not okCall then
+				warn("[PursuitCore] ServerRemote: moveset '" .. tostring(moveName) .. "' fallo en servidor: " .. tostring(errCall))
+				return
+			end
+			pcall(function()
+				serverRemote:FireClient(player, movesetModule)
+			end)
+		end)
+	end
+end
+
 host.init()
 
 return host
@@ -2242,6 +2422,18 @@ local function deployInputControl(player: Player)
         end
         local clone = inputControl:Clone()
         clone.Parent = backpack
+        -- [SESION 35] enlazar los remotes de los movesets copiados (Wingbeat/
+        -- Leap "MightAswellJump") para que el vuelo tenga lado servidor.
+        local getHost = siblings()
+        local hostModule = getHost("pursuitHost")
+        if hostModule and hostModule.connectMovesetRemotes then
+                local okBind, errBind = pcall(function()
+                        hostModule.connectMovesetRemotes(player)
+                end)
+                if not okBind then
+                        warn("[PursuitCore] connectMovesetRemotes fallo: " .. tostring(errBind))
+                end
+        end
 end
 
 function characterBridge.attach(player: Player, tdName: string)

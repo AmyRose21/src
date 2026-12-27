@@ -663,6 +663,224 @@ task.spawn(function()
         end
 end)
 
+-- [SESION 35] TICKER DE STATS (Cooldowns / IFrames) ===========================
+-- POR QUE: el juego ORIGINAL tenia un bucle del servidor (perdido con el
+-- dump: "[FilteringEnabled] Server Scripts are IMPOSSIBLE to save") que
+-- decrementaba cada segundo Stats.Cooldowns.<move> y Stats.IFrames de cada
+-- personaje. Sin el, el moveset escribe "Wingbeat = 22" y NUNCA baja: la
+-- habilidad queda muerta para siempre (y el IFrames.Value = 0.8/0.5 del
+-- Quick Swing / Wingbeat se queda clavado, dejando al jugador "invulnerable"
+-- eterno para los movesets que lo leen). Este ticker lo reconstruye:
+--   * cada 0.1 s por cada personaje con carpeta Stats:
+--       - Cooldowns: -= dt (nunca < 0); el InputControl copiado muestra el
+--         conteo en vivo (v4.Changed) y habilita el boton al llegar a 0.
+--       - IFrames:  -= dt (nunca < 0) SOLO cuando el tag "iframes" del TD NO
+--         esta puesto (ese tag es propiedad del TD; su espejo Stats.IFrames=7
+--         se gestiona por los tag-bridges del statsProvider, no aqui).
+--   * Corre en el servidor (los NumberValues de Stats viven en el character
+--     del jugador, que el servidor si ve) y se apaga solo cuando el personaje
+--     desaparece.
+-- SIGUE FIEL AL ORIGINAL: cooldowns que se acortan a mitad ("value /= 2" del
+-- moveset al golpear a un terminator-zombie) funcionan igual: el ticker solo
+-- resta; cualquier escritura externa del moveset manda.
+-- ============================================================================
+do
+	local lastTick = os.clock()
+	task.spawn(function()
+		while true do
+			task.wait(0.1)
+			local now = os.clock()
+			local dt = now - lastTick
+			lastTick = now
+			for _, player in ipairs(Players:GetPlayers()) do
+				local character = player.Character
+				if character and character.Parent then
+					local stats = character:FindFirstChild("Stats")
+					if stats then
+						local cooldowns = stats:FindFirstChild("Cooldowns")
+						if cooldowns then
+							for _, cd in ipairs(cooldowns:GetChildren()) do
+								if cd:IsA("NumberValue") and cd.Value > 0 then
+									cd.Value = math.max(0, cd.Value - dt)
+								end
+							end
+						end
+						local iFrames = stats:FindFirstChild("IFrames")
+						if iFrames and iFrames:IsA("NumberValue") and iFrames.Value > 0
+							and not character:HasTag("iframes") then
+							iFrames.Value = math.max(0, iFrames.Value - dt)
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- [SESION 35] MIGHTASWELLJUMP — lado servidor del vuelo del Wingbeat ========
+-- POR QUE: Wingbeat (moveset del CLIENTE) hace script.MightAswellJump:
+-- FireServer(true/false, "Cancel") y espera OnClientEvent(hitboxParent) para
+-- girarse hacia la victima. En el juego original el servidor escuchaba ese
+-- RemoteEvent (hijo del propio script del moveset) y respondia con
+-- FireClient(p1, v17.Parent). Ese listener se PERDIO con el dump. Aqui lo
+-- reconstruimos DE FORMA GENERICA: cuando el puente clona el InputControl al
+-- Backpack, tambien conectamos cualquier RemoteEvent llamado
+-- "MightAswellJump" dentro de los movesets copiados (Users/Dante/Wingbeat y
+-- cualquier futuro personaje con Leap/Skyflight/Divekick usa el MISMO
+-- patron). El servidor:
+--   * valida que el que dispara sea el dueno del personaje con el adaptador
+--     (HasPursuitAdapter) y que no este muerto,
+--   * FireServer(true)  -> marca el vuelo en el servidor (atributo, util para
+--     otros sistemas) y hace FireClient(p1, true) para confirmar,
+--   * FireServer(false, "Cancel") / FireServer(false) -> fin del vuelo (o
+--     cancelacion: el moveset baja el cooldown a 10 como en el original),
+--   * El FireClient(victimParent) ORIGINAL (girar hacia la victima tras el
+--     golpe del Wingbeat) lo dispara el propio moveset del SERVIDOR cuando
+--     createHitbox acierta (rama v16 del moveset original); no se duplica.
+-- ============================================================================
+function host.connectMovesetRemotes(player: Player)
+	if not player or not player.Parent then
+		return
+	end
+	local backpack = player:FindFirstChild("Backpack")
+	if not backpack then
+		return
+	end
+	local movesetsRoot = ReplicatedStorage:FindFirstChild("CharacterMovesets")
+	if not movesetsRoot then
+		return
+	end
+	-- recorrer TODAS las carpetas de equipo (Users/Zombies/Terminators) y
+	-- conectar cada MightAswellJump encontrado bajo el InputControl del
+	-- Backpack del jugador (los clones heredan los mismos nombres).
+	local inputControl = backpack:FindFirstChild("InputControl")
+	if not inputControl then
+		return
+	end
+	local function bindRemote(container: Instance)
+		local remote = container:FindFirstChild("MightAswellJump", true)
+		if not remote or not remote:IsA("RemoteEvent") then
+			return
+		end
+		if remote:GetAttribute("PursuitHostWired") then
+			return
+		end
+		remote:SetAttribute("PursuitHostWired", true)
+		remote.OnServerEvent:Connect(function(firingPlayer: Player, jumping: any, reason: any)
+			if firingPlayer ~= player then
+				return
+			end
+			local character = player.Character
+			if not character or not character.Parent then
+				return
+			end
+			if not character:GetAttribute("HasPursuitAdapter") then
+				return
+			end
+			local humanoid = character:FindFirstChildOfClass("Humanoid")
+			if humanoid and humanoid.Health <= 0 then
+				return
+			end
+			if jumping == true then
+				character:SetAttribute("PursuitWingbeatAirborne", true)
+			else
+				character:SetAttribute("PursuitWingbeatAirborne", false)
+			end
+		end)
+	end
+	bindRemote(inputControl)
+
+	-- [SESION 36] SERVERREMOTE — el listener que faltaba desde SIEMPRE ====
+	-- POR QUE: el InputControl copiado hace script.ServerRemote:FireServer(v1)
+	-- al presionar una tecla de habilidad (E/Q/R/F). En el ORIGINAL, el
+	-- CharModule del servidor escuchaba ese RemoteEvent y llamaba
+	-- moveset.Function(player) EN EL SERVIDOR (la rama server: hitbox, stun,
+	-- cooldowns, XP). En NUESTRO puente NADIE escuchaba: la tecla solo corria
+	-- la rama cliente (animacion) y la rama server NUNCA => sin daño, sin
+	-- cooldown, sin nada. Aqui lo reconstruimos:
+	--   * creamos el RemoteEvent "ServerRemote" DENTRO del InputControl si
+	--     falta (la guia S11 pedia al usuario crearlo a mano en Studio — ya
+	--     no hace falta; con el parche S36 del InputControl el script ya no
+	--     muere si falta, y con esto siempre existe),
+	--   * OnServerEvent(player, v1) -> si v1 es un moveset-table valido:
+	--     identificamos el moveset por Stats.Name dentro de la carpeta del
+	--     personaje (PursuitTeam + LobbyGUI.SelectedUser) y requerimos el
+	--     ModuleScript ORIGINAL de ReplicatedStorage, llamando
+	--     moveset.Function(player) EN SERVIDOR. La tabla que llega por el
+	--     RemoteEvent es una COPIA serializada: no sirve para require.
+	--   * "DropCarrying" y strings: sin sistema de carry en TD: ignorar.
+	--   * Eco FireClient(player, movesetModule): el InputControl usa
+	--     OnClientEvent solo para soltar su debounce tras el Debounce real.
+	-- ============================================================================
+	local serverRemote = inputControl:FindFirstChild("ServerRemote")
+	if not serverRemote then
+		serverRemote = Instance.new("RemoteEvent")
+		serverRemote.Name = "ServerRemote"
+		serverRemote.Parent = inputControl
+	end
+	if not serverRemote:IsA("RemoteEvent") then
+		return
+	end
+	if serverRemote:GetAttribute("PursuitHostWired") then
+		return
+	end
+	serverRemote:SetAttribute("PursuitHostWired", true)
+	serverRemote.OnServerEvent:Connect(function(firingPlayer: Player, v1: any, holdend: any)
+		if firingPlayer ~= player then
+			return
+		end
+		if type(v1) == "string" then
+			return -- "DropCarrying" / comandos: sin carry en TD, ignorar
+		end
+		if type(v1) ~= "table" or type(v1.Stats) ~= "table" or type(v1.Stats.Name) ~= "string" then
+			return -- payload corrupto/forjado: ignorar en silencio
+		end
+		local character = player.Character
+		if not character or not character.Parent then
+			return
+		end
+		if not character:GetAttribute("HasPursuitAdapter") then
+			return
+		end
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not humanoid or humanoid.Health <= 0 then
+			return
+		end
+		local teamFolderName = character:GetAttribute("PursuitTeam")
+		local playerGui = player:FindFirstChild("PlayerGui")
+		local lobbyGUI = playerGui and playerGui:FindFirstChild("LobbyGUI")
+		local selectedValue = lobbyGUI and lobbyGUI:FindFirstChild("SelectedUser")
+		local selected = (selectedValue and selectedValue:IsA("StringValue")) and selectedValue.Value or ""
+		local teamFolder = teamFolderName and movesetsRoot:FindFirstChild(teamFolderName)
+		local charFolder = teamFolder and teamFolder:FindFirstChild(selected)
+		if not charFolder then
+			return
+		end
+		local moveName = v1.Stats.Name
+		local moveScript = charFolder:FindFirstChild(moveName)
+		if not moveScript or not moveScript:IsA("ModuleScript") then
+			return
+		end
+		local okRequire, movesetModule = pcall(function()
+			return require(moveScript)
+		end)
+		if not okRequire or type(movesetModule) ~= "table" or type(movesetModule.Function) ~= "function" then
+			return
+		end
+		local okCall, errCall = pcall(function()
+			movesetModule.Function(player)
+		end)
+		if not okCall then
+			warn("[PursuitCore] ServerRemote: moveset '" .. tostring(moveName) .. "' fallo en servidor: " .. tostring(errCall))
+			return
+		end
+		-- Eco para soltar el debounce del InputControl (como el original).
+		pcall(function()
+			serverRemote:FireClient(player, movesetModule)
+		end)
+	end)
+end
+
 host.init()
 
 return host

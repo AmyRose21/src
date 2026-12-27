@@ -2610,3 +2610,79 @@ the ROOT one is the live copy; docs/ gets the S35 continuation this session
 > Regression S35 15/15, S36 8/8, S37 19/19. Syntax 10/10 (extended
 > desugar: typed for-loops, nested brace types, single-line if += guards).
 > Zip S38: 5 new + 8 modified files + docs + GUIA_SESION38.md.
+
+## 34. SESSION 38b (2026-12-27) — "el modelo de Dante no se ve": empty routing table + attach-less rig (SHIPPED)
+
+> User report after applying S38 (commit b2611b6): "el modelo de dante no se
+> ve, sera que el rig esta borrando el cuerpo?" Fresh fetch + full diagnosis.
+> NOTE: S38 native conversion (danteAnimator, abilities/dante.luau, RigConverter
+> prepareNativeProxy, morphs native-rig block) was delivered by a parallel
+> session as §33; this session FIXED its two integration gaps.
+
+### 34.1 ROOT CAUSE (two stacked, verified in code)
+1. **`PURSUITCORE_NAMES = { }` was EMPTY.** The S38 .bat guide (FASE 3) had
+   suggested emptying it for a "pure TD dummy" design, but the ACTUAL S38
+   design (§33) kept the rig-inside-avatar morph: its new rig-resolution
+   block is gated by `if PURSUITCORE_NAMES[characterName] then`. With the
+   table empty that block was DEAD CODE and Dante fell into the TD-native
+   DUMMY path, which moves ONLY Folder/Configuration/Model children of the
+   cloned dummy into the avatar — an R15 rig's visible parts are BaseParts,
+   so NOTHING visible was moved — and then `hidePlayerParts(currentCharacter)`
+   (recursive FindFirstChild by R6/R15 part names) hid the real body.
+   Result: invisible character. The rig does NOT delete the body; it just
+   never replaced the hidden one.
+2. **Nobody mounted the rig clone.** Even in the right branch, morphs only
+   did `pursuitRigClone.Parent = currentCharacter`. Everything else had been
+   `pursuitCharacter.attach` (deleted with the bridge): PivotTo + WeldConstraint
+   to the avatar HRP, parts unanchored+massless (S16), rig Humanoid forced to
+   Physics + StateChanged re-enforcer (S16/S17), Hurtbox (HitboxModule looks
+   for parts named "Hurtbox"), username label, rig-internal Animate disabled.
+   Without it the rig floats at template position / two humanoids fight.
+3. (Bonus bug) **danteAnimator mounted on a 6-second window after spawn** —
+   the Dante morph happens minutes later in the lobby, so the driver NEVER
+   attached → T-pose slide even with the rig visible.
+
+### 34.2 What shipped (3 patches + dead-code cleanup, all in 2 files)
+- morphs.server.luau:
+  * `local PURSUITCORE_NAMES = { dante = true }` — fixed list, no runtime
+    fillers anymore.
+  * Native attach glue INLINE in the `if pursuitRigClone then` block (faithful
+    port of the old attach from git 48011dc: rigYOffset 0, walkSpeed 16,
+    JumpPower 60, Hurtbox 2x2x1 CanQuery, Physics + re-enforcer): Parent →
+    PivotTo(HRP) → WeldConstraint "NativeRigWeld" (avatar HRP ↔ rig HRP) →
+    parts CanCollide=false/CanQuery/CanTouch/Anchored=false/Massless=true →
+    rig Humanoid puppet (Physics, WalkSpeed 0, AutoRotate off, DisplayName,
+    DisplayDistanceType None) + StateChanged re-enforcer → Hurtbox →
+    UsernameLabel billboard → rig-internal Animate.Disabled = true (the
+    driver is danteAnimator) → proxy unfreeze (PlatformStand/Sit/WalkSpeed).
+  * REMOVED the dead bridge loader block (273→16 lines: bridgeOk/bridgeWhy/
+    livePursuitDiagnosis/loader + startup RESUMEN) and the S20 world-B
+    registry block (35→6): their files were deleted in S38 and their startup
+    warns ("el puente NO cargo", "Dante NO podra elegirse") were misleading.
+- danteAnimator.server.luau: mounting via CollectionService
+  GetInstanceAddedSignal("dante") + initial GetTagged sweep + CharacterAdded
+  backup (attachAnimator stays idempotent via its DanteAnimator marker);
+  wait window 6s → 10s with early-out if the character disappears.
+
+### 34.3 Verification (scripts/s38b_*)
+- s38b_syntax.py — 7/7 SYNTAX OK (state-machine desugarer → luaparser;
+  handles param/return/local type annotations, `::` casts, compound assigns,
+  typed for-loop vars with keyword-aware whitespace rollback).
+- s38b_guards.py — 39/39 PASS (table fixed & declared before use, native
+  resolution block, glue completeness + order Parent→PivotTo→weld→hide,
+  AddTag after glue, no live references to deleted modules, animator
+  tag-signal mounting, no 6s window).
+- s38b_patch_morphs.py — the dead-block removal itself is anchor-asserted
+  (it caught and prevented deleting the PURSUITCORE_NAMES declaration that
+  lived inside the removed range).
+- Honest limitation: no Roblox runtime in the sandbox; first Studio run is
+  the final acceptance.
+
+### 34.4 User acceptance
+Select Dante → model VISIBLE and follows the player; DevConsole shows
+"[MORPHS] PursuitCore retirado..." at startup and "[MORPHS] Rig nativo de
+dante montado: pivote, soldadura, titere Physics y Hurtbox listos." on
+selection; walk/run/jump animate (danteAnimator); E/Q work (native S38
+abilities). If the rig is still invisible, check the rig template exists in
+ServerStorage.characters as container+StarterCharacter or Model+Humanoid
+(the resolver warns "[MORPHS] No se encontro el rig de dante..." otherwise).

@@ -273,13 +273,22 @@ local function attachAnimator(character: Model)
 	end))
 end
 
--- montar en personajes presentes y futuros
-local function onCharacterAdded(character: Model)
+-- montar en personajes presentes y futuros. [SESION 38b] La ventana de 6 s
+-- tras el spawn NO servia: el morph de Dante llega MINUTOS despues (el
+-- jugador elige en el lobby), asi que el driver nunca se montaba y el rig
+-- quedaba en T-pose. Disparadores ahora:
+--   1) CollectionService tag "dante" (morphs lo añade al montar el rig):
+--      senal PERMANENTE — monta sin importar CUANDO se elige a Dante.
+--   2) barrido inicial de ya tagueados + CharacterAdded como respaldo.
+local function tryMount(character: Model)
 	task.defer(function()
-		-- espera breve: el rig anidado llega con el morph
-		for _ = 1, 30 do
+		-- el rig anidado llega con el morph (el tag se añade DESPUES del rig)
+		for _ = 1, 50 do
 			if isDanteLike(character) then
 				break
+			end
+			if not character.Parent then
+				return
 			end
 			task.wait(0.2)
 		end
@@ -289,14 +298,18 @@ local function onCharacterAdded(character: Model)
 	end)
 end
 
+CollectionService:GetInstanceAddedSignal("dante"):Connect(tryMount)
+for _, character in ipairs(CollectionService:GetTagged("dante")) do
+	tryMount(character)
+end
 for _, player in ipairs(Players:GetPlayers()) do
 	if player.Character then
-		onCharacterAdded(player.Character)
+		tryMount(player.Character)
 	end
-	player.CharacterAdded:Connect(onCharacterAdded)
+	player.CharacterAdded:Connect(tryMount)
 end
 Players.PlayerAdded:Connect(function(player)
-	player.CharacterAdded:Connect(onCharacterAdded)
+	player.CharacterAdded:Connect(tryMount)
 end)
 
-print("[DanteAnimator] Driver de locomocion del rig R15 nativo activo (Dante).")
+print("[DanteAnimator] Driver de locomocion del rig R15 nativo activo (montaje por tag + spawn).")

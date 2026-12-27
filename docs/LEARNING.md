@@ -352,3 +352,32 @@
   buttons branch vanished from the working copy between fetches; the final
   check caught it because the test asserts the actual file content, not my
   memory of writing it. Always re-run the full suite after git operations.
+
+## SESSION 38b (2026-12-27) — when your own advice kills a parallel design
+
+- **Advice must match the design that ships.** My S38 FASE-3 suggestion
+  (`PURSUITCORE_NAMES = { }`) assumed Dante would become a pure TD dummy,
+  but the parallel S38 session kept the rig-inside-avatar morph and gated its
+  NEW resolution block on that same table — the empty table made their block
+  dead code and Dante entered the dummy path: real body hidden, BaseParts
+  never moved, invisible model. Before advising a config change, check which
+  code path consumes it in the commit being built. (Symptom was misread as
+  "the rig deletes the body" — actually hidePlayerParts hid it and the rig
+  just never replaced it.)
+- **"Parented" is not "mounted".** Deleting a system that did pivot+weld+
+  puppet-state (pursuitCharacter.attach) leaves callers that parent a raw
+  clone. A rig without PivotTo+weld floats at template position while the
+  proxy hides the real body. Port the attach's essential glue or the morph
+  looks broken even when routed correctly.
+- **Mount on signals, not post-spawn windows.** A driver that polls for 6
+  seconds after CharacterAdded misses lobby-time morphs (selection happens
+  minutes later). CollectionService:GetInstanceAddedSignal(tag) fires when
+  the morph actually happens; keep an initial GetTagged sweep and idempotent
+  attach.
+- **Stale startup warnings are user-facing bugs.** After deleting a system,
+  remove its "X NO podrá elegirse" boot-time warns or the user panics every
+  session even though everything works.
+- **Test tooling that asserts structure catches surgical-patch mistakes**:
+  the anchor-asserted removal script refused to write when the replacement
+  range accidentally included PURSUITCORE_NAMES — the assertion turned a
+  silent breakage into a loud no-op.

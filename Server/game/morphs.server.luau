@@ -149,7 +149,7 @@ end
 -- existiera -> "attempt to index nil with 'dante'" (linea 189 en vivo) y la
 -- extension del registro se perdia en silencio dentro del pcall. Declarada
 -- ANTES de todo uso: los 3 bloques de carga de abajo la llenan sin errores.
-local PURSUITCORE_NAMES = { dante = true }
+local PURSUITCORE_NAMES = { }
 do
         local miscFolder = serverScript and serverScript:FindFirstChild("misc")
         if not miscFolder then
@@ -573,42 +573,41 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         -- hijo directo del avatar (lo suelda/configura pursuitCharacter.attach).
         local pursuitRigClone = nil
         local isPursuitChar = false
-        if PURSUITCORE_NAMES[characterName] or (pursuitBridge and pursuitBridge.standard and pursuitBridge.standard.isPursuitName(characterName)) then
-                if pursuitBridge and pursuitBridge.standard then
-                        isPursuitChar = true
-                        local parts = nil
-                        pcall(function()
-                                parts = pursuitBridge.standard.resolveParts(characterName)
-                        end)
-                        if parts and parts.rig then
-                                pursuitRigClone = parts.rig:Clone()
-                                selectionDummy = nil -- jamas tratar el rig PursuitCore como dummy TD
+        if PURSUITCORE_NAMES[characterName] then
+                -- [SESION 38 · DANTE NATIVO TD] Resolucion del rig SIN puente:
+                -- se busca directo en ServerStorage.characters con la MISMA
+                -- estructura que venia usando (contenedor Dante con
+                -- StarterCharacter dentro, o Model Dante con Humanoid).
+                isPursuitChar = true
+                local charactersFolder = game:GetService("ServerStorage"):FindFirstChild("characters")
+                local rig = nil
+                if charactersFolder then
+                        for _, child in ipairs(charactersFolder:GetChildren()) do
+                                if string.lower(child.Name) == string.lower(characterName) then
+                                        local inner = child:FindFirstChild("StarterCharacter")
+                                        if inner and inner:IsA("Model") and inner:FindFirstChildOfClass("Humanoid") then
+                                                rig = inner
+                                                break
+                                        end
+                                        if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+                                                rig = child
+                                                break
+                                        end
+                                end
                         end
+                end
+                if rig then
+                        pursuitRigClone = rig:Clone()
+                        selectionDummy = nil -- jamas tratar el rig R15 como dummy TD
                 else
-                        -- [SESION 14] Motivo EXACTO aqui y ahora: diagnostico en vivo
-                        -- (re-escaneo de game/misc + reintento de require).
-                        for _, diagnosticoLinea in ipairs(livePursuitDiagnosis()) do
-                                warn("[PursuitCore] " .. diagnosticoLinea)
-                        end
-                        warn("[PursuitCore] " .. tostring(characterName) .. " no se selecciono: el puente NO cargo. El motivo EXACTO esta en el bloque de arriba.")
+                        warn("[MORPHS] No se encontro el rig de " .. tostring(characterName) .. " en ServerStorage.characters (contenedor con StarterCharacter o Model con Humanoid). Revisa nombre y ubicacion del modelo.")
                         local selectionError = Instance.new("StringValue")
                         selectionError.Name = "selectionError"
-                        selectionError.Value = "pursuit-bridge-missing: " .. tostring(pursuitBridgeReason)
+                        selectionError.Value = "pursuit-rig-missing"
                         selectionError.Parent = currentCharacter
                         game:GetService("Debris"):AddItem(selectionError, 2)
                         return
                 end
-        end
-        if isPursuitChar and not pursuitRigClone then
-                warn("[PursuitCore] No se encontro el rig de " .. tostring(characterName) .. " en ServerStorage.characters. Estructuras validas: (A) contenedor Dante { FacialExpressions + StarterCharacter }, (B) Folder Dante { FacialExpressions } + Model Dante (rig) como hermanos, (C) Model Dante (rig). Revisa nombre y ubicacion del modelo.")
-                -- El cliente del TD restaura los botones al ver un hijo "selectionError"
-                -- en el personaje (mecanismo nativo de seleccion del juego).
-                local selectionError = Instance.new("StringValue")
-                selectionError.Name = "selectionError"
-                selectionError.Value = "pursuit-rig-missing"
-                        selectionError.Parent = currentCharacter
-                        game:GetService("Debris"):AddItem(selectionError, 2)
-                        return
         end
         if characterName == "amyrosefrontier" and amySkinsFolder then
                 local selectedSkin = player:GetAttribute("SelectedAmySkin")
@@ -1118,27 +1117,11 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 end
         end
 
-        -- [NUEVO: PUENTE PURSUITCORE] ======================================
-        -- 1) Para TODOS los morphs: espejo de vida (healthBridge) + valores
-        --    LobbyGUI que los modulos PursuitCore copiados esperan leer en
-        --    cualquier jugador que toquen. Para personajes TD puro esto es un
-        --    no-op silencioso hasta que un movimiento PursuitCore los toca.
-        -- 2) Para personajes del estandar PursuitCore (Dante y siguientes):
-        --    attach completo del personaje (rig anclado, Stats, caras, host).
-        if pursuitBridge then
-                if pursuitBridge.host then
-                        pursuitBridge.host.ensureLobbyGUI(player, characterName)
-                end
-                if pursuitBridge.health then
-                        pursuitBridge.health.attach(player)
-                end
-                -- [FIX SESION 12] standard ya viene cargado en el bloque de carga superior;
-                -- no se re-requiere aqui (WaitForChild infinito si la carpeta desaparece).
-                if pursuitBridge.character and pursuitBridge.character.attach
-                        and pursuitBridge.standard and pursuitBridge.standard.isPursuitName(characterName) then
-                        pursuitBridge.character.attach(player, characterName)
-                end
-        end
+        -- [SESION 38 · PURSUITCORE FUERA] El bloque del puente (ensureLobbyGUI/
+        -- health.attach/character.attach por pursuitBridge) se RETIRA: Dante es
+        -- un personaje nativo del TD (morph normal + abilities/dante.luau).
+        -- Si la carpeta pursuitBridge sigue en misc, el diagnostico de abajo
+        -- solo advierte; este bloque ya no la usa.
         -- ==================================================================
 
         takenCharacters[characterName] = player

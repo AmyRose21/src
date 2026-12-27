@@ -1,3 +1,29 @@
 [dom. 27/12/2026  3:45:16,87] Inicio de la limpieza PursuitCore 
 [dom. 27/12/2026  3:57:38,02] Inicio de la limpieza PursuitCore 
 [dom. 27/12/2026  3:57:57,92] Inicio de la limpieza PursuitCore 
+[dom. 27/12/2026  4:35:31,84] Inicio de la limpieza PursuitCore v2 
+BORRADO: ReplicatedStorage\pursuitWorld.luau 
+BORRADO: ReplicatedStorage\CharacterMovesets 
+BORRADO: Server\game\misc\pursuitBridge.luau 
+BORRADO: Server\game\misc\pursuitBridge 
+BORRADO: Server\game\misc\danteAnimDebug.server.luau 
+BORRADO: StarterGui\client\danteAnimDebug.client.luau 
+BORRADO: StarterGui\client\danteDebug.client.luau 
+BORRADO: StarterGui\client\pursuitMovementGuard.client.luau 
+BORRADO: StarterGui\client\pursuitAnimateClient.client.luau 
+BORRADO: Server\game\misc\pursuitHost.luau 
+BORRADO: Server\game\misc\pursuitCharacter.luau 
+ Resumen v2: 11 borrados, 0 fallidos, 0 saltados 
+[dom. 27/12/2026  5:13:58,96] Inicio de la limpieza PursuitCore v2 
+BORRADO: ReplicatedStorage\pursuitWorld.luau 
+BORRADO: ReplicatedStorage\CharacterMovesets 
+BORRADO: Server\game\misc\pursuitBridge.luau 
+BORRADO: Server\game\misc\pursuitBridge 
+BORRADO: Server\game\misc\danteAnimDebug.server.luau 
+BORRADO: StarterGui\client\danteAnimDebug.client.luau 
+BORRADO: StarterGui\client\danteDebug.client.luau 
+BORRADO: StarterGui\client\pursuitMovementGuard.client.luau 
+BORRADO: StarterGui\client\pursuitAnimateClient.client.luau 
+BORRADO: Server\game\misc\pursuitHost.luau 
+BORRADO: Server\game\misc\pursuitCharacter.luau 
+ Resumen v2: 11 borrados, 0 fallidos, 0 saltados 

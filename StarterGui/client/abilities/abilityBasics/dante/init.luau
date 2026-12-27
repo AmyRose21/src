@@ -1,17 +1,26 @@
---!strict
--- [PURSUITCORE] Dante — router stub ==========================================
--- WHY THIS EXISTS: the client ability router (abilityBasics/init.luau) does
--- `require(script[baseClass])` unconditionally, so a "dante" child must exist
--- or requiring it would error. Dante's moves are NOT TD ability buttons:
--- they come from the PursuitCore InputControl cloned into his Backpack by
--- pursuitCharacter (server), exactly like in his game of origin. The router
--- dispatches "dante" with a plain return (see abilityBasics/init.luau).
+-- [SESION 38 · DANTE NATIVO TD] abilityBasics/dante/init.luau ================
+-- PursuitCore FUERA: Dante monta sus 2 moves por el HUD nativo del TD
+-- (abilities/init.luau crea los botones quickSwing/E y wingbeat/Q; el
+-- motor de input llama a los submodulos quickSwing.luau / wingbeat.luau,
+-- igual que knuckles/punch.luau). Este init es el ORQUESTADOR (patron
+-- knuckles/init.luau): recibe las variables del router, monta ambos moves
+-- y engancha los cooldowns del HUD.
+-- El servidor valida todo en Server/game/abilities/dante.luau.
 -- ============================================================================
 
-return {
-	setDanteVariables = function()
-		-- intentionally empty: no TD-side ability wiring for PursuitCore
-		-- characters (see header). Kept so any future caller is safe.
-		return
-	end,
-}
+local init = {}
+
+init.setDanteVariables = function(camera, character, hrp, humanoid, stats,
+	mouse, displayPlayers, runService, userInputService, contextActionService,
+	collectionService, abilityRemote, abilitiesScreen, dataStorage, shortcuts, hitboxes)
+	-- igual que knuckles/init.luau: requerir submodulos y montarlos
+	local quickSwingModule = require(script.quickSwing)
+	local wingbeatModule = require(script.wingbeat)
+
+	quickSwingModule.setQuickSwing(abilityRemote, character, humanoid, runService, shortcuts)
+	wingbeatModule.setWingbeat(abilityRemote, character, humanoid, hrp, camera, runService)
+
+	return init
+end
+
+return init

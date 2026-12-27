@@ -2558,3 +2558,55 @@ the ROOT one is the live copy; docs/ gets the S35 continuation this session
 > pursuitBridge.luau (single-file), StarterGui/client/
 > SpellThiefGUI.client.luau + docs + GUIA_SESION37b.md.
 > pursuitMovementGuard unchanged this round (S37 kept).
+
+## 33. SESSION 38 (2026-12-27) — PURSUITCORE RETIRED: Dante is now a NATIVE TD character (SHIPPED)
+
+> User decision: "ELIMINAREMOS ESTA MRD del pursuit; pasaremos todo a que
+> sea tipo TD el personaje, pero las habilidades hay que adaptar al
+> sistema, y creame un bat para borrar los luau que no vamos a usar mas."
+
+### 33.1 The port (TD-native re-implementation, no bridge)
+> Server: Server/game/abilities/dante.luau (pattern knuckles.luau) —
+> quickSwing (windup 0.1, range 15, stun 1 - 0.1*(stacks-1), 2 if LMS,
+> knockback 25, invincibility tag 0.8 s, cd 22 -> 11 vs exe/minion),
+> wingbeatStart/End/Hit (tag "flying", invincible while flying, air hit
+> stun 1.5 -> 3 solo, FireClient "wingbeatFace" to face the victim).
+> Registered in abilityHandlers (abilities/init.luau) + require(script.dante).
+> Client: abilityBasics/dante/{init,quickSwing,wingbeat}.luau — the HUD
+> button path requires abilityBasics/<class>/<move>.luau children and calls
+> module[move](inputState), so EACH MOVE IS ITS OWN FILE exposing
+> v0.<move> (learned from knuckles/punch.luau). Wingbeat flight follows the
+> tailsdoll/fly.luau pattern (RenderStepped + AssemblyLinearVelocity,
+> 80 + 20 up along camera, stun/knock/death cuts). Router R15 gate: rigs
+> without the R6 "torso" folder now mount dante BEFORE returning (the old
+> S17 guard silently skipped mounting). The user's HUD buttons branch
+> (elseif v56 == "dante" with createAbility) was LOST from the working
+> copy during an intermediate stash — restored with native wiring.
+> Locomotion: Server/game/misc/danteAnimator.server.luau (port of
+> pursuitAnimate essentials): the nested rig's Humanoid is in Physics
+> (the proxy walks), so its Animate never fires — without this driver
+> Dante stands in T-pose. 10 Hz sampler, cached tracks, drawer aliases
+> walk<->run.
+> RigConverter: isNativeR15Character (tag dante OR nested Model with
+> Humanoid) + prepareNativeProxy inlined (prepareProxy essentials).
+> morphs.server: bridge attach removed; Dante's rig resolved INLINE from
+> ServerStorage.characters (container StarterCharacter or bare Model).
+> hitReg: pursuitDamageRequested listener block removed (838->839 lines).
+
+### 33.2 The .bat (download/limpiar_pursuitcore.bat)
+> Deletes: pursuitBridge.luau + pursuitBridge/ folder, pursuitWorld.luau
+> (RS), CharacterMovesets InputControl + Users + Zombies + Terminators,
+> danteAnimDebug x2, danteDebug, pursuitMovementGuard,
+> pursuitAnimateClient. Backs up EVERYTHING to pursuitcore_backup/ first,
+> writes limpieza_pursuitcore.log. KEEPS GameModules (AnimHandler/
+> DamageModule/HitboxModule — Dante still uses them), danteAnimator,
+> dante abilities. Nil-safe readers of pursuitWorld (healthbars/intro/
+> selection shortcuts, dataStorage) degrade gracefully once it is gone.
+
+### 33.3 Verification
+> scripts/s38_final_check.py: 30/30 (handlers, server gates, LMS doubled
+> stun, cd halved vs enemy, R15 router branch, per-move submodule shape,
+> fly pattern, S37b diversion gone, bridge refs cleaned, .bat contents).
+> Regression S35 15/15, S36 8/8, S37 19/19. Syntax 10/10 (extended
+> desugar: typed for-loops, nested brace types, single-line if += guards).
+> Zip S38: 5 new + 8 modified files + docs + GUIA_SESION38.md.

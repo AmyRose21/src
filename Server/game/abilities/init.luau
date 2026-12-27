@@ -29,6 +29,7 @@ local rougeModule = require(script:FindFirstChild("rouge"))
 local metalSonicModule = require(script:FindFirstChild("metalsonic"))
 local silverModule = require(script:FindFirstChild("silver"))
 local blazeModule = require(script:FindFirstChild("blaze"))
+local danteModule = require(script:FindFirstChild("dante")) -- [S38] Dante nativo TD
 local sonicModule = require(script:WaitForChild("sonic"))
 local othersModule = require(script:FindFirstChild("others"))
 local vanillaModule = require(script:WaitForChild("vanilla"))
@@ -110,12 +111,31 @@ playSpringSound = function(player, springPad, _)
 
 
 	-- Knuckles
-	punch = function(player, _, _) 
-		knucklesModule.punch(player) 
+	punch = function(player, _, _)
+		knucklesModule.punch(player)
 	end,
-	
-	cancelPunch = function(player, _, _) 
-		knucklesModule.cancelPunch(player) 
+
+	cancelPunch = function(player, _, _)
+		knucklesModule.cancelPunch(player)
+	end,
+
+	-- [SESION 38 · DANTE NATIVO TD] PursuitCore fuera: sus 2 moves viven
+	-- ahora en el modulo dante.luau con los sistemas propios del TD
+	-- (stunning/cooldowns/soundEffects), igual que knuckles.
+	quickSwing = function(player, _, _)
+		danteModule.quickSwing(player)
+	end,
+
+	wingbeatStart = function(player, _, _)
+		danteModule.wingbeatStart(player)
+	end,
+
+	wingbeatEnd = function(player, _, _)
+		danteModule.wingbeatEnd(player)
+	end,
+
+	wingbeatHit = function(player, victimChar, _)
+		danteModule.wingbeatHit(player, victimChar)
 	end,
 
 

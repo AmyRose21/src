@@ -325,3 +325,30 @@
   asset's render weight.** Audit loops first (we found none of ours per
   frame), then sanitize the clones we create, and only then point at the
   rig's own meshes/textures — which live in Studio, outside git.
+
+## SESSION 38 (2026-12-27) — retiring the bridge: port to the host's own engine
+
+- **The user's breaking point was legitimate.** After 37 sessions the bridge
+  still produced new failure classes (HUD routing, dummy lag, spellThief
+  confusion). When the host has a perfectly good native engine, porting the
+  CHARACTER beats maintaining the ORGAN — the debug surface shrinks from
+  "every assumption between two games" to "one character in one engine".
+- **Port by READING the host's reference implementation first.** knuckles
+  (server abilities/init + abilities/knuckles.luau + abilityBasics/knuckles/
+  punch.luau) taught the whole shape in one pass: server module with
+  cooldown/stunning/soundEffects, abilityHandlers entry, per-move client
+  submodule exposing v0.<move>, cooldowns via checkForCooldowns +
+  secureLocalCooldowns. Copy the shape, swap the semantics.
+- **The host engine demands its OWN file layout**: the input dispatcher does
+  `require(abilityBasics[class][moveName])` — a move that is not its own
+  ModuleScript child is invisible to the engine. One file per move, not one
+  file per character.
+- **An R15 character inside an R6 host needs THREE exceptions**: the torso-R6
+  gate (mount before returning), the RigConverter (never stabilize the R15;
+  prepare the proxy instead), and a locomotion driver (nested rig Humanoid is
+  Physics — its Animate never fires; without a sampler-driven animator the
+  character glides in T-pose).
+- **A stash mid-turn can silently drop a working edit.** The user's HUD
+  buttons branch vanished from the working copy between fetches; the final
+  check caught it because the test asserts the actual file content, not my
+  memory of writing it. Always re-run the full suite after git operations.

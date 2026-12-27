@@ -9,63 +9,68 @@ local morphsRemote = remotes:WaitForChild("morphs")
 local signalsFolder = ServerScriptService:WaitForChild("global"):WaitForChild("signals")
 local roundEnded = signalsFolder:WaitForChild("roundEnded")
 
--- [ESTANDAR PURSUITCORE — SESION 13] Puente al registro de "Personajes de
--- PursuitCore" (rigs R15 nativos que NO deben ser estabilizados/destruidos
--- por este sistema). Acepta DOS formatos de instalacion del puente:
---   1) ModuleScript UNICO "pursuitBridge" (edicion Sesion 13, preferido)
---   2) Carpeta "pursuitBridge" con el ModuleScript pursuitStandard adentro
---      (sesiones 10-12)
--- Si el puente no esta instalado, todo funciona como antes. Si existe pero
--- falla, se avisa en consola (un Dante sin esta proteccion seria
--- "wreckeado" por el estabilizador R15).
-local pursuitStandard = nil
-do
-        local gameFolder = ServerScriptService:FindFirstChild("game")
-        if gameFolder then
-                local miscFolder = gameFolder:FindFirstChild("misc")
-                if miscFolder then
-                        local bridgeModule, bridgeFolder = nil, nil
-                        for _, child in ipairs(miscFolder:GetChildren()) do
-                                if string.lower(child.Name) == "pursuitbridge" then
-                                        if child:IsA("ModuleScript") and not bridgeModule then
-                                                bridgeModule = child
-                                        elseif child:IsA("Folder") and not bridgeFolder then
-                                                bridgeFolder = child
-                                        end
-                                end
-                        end
-                        if bridgeModule then
-                                local ok, result = pcall(function()
-                                        return require(bridgeModule)
-                                end)
-                                if ok and type(result) == "table" and type(result.standard) == "table" then
-                                        pursuitStandard = result.standard
-                                else
-                                        warn("[RigStabilizer]: El ModuleScript pursuitBridge existe pero no cargo (" .. tostring(result) .. "). Los personajes PursuitCore NO tendran proteccion R15 hasta corregirlo.")
-                                end
-                        elseif bridgeFolder then
-                                -- FindFirstChild es case-sensitive: escaneo manual.
-                                local standardModule = nil
-                                for _, c in ipairs(bridgeFolder:GetChildren()) do
-                                        if string.lower(c.Name) == "pursuitstandard" then
-                                                standardModule = c
-                                                break
-                                        end
-                                end
-                                if standardModule then
-                                        local ok, result = pcall(function()
-                                                return require(standardModule)
-                                        end)
-                                        if ok then
-                                                pursuitStandard = result
-                                        end
-                                end
-                        end
-                end
-        end
+-- [SESION 38 · DANTE NATIVO TD] PursuitCore FUERA: ya no hay puente que
+-- require. La proteccion R15 de Dante es NATIVA de este script: un
+-- personaje con el TAG del morph ("dante") O con un rig R15 anidado
+-- (contenedor con StarterCharacter/Model con Humanoid dentro del avatar)
+-- NO se estabiliza — se prepara su proxy (lo que hacia prepareProxy,
+-- inlineado: endurecer el Humanoid, ocultar el cuerpo directo del avatar,
+-- desactivar su Animate).
+local function isNativeR15Character(character: Model): boolean
+	if character:HasTag("dante") or character:HasTag("pursuitcore") then
+		return true
+	end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			return true -- rig R15 anidado (Dante nativo: rig como hijo)
+		end
+	end
+	return false
 end
-if pursuitStandard then
-        print("[RigStabilizer]: Estándar PursuitCore detectado — los personajes PursuitCore conservarán su R15 nativo.")
+
+-- [S38 inline de prepareProxy] prepara el PROXY del avatar de un personaje
+-- R15 nativo (Dante): su cuerpo directo se oculta, el rig anidado es el
+-- cuerpo visible. Endurecimiento fiel al CharModule original.
+local function prepareNativeProxy(character: Model, player: Player?)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not rootPart then return end
+
+	humanoid.AutomaticScalingEnabled = false
+	humanoid.BreakJointsOnDeath = false
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	-- Dead queda HABILITADO: el TD resetea matando (rounds pone Health=0).
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	humanoid.HipHeight = 1.75
+
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("BasePart") then
+			if child == rootPart then
+				child.CanCollide = true
+				child.CanTouch = true
+				child.Massless = false
+			else
+				child.Transparency = 1
+				child.CanCollide = false
+				child.CanTouch = false
+				child.CanQuery = false
+				child.Massless = true
+				for _, grandChild in ipairs(child:GetChildren()) do
+					if grandChild:IsA("Decal") or grandChild:IsA("Texture") then
+						grandChild.Transparency = 1
+					end
+				end
+			end
+			child.CollisionGroup = "Player"
+		end
+	end
+
+	local animate = character:FindFirstChild("Animate")
+	if animate and animate:IsA("BaseScript") then
+		animate.Enabled = false
+	end
+	print("[RigStabilizer] Proxy R15 nativo preparado para " .. character.Name .. " (rig intacto).")
 end
 
 local activeStabilizers = {}
@@ -100,12 +105,11 @@ local function stopStabilizerLoop(character: Model)
 end
 
 local function stabilizeRigPhysics(character: Model, player: Player?)
-        -- [ESTANDAR PURSUITCORE] Nunca estabilizar un personaje PursuitCore:
-        -- su rig R15 nativo (Dante y siguientes) se conserva tal cual y solo
-        -- se prepara el proxy del avatar. Doble puerta ademas del chequeo del
-        -- listener, por si alguien llama esta funcion desde otro lado.
-        if pursuitStandard and pursuitStandard.isPursuitCharacter(character) then
-                pursuitStandard.prepareProxy(character, player)
+        -- [SESION 38 · DANTE NATIVO TD] Nunca estabilizar un personaje R15
+        -- nativo (Dante): su rig se conserva tal cual y solo se prepara el
+        -- proxy del avatar. Doble puerta ademas del chequeo del listener.
+        if isNativeR15Character(character) then
+                prepareNativeProxy(character, player)
                 return
         end
 
@@ -237,11 +241,11 @@ morphsRemote.OnServerEvent:Connect(function(player: Player)
         task.wait(0.3)
         local char = player.Character
         if char then
-                -- [ESTANDAR PURSUITCORE] Personaje PursuitCore (rig R15 nativo tipo
-                -- Dante): el detector anti-R15 IGNORA su funcion — solo prepara el
+                -- [SESION 38 · DANTE NATIVO TD] Personaje R15 nativo (Dante):
+                -- el detector anti-R15 IGNORA su funcion — solo prepara el
                 -- proxy del avatar y NO toca el rig anidado.
-                if pursuitStandard and pursuitStandard.isPursuitCharacter(char) then
-                        pursuitStandard.prepareProxy(char, player)
+                if isNativeR15Character(char) then
+                        prepareNativeProxy(char, player)
                         return
                 end
                 local humanoid = char:FindFirstChildOfClass("Humanoid")

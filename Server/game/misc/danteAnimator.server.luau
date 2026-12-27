@@ -16,8 +16,9 @@
 --     queda en el track actual (nunca rompe).
 --   * Track cacheado por estado (LoadAnimation UNA vez), transiciones
 --     suaves 0.2 s, todo se desconecta al desaparecer el personaje.
--- El que anima ES EL SERVIDOR (el rig es un titere visual; su humanoid
--- no produce eventos utiles).
+-- El que anima ES EL CLIENTE cuando el rig trae Animate interno (S33/34):
+-- este driver servidor es solo FALLBACK para rigs sin Animate propio
+-- (S38c: los tracks del servidor no gobiernan la pantalla del rig cliente).
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -111,6 +112,19 @@ local function attachAnimator(character: Model)
 		end
 	end
 	if not proxyHumanoid or not proxyRoot or not rig then
+		marker:Destroy()
+		return
+	end
+
+	-- [SESION 38c · T-POSE FIX] DEFERENCIA al driver CLIENTE: si el rig trae su
+	-- propio Animate interno (S33/34 — el driver que funciono meses: corre en el
+	-- cliente del dueno, lee los estados del PROXY y reproduce los cajones),
+	-- este driver servidor NO se monta: los tracks cargados desde el servidor
+	-- no gobiernan la pantalla de un rig cuya animacion es cliente, y ademas
+	-- pelearian los tracks (T-pose + parpadeos). El driver servidor queda como
+	-- FALLBACK para rigs R15 que NO traigan Animate interno.
+	local internalAnimate = rig:FindFirstChild("Animate")
+	if internalAnimate and internalAnimate:IsA("BaseScript") and not internalAnimate.Disabled then
 		marker:Destroy()
 		return
 	end
@@ -312,4 +326,4 @@ Players.PlayerAdded:Connect(function(player)
 	player.CharacterAdded:Connect(tryMount)
 end)
 
-print("[DanteAnimator] Driver de locomocion del rig R15 nativo activo (montaje por tag + spawn).")
+print("[DanteAnimator] Driver de locomocion FALLBACK activo (se monta solo si el rig no trae Animate interno; S38c).")

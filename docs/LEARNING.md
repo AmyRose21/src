@@ -381,3 +381,28 @@
   the anchor-asserted removal script refused to write when the replacement
   range accidentally included PURSUITCORE_NAMES — the assertion turned a
   silent breakage into a loud no-op.
+
+## SESSION 38c (2026-12-27) — the old system's safety nets WERE the feature
+
+- **Animation ownership follows the client.** A player character's rig must
+  be animated from the OWNING client (LocalScript inside the character);
+  server-loaded tracks don't govern that rig's screen. The S29-31 v1
+  server-driver mistake was re-made by S38's danteAnimator, and S38b
+  amplified it by disabling the working S33/34 client Animate. When
+  reviving an architecture, find the LAST working driver (git history of
+  the deleted files), not the first design.
+- **Deleted safety nets resurface as "new" bugs.** ApplyStun zeroes
+  WalkSpeed+JumpPower server-side; removeStunEffects restores neither; the
+  client restorer only reacts to attribute CHANGES that never fire; the old
+  S21 hook existed precisely for "camina pero no salta". When deleting a
+  system, port its compensations (S21 restore, S17 guardian) or inventory
+  WHY each line exists before dropping it.
+- **Per-character client scripts ride the dummy.** Native TD characters
+  graft their dummy's scripts (animator/movement.luau) into the character;
+  a rig from ServerStorage carries none. Anything the game does "for every
+  character" may actually be "for every dummy" — rigs outside that path
+  lose it silently.
+- **The Edit tool has no block awareness.** Replacing "end + print" with
+  new code silently removed a closing `end`; only the syntax check caught
+  it. Always run the parser after structural edits, and prefer anchors
+  that include complete statements (end included in both old AND new).

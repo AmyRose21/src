@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local ServerStorage = game:GetService("ServerStorage")
 local Players = game:GetService("Players")
+local CollectionService = game:GetService("CollectionService") -- [SESION 38c] hook post-stun del rig nativo (S21)
 local settingsDisplay = ReplicatedStorage:WaitForChild("settingsDisplay")
 local dummies = ReplicatedStorage:WaitForChild("dummies")
 local globalFolder = ServerScriptService:FindFirstChild("global")
@@ -607,11 +608,16 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                                 text.Parent = label
                                 label.Parent = rigHead
                         end
-                        -- [6] el Animate interno del rig queda OFF: el driver de locomocion
-                        -- es danteAnimator (servidor). Sin esto, dos drivers pelean los tracks.
+                        -- [6] [SESION 38c · T-POSE FIX] el Animate INTERNO del rig queda
+                        -- ENCENDIDO: es el driver de locomocion CLIENTE (S33/34, el que
+                        -- funciono meses — lee los estados del PROXY y reproduce los
+                        -- cajones del rig desde el cliente del dueno). El driver servidor
+                        -- (danteAnimator) no reproduce en pantalla los tracks de un rig
+                        -- cuya animacion la gobierna el cliente: Dante quedaba en T-pose.
+                        -- danteAnimator se auto-apaga como fallback si este Animate existe.
                         local rigAnimate = pursuitRigClone:FindFirstChild("Animate")
                         if rigAnimate and rigAnimate:IsA("BaseScript") then
-                                rigAnimate.Disabled = true
+                                rigAnimate.Disabled = false
                         end
                         -- [7] desbloquear el proxy (S17): PlatformStand/Sit heredados congelan a Dante
                         local proxyHumanoid = currentCharacter:FindFirstChildOfClass("Humanoid")
@@ -623,6 +629,103 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                                         proxyHumanoid.WalkSpeed = 16
                                 end
                         end
+                        -- [8] [SESION 38c · FIX DEL SALTO] Restauracion post-stun, puerto
+                        -- fiel del hook S21 del viejo pursuitCharacter.attach. El stun del
+                        -- TD (stunning.luau) deja WalkSpeed=0 y JumpPower=0 en el SERVIDOR;
+                        -- su removeStunEffects solo devuelve AutoRotate y el restaurador
+                        -- cliente (animator/movement.luau) solo reacciona a CAMBIOS de los
+                        -- atributos, que aqui nunca ocurren. Resultado sin este hook:
+                        -- "camina pero no salta" para siempre tras un solo stun (el bug
+                        -- exacto reportado en S38b). Se restaura cada valor por su cuenta
+                        -- (S21): WalkSpeed 16 y JumpPower oficial de PlayerGui.stats (60,
+                        -- 75 en mapa OM; fallback 60), respetando los estados legitimos
+                        -- del TD y los anclados intencionales del juego (Requiem/tortura).
+                        if proxyHumanoid then
+                                local legitHoldTags = { "downed", "stunned", "dead", "knocked", "grabbed", "ragdolled" }
+                                local unstunConn
+                                unstunConn = CollectionService:GetInstanceRemovedSignal("stunned"):Connect(function(unstunnedChar)
+                                        if unstunnedChar ~= currentCharacter then
+                                                return
+                                        end
+                                        task.wait(0.25)
+                                        if not currentCharacter.Parent or not proxyHumanoid.Parent then
+                                                return
+                                        end
+                                        local legitHold = proxyHumanoid.Health <= 0
+                                        for _, holdTag in ipairs(legitHoldTags) do
+                                                if currentCharacter:HasTag(holdTag) then
+                                                        legitHold = true
+                                                        break
+                                                end
+                                        end
+                                        if not legitHold and not humanoidRootPart.Anchored then
+                                                if proxyHumanoid.WalkSpeed <= 0 then
+                                                        proxyHumanoid.WalkSpeed = 16
+                                                        print("[MORPHS] Post-stun de " .. player.Name .. ": WalkSpeed restaurado a 16 (lo restaura el servidor).")
+                                                end
+                                                if proxyHumanoid.JumpPower <= 0 then
+                                                        local jp = 60
+                                                        local pg = player:FindFirstChild("PlayerGui")
+                                                        local stf = pg and pg:FindFirstChild("stats")
+                                                        if stf then
+                                                                local attr = stf:GetAttribute("jumpPower")
+                                                                if type(attr) == "number" and attr > 0 then
+                                                                        jp = attr
+                                                                end
+                                                        end
+                                                        proxyHumanoid.UseJumpPower = true
+                                                        proxyHumanoid.JumpPower = jp
+                                                        print("[MORPHS] Post-stun de " .. player.Name .. ": JumpPower restaurado a " .. tostring(jp) .. ".")
+                                                end
+                                        end
+                                end)
+                                currentCharacter.AncestryChanged:Connect(function()
+                                        if not currentCharacter.Parent then
+                                                unstunConn:Disconnect()
+                                        end
+                                end)
+                        end
+                        -- [9] [SESION 38c] Guardian de movimiento (puerto compacto del
+                        -- S17 del viejo attach, 1 Hz, solo este personaje): libera un
+                        -- PlatformStand/Sit atascado y desancla partes del rig (un rig
+                        -- anclado + soldado TRABA al personaje entero). Respeta los
+                        -- mismos estados legitimos y los anclados intencionales del HRP.
+                        task.spawn(function()
+                                while currentCharacter.Parent and proxyHumanoid and proxyHumanoid.Parent do
+                                        task.wait(1)
+                                        if not currentCharacter.Parent or not proxyHumanoid or not proxyHumanoid.Parent then
+                                                break
+                                        end
+                                        local legitHold = proxyHumanoid.Health <= 0
+                                        if not legitHold then
+                                                for _, holdTag in ipairs({ "downed", "stunned", "dead", "knocked", "grabbed", "ragdolled" }) do
+                                                        if currentCharacter:HasTag(holdTag) then
+                                                                legitHold = true
+                                                                break
+                                                        end
+                                                end
+                                        end
+                                        if not legitHold and not humanoidRootPart.Anchored then
+                                                if proxyHumanoid.PlatformStand then
+                                                        proxyHumanoid.PlatformStand = false
+                                                        warn("[MORPHS] Guardian: PlatformStand atascado de " .. player.Name .. " liberado.")
+                                                end
+                                                if proxyHumanoid.Sit and not proxyHumanoid.SeatPart then
+                                                        proxyHumanoid.Sit = false
+                                                        warn("[MORPHS] Guardian: Sit atascado de " .. player.Name .. " liberado.")
+                                                end
+                                        end
+                                        if pursuitRigClone.Parent == currentCharacter then
+                                                for _, part in ipairs(pursuitRigClone:GetDescendants()) do
+                                                        if part:IsA("BasePart") and part.Anchored then
+                                                                part.Anchored = false
+                                                                part.Massless = true
+                                                                warn("[MORPHS] Guardian: una parte del rig de " .. player.Name .. " estaba ANCLADA -> desanclada.")
+                                                        end
+                                                end
+                                        end
+                                end
+                        end)
                         print("[MORPHS] Rig nativo de " .. tostring(characterName) .. " montado: pivote, soldadura, titere Physics y Hurtbox listos.")
                 end
         else

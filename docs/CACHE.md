@@ -2686,3 +2686,76 @@ selection; walk/run/jump animate (danteAnimator); E/Q work (native S38
 abilities). If the rig is still invisible, check the rig template exists in
 ServerStorage.characters as container+StarterCharacter or Model+Humanoid
 (the resolver warns "[MORPHS] No se encontro el rig de dante..." otherwise).
+
+## 35. SESSION 38c (2026-12-27) — "model appears but T-pose again + can't jump" (SHIPPED)
+
+> User report after S38b (commit a7fc299, applied EXACTLY — cmp identical):
+> the model appeared (routing+weld OK) but Dante T-poses and cannot jump.
+> Both were integration holes of the S38 native conversion, NOT of the S38b
+> glue itself: with the morph finally working, two missing pieces of the old
+> bridge surfaced at once.
+
+### 35.1 ROOT CAUSE 1 — T-pose: the working driver was CLIENT-side
+The old system's final locomotion driver (S33/34) is the rig's INTERNAL
+"Animate" LocalScript: it runs on the owning player's client, reads the
+PROXY's humanoid states (+ PlayerGui.stats isRunning/canRun), plays the rig
+drawer animations from the client — standard Roblox model (client owns its
+character's animation; tracks replicate). The parallel S38 session wrote
+danteAnimator with SERVER-side Animator:LoadAnimation (repeating the S29-31
+v1 mistake), and S38b bet on it by disabling the internal Animate
+(`rigAnimate.Disabled = true`) → nothing visually drove the rig → T-pose.
+The S34 Animate is nil-safe without the old Stats folder (checks
+`stats and stats:FindFirstChild("Sprinting")`) so it works standalone.
+
+### 35.2 ROOT CAUSE 2 — jump: the S21 post-stun hook was deleted with the bridge
+- ApplyStun (stunning.luau ~467-472) zeroes `WalkSpeed=0` AND `JumpPower=0`
+  on the SERVER.
+- removeStunEffectsFromCharacter only restores `AutoRotate`.
+- The client restorer (StarterGui/client/animator/movement.luau — a
+  PER-DUMMY script grafted with each native character's morph) only reacts
+  to CHANGES of stats attributes (walkingSpeed/jumpPower), which never fire
+  post-stun; Dante's rig comes from ServerStorage WITHOUT those TD scripts.
+- The old pursuitCharacter attach had the S21 hook for EXACTLY this bug
+  ("camina pero no salta"): CollectionService removed-"stunned" signal →
+  server-side restore of WalkSpeed (16) and JumpPower (official
+  PlayerGui.stats jumpPower attribute, 60 / 75 OM, fallback 60),
+  respecting legit holds (downed/stunned/dead/knocked/grabbed/ragdolled,
+  Health<=0) and intentional server anchoring (Requiem/tortura: anchored
+  HRP → untouched), each value restored independently (S21 comment).
+  The cleanup deleted it → one stun = no jump forever.
+
+### 35.3 What shipped (2 files)
+- morphs.server.luau:
+  * Glue [6] now sets `rigAnimate.Disabled = false` (internal S33/34 client
+    driver IS the locomotion owner).
+  * Glue [8] NEW: S21 post-stun hook ported inline (removed-"stunned"
+    signal for this character, 0.25 s replication wait, independent
+    WalkSpeed/JumpPower restore from official stats, legitHold + anchored
+    HRP respected, disconnects when the character is destroyed).
+  * Glue [9] NEW: S17 guardian ported compact (1 Hz per character: release
+    stuck PlatformStand/Sit [Sit without SeatPart], unanchor re-anchored rig
+    parts — "un rig anclado y soldado TRABA al personaje entero").
+  * `CollectionService` imported (the hook needs it).
+- danteAnimator.server.luau: DEFERS to the internal Animate — if the rig has
+  an "Animate" BaseScript that is not Disabled, the server driver does NOT
+  mount (marker destroyed). It stays as FALLBACK for future R15 rigs
+  without an internal Animate. Header/print updated accordingly.
+
+### 35.4 Verification (scripts/s38b_syntax.py, s38c_guards.py)
+- 7/7 SYNTAX OK. The syntax check EARNED its keep this session: it caught a
+  missing `end` introduced by a sloppy Edit (replacing "end + print" without
+  re-including the end — the S38c docs_zip anchors now avoid that pattern).
+- 28/28 semantic guards (S38c): Animate enabled, hook completeness (signal,
+  WalkSpeed 16, stats jumpPower, UseJumpPower, 0.25 s, legitHold, anchored
+  HRP, disconnect), guardian completeness, S38b glue intact, danteAnimator
+  deferral + tag mounting + idempotence.
+- Honest limitation: no Roblox runtime here; Studio run is the acceptance.
+
+### 35.5 User acceptance
+Select Dante → model visible AND animated (idle/walk/run from the rig's own
+Animate; walk/run adaptive with isRunning). Jump works, INCLUDING after
+being stunned (console: "[MORPHS] Post-stun de <player>: JumpPower
+restaurado a 60."). Console shows "[DanteAnimator] Driver de locomocion
+FALLBACK activo..." at startup but it does NOT mount for Dante (defers).
+If walk/run still look wrong while sprinting, check PlayerGui.stats
+isRunning/canRun (official TD signals the S34 Animate reads).

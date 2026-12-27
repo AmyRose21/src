@@ -42,7 +42,10 @@ return {
                 local v43a = require(v14.shortcuts)
                 local v44a = require(script["dante"])
                 -- mismas posiciones que la rama dante de abajo (S38):
-                v44a.setDanteVariables(v5, v6, v8, v7, v2, v15, v1, v18, v17, v19, v20, v25, v24, v10, v43a, { mainHitbox = nil, secondaryHitbox = nil })
+                -- [FIX SESION 38] v24 = remotes.abilities (RemoteEvent) y
+                -- v25 = Frame del HUD: estaban intercambiados, lo que rompia
+                -- wingbeat/quickSwing (OnClientEvent sobre un Frame -> error).
+                v44a.setDanteVariables(v5, v6, v8, v7, v2, v15, v1, v18, v17, v19, v20, v24, v25, v10, v43a, { mainHitbox = nil, secondaryHitbox = nil })
                 return
             end
             return

@@ -284,3 +284,23 @@
 - **Mock discipline again**: 3 of 8 sim "failures" were mock artifacts
   (handler fallthrough, stub IsA, non-owner player2 lacking mock fields).
   The one real bug the sim caught was the fallthrough — worth it.
+
+## SESSION 37 (2026-12-27) — folder-shaped modules and gates tuned for one character
+
+- **Movesets come in two shapes**: plain ModuleScripts ("Quick Swing") and
+  FOLDERS with init.luau inside ("Wingbeat" — the game's own Dante/init.luau
+  requires children). Any resolver that checks `IsA("ModuleScript")` alone
+  silently drops every folder-shaped moveset. Resolve: Folder → find `init`
+  inside → require that; and WARN on the leftover path instead of returning
+  in silence — a silent return reads to the user as "not wired".
+- **A grace period tuned for a healthy native path is a pure delay for a
+  FIRMA C character** whose native path never fires. 0.25 s was imperceptible
+  in theory and very perceptible in practice. 6 frames (0.10 s) still covers
+  healthy liftoff (1-2 frames) — tune grace to the SHORTEST time that still
+  lets the healthy path prove itself.
+- **Gates must exempt the systems that don't depend on them.** The
+  Jumping-state gate protects TD natives (their jump needs the state); the
+  rescue doesn't need the state at all (velY write + Freefall). Exempting
+  pursuit+live-attempt keeps the gate's purpose (block TD cooldown bypass)
+  while unblocking the rescue. Scope every exemption to its exact condition
+  (pursuit AND attempt), never a blanket tag bypass.

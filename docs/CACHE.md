@@ -2448,3 +2448,57 @@ the ROOT one is the live copy; docs/ gets the S35 continuation this session
 > (S35 version stays), pursuitBridge.luau (single-file),
 > StarterGui/client/pursuitMovementGuard.client.luau, docs/CACHE.md,
 > docs/LEARNING.md, GUIA_SESION36.md.
+
+## 31. SESSION 37 (2026-12-27) — Wingbeat (carpeta) sin rama server + salto FIRMA C retrasado (SHIPPED)
+
+> User report after S36: (1) the two Dante ability buttons now SHOW (S36 fix
+> worked) but using them "does nothing" and a consola error mentioning
+> 'speelthief/(esta habilidad no está cableada)'; (2) jump got bad AGAIN.
+
+### 31.1 THE ABILITY BUG — Wingbeat is a FOLDER, not a ModuleScript
+> host S36 resolves the move by Stats.Name via
+> charFolder:FindFirstChild(moveName):IsA("ModuleScript"). For Quick Swing
+> (a plain ModuleScript) that works; for WINGBEAT it is a FOLDER containing
+> init.luau (Dante/init.luau requires children — folders are the game's own
+> convention). IsA("ModuleScript") = false -> return SILENCIO -> Wingbeat's
+> server branch (flight, stun, cooldowns, XP) NEVER ran: Q pressed → client
+> anim played (InputControl calls v1.Function locally) but nothing happened
+> server-side, which the user reads as "habilidad no cableada".
+> FIX [S37]: if the resolved child is a Folder, look for `init` inside and
+> use that ModuleScript; if still not a ModuleScript, warn explicitly
+> (no more silent returns). Applied to BOTH editions (pursuitHost.luau
+> folder edition + pursuitBridge.luau single-file).
+> The 'speelthief' mention: web search found no such system (it's a Roblox
+> game name); the only similar warn in OUR repo is spellThief.luau L126
+> "[SpellThief] Fase de habilidad no implementada" — that's the TD's own
+> stolen-spell system (unrelated to Dante), most likely noise the user saw
+> next to OUR silent failure. Root cause of "ability not wired" was the
+> folder bug above.
+
+### 31.2 THE JUMP REGRESSION — grace 0.25 s + Jumping-state gate
+> Two compounding problems for Dante (FIRMA C — native liftoff NEVER
+> happens): (a) JUMP_NATIVE_GRACE 0.25 s meant a VISIBLE 0.25 s dead time
+> on every single jump ("aprieto y no pasa nada"); (b) worse: the TD's
+> SetJumpCooldown disables HumanoidStateType.Jumping for 1.8 s after each
+> landing, and jumpGatesOpen returns false while disabled -> during that
+> window the rescue NEVER fires even after the grace -> Dante can't jump
+> again for ~2 s = "se puso mrd otra vez".
+> FIX [S37]: grace 0.25 -> 0.10 s (native healthy liftoff takes 1-2 frames;
+> FIRMA C users no longer perceive delay) + gate exception: a PURSUIT
+> character with a LIVE attempt (jumpSignalAt or jumpInputAt) may be
+> rescued even while the Jumping state is disabled — the rescue doesn't
+> need the state (it writes velY + Freefall directly). TD natives keep the
+> full gate because their native jump DOES depend on the state. Blanket
+> bypass avoided: pursuit WITHOUT live attempt still blocked.
+
+### 31.3 Verification
+> scripts/s37_final_check.py 9/9 (folder+init resolves to inner ModuleScript,
+> folder w/o init stays folder, plain ModuleScript passes, grace 0.10 blocks
+> 50 ms / allows 200 ms, FIRMA C exception matrix: pursuit+attempt allowed,
+> TD native blocked, healthy allowed, pursuit w/o attempt blocked).
+> Regression: S36 8/8, S35 15/15 + 7/7, syntax ALL OK.
+
+### 31.4 Zip contents: pursuitHost.luau (folder edition),
+> pursuitBridge.luau (single-file), StarterGui/client/pursuitMovementGuard
+> .client.luau, docs/CACHE.md, docs/LEARNING.md, GUIA_SESION37.md.
+> InputControl + pursuitCharacter unchanged from S36 zip.

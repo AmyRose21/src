@@ -858,7 +858,21 @@ function host.connectMovesetRemotes(player: Player)
 		end
 		local moveName = v1.Stats.Name
 		local moveScript = charFolder:FindFirstChild(moveName)
+		-- [SESION 37] FIX CARPETA-WINGBEAT: 'Wingbeat' es una CARPETA con
+		-- init.luau DENTRO (Quick Swing si es un ModuleScript suelto). El
+		-- IsA("ModuleScript") de S36 devolvia false para la carpeta y
+		-- retornabamos EN SILENCIO: la rama server de Wingbeat NUNCA corria
+		-- (Q "no hacia nada" — el usuario lo veia como 'habilidad no
+		-- cableada'). Resolvemos el init.luau de la carpeta como el
+		-- require-equivalente que usa el propio Dante/init.luau del juego.
+		if moveScript and not moveScript:IsA("ModuleScript") and moveScript:IsA("Folder") then
+			local inner = moveScript:FindFirstChild("init")
+			if inner and inner:IsA("ModuleScript") then
+				moveScript = inner
+			end
+		end
 		if not moveScript or not moveScript:IsA("ModuleScript") then
+			warn("[PursuitCore] ServerRemote: moveset '" .. tostring(moveName) .. "' no es un ModuleScript (¿carpeta sin init.luau?) — habilidad sin lado servidor.")
 			return
 		end
 		local okRequire, movesetModule = pcall(function()

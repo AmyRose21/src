@@ -540,8 +540,24 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                                         part.CanTouch = true
                                         part.Anchored = false
                                         part.Massless = true
+                                        -- [v3 S38c] anti-cuña: si un stun/agarre del EXE
+                                        -- re-activa colisiones en una parte del rig, revertir
+                                        -- al instante. Con las suelas del rig tocando el piso
+                                        -- (friccion 2.0 del TD en partes "leg") el salto se
+                                        -- queda pegado al suelo, sobre todo en pendientes.
+                                        part:GetPropertyChangedSignal("CanCollide"):Connect(function()
+                                                if part.CanCollide and part.Parent then
+                                                        part.CanCollide = false
+                                                end
+                                        end)
                                 end
                         end
+                        -- [v3 S38c] HipHeight fiel al sistema viejo (registry
+                        -- pursuitStandard: hipHeight 1.75 directo, SIN pasar por la tabla
+                        -- del TD): si entrara por la tabla, la regla de mapas OM lo
+                        -- multiplicaria ×1.25 = 2.1875 y el rig flotaria medio stud
+                        -- (el salto fallaba en pendientes; el max del juego es 1.75).
+                        humanoid.HipHeight = 1.75
                         -- [3] titere visual: Physics = cero fuerzas de balance. Sin esto,
                         -- dos Humanoids soldados se pelean y el personaje queda trabado (S16)
                         rigHumanoid.BreakJointsOnDeath = false
@@ -714,6 +730,19 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                                                         proxyHumanoid.Sit = false
                                                         warn("[MORPHS] Guardian: Sit atascado de " .. player.Name .. " liberado.")
                                                 end
+                                                -- [v4 S38c] stunning.luau deja JumpPower=0 en el
+                                                -- SERVIDOR al soltar un stun ("como si no tuviera
+                                                -- jump power y a la vez si"). Si la ficha dice que
+                                                -- debe haber salto y no hay hold legitimo
+                                                -- (downed/stunned/grabbed...), restaurarlo.
+                                                local pg2 = player:FindFirstChild("PlayerGui")
+                                                local stf2 = pg2 and pg2:FindFirstChild("stats")
+                                                local jp2 = stf2 and stf2:GetAttribute("jumpPower")
+                                                if proxyHumanoid.JumpPower <= 0 and type(jp2) == "number" and jp2 > 0 then
+                                                        proxyHumanoid.UseJumpPower = true
+                                                        proxyHumanoid.JumpPower = jp2
+                                                        warn("[MORPHS] Guardian: JumpPower de " .. player.Name .. " estaba en 0 -> restaurado a " .. tostring(jp2) .. ".")
+                                                end
                                         end
                                         if pursuitRigClone.Parent == currentCharacter then
                                                 for _, part in ipairs(pursuitRigClone:GetDescendants()) do
@@ -721,6 +750,15 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                                                                 part.Anchored = false
                                                                 part.Massless = true
                                                                 warn("[MORPHS] Guardian: una parte del rig de " .. player.Name .. " estaba ANCLADA -> desanclada.")
+                                                        end
+                                                        -- [v3 S38c] el rig es SOLO cuerpo visual: si algo dejo
+                                                        -- colisiones ON (agarres del EXE, estados de ragdoll),
+                                                        -- las suelas se pegan al piso y el salto muere en
+                                                        -- pendientes. Re-asegurar aqui tambien (el revert
+                                                        -- instantaneo vive en el glue).
+                                                        if part:IsA("BasePart") and part.CanCollide then
+                                                                part.CanCollide = false
+                                                                warn("[MORPHS] Guardian: una parte del rig de " .. player.Name .. " tenia colision ON -> desactivada (anti-cuna S38c).")
                                                         end
                                                 end
                                         end
@@ -831,8 +869,12 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 ["tangle"] = {
                         HipHeight = -0.15
                 },
-                ["lilac"] = { HipHeight = -0.15 }, 
-                ["dante"] = { HipHeight = 1.75 }, -- [NUEVO: PURSUITCORE] proxy del avatar (el rig anidado se conserva tal cual)
+                ["lilac"] = { HipHeight = -0.15 },
+                -- [v3 S38c] dante YA NO entra en esta tabla: la regla de mapas OM
+                -- multiplica el valor ×1.25 y lo dejaba en 2.1875 (flotando medio
+                -- stud: el salto fallaba en pendientes). El sistema viejo NUNCA lo
+                -- metio aqui; el glue PursuitCore fija su HipHeight en 1.75 directo
+                -- (fiel al registry viejo: pursuitStandard.hipHeight = 1.75).
                 ["amyspectr"] = {
                         HipHeight = 1.90
                 },

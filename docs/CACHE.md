@@ -2759,3 +2759,38 @@ restaurado a 60."). Console shows "[DanteAnimator] Driver de locomocion
 FALLBACK activo..." at startup but it does NOT mount for Dante (defers).
 If walk/run still look wrong while sprinting, check PlayerGui.stats
 isRunning/canRun (official TD signals the S34 Animate reads).
+
+### 35.8 ADDENDUM v4 — las pistas del usuario cierran el diagnostico: cuna fisica, no deteccion
+
+Pistas: en los fallos Dante no anima el salto ni sube NI 0.1 cm, pero la
+camara si hace su movimiento de salto. Que significan (verificado):
+
+- "Camara de OM.client.luau" tiene CERO logica de salto (no escucha
+  JumpRequest ni estados): sigue partes del personaje. Su movimiento en
+  el salto = sigue una parte animada del PROXY (cuerpo invisible cuyo
+  Animate estandar SI reproduce el salto). El estado Jumping SI se
+  dispara → en esos casos NO es el gate FIRMA C (con el gate muerto no
+  habria animacion de proxy ni movimiento de camara).
+- danteAnimator.server.luau entra en "jump" SOLO si velY > umbral
+  (AssemblyLinearVelocity.Y). El rig visible no anima porque el cuerpo
+  nunca sube. La ausencia de animacion es SINTOMA de la fisica.
+- JumpPower SI se aplica al morph (morphs ~1079: UseJumpPower=true,
+  JumpPower 75 OM / 60, JumpHeight 10/8.5). Pero stunning.luau deja
+  JumpPower=0 en el servidor al soltar stuns (morphs ~650 lo documenta)
+  y el TD pone friccion 2.0 (peso 100) a toda parte con "leg" en el
+  nombre (morphs ~1060) — incluyendo las piernas del rig de Dante.
+- Escritores de CanCollide=true sobre personajes (auditados): agarres
+  del EXE (thiefAbilities ~603 y ~1750: hijos directos, HRP/Torso/Head
+  R6; ademas Massless=false), sonic ~448 (hrp/torso/collision/head),
+  silver ~111 (hrp/torso/torsos R15), GrabServer (JumpPower 0/50). NINGUNO
+  toca los pies R15 del rig directamente — los pies se re-activan por
+  los blips de estado del propio humanoid del rig (p.ej. GettingUp al
+  reparentar/aterrizar: el motor de Roblox enciende colision de limbs
+  en estados ragdoll-ish y Physics NO la limpia). El revert instantaneo
+  v3 (GetPropertyChangedSignal("CanCollide") por parte) cierra TODAS las
+  vias.
+
+**Fix v4**: guardian restaura JumpPower<=0 si stats.jumpPower>0 sin hold
+legitimo (cubre "no tuviera jump power y a la vez si") + sonda velY en
+DanteJumpDiag (al pedir el salto y 150ms despues: aplicada-y-comida vs
+nunca-aplicada). Con el fix aplicado, la sonda debe dar sube?=true.

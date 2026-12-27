@@ -406,3 +406,20 @@
   new code silently removed a closing `end`; only the syntax check caught
   it. Always run the parser after structural edits, and prefer anchors
   that include complete statements (end included in both old AND new).
+
+## SESSION 38c v4 — leer los sintomas como un arbol de evidencia
+
+- **Separar niveles de evidencia:** input (JumpRequest) / estado
+  (StateChanged, Animate del proxy) / fisica (velY real). La camara
+  siguiendo una parte ANIMADA del cuerpo invisible prueba que el estado
+  disparo, no que el cuerpo subio. Cada nivel elimina sospechosos
+  distintos — en este caso descarto de un tajo la deteccion y dejo solo
+  la fisica.
+- **Una animacion que no ocurre puede ser sintoma de fisica, no de
+  animacion:** danteAnimator dispara "jump" por velY, no por estado.
+  Verificar QUE senal alimenta cada animador antes de culpar a la
+  animacion.
+- **"Como si no tuviera X y a la vez si" = una propiedad mostrada y otra
+  usada** (o un escritor que la piso despues): JumpPower en stats vs
+  JumpPower real del humanoid tras un stun. El guardian ahora re-asegura
+  las dos.

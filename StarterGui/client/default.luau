@@ -504,6 +504,15 @@ function default.setTiltingSystem(v126, v127, v128, v129, v130)
         end)
 end
 
+-- [SESION 38c · FIX DEL SALTO FIRMA C] Tras el cooldown de 1.8s del
+-- aterrizaje, la re-habilitacion exigia stats.canJump == true — pero NADIE
+-- escribe ese atributo en el flujo normal (solo los agarres/habilidades del
+-- EXE lo tocan temporalmente al soltar). Con canJump == nil, el estado
+-- Jumping quedaba DESHABILITADO para siempre tras el primer aterrizaje:
+-- personaje caminando normal, sin stun, sin poder saltar ("camina pero no
+-- salta"). Los tres gates de re-habilitacion pasan a ser nil-safe
+-- (canJump == false es la unica restriccion explicita) + backup ChildRemoved
+-- del knockback.
 function default.SetJumpCooldown(v148, v149, v150)
         local v151 = nil
         local v152 = nil
@@ -533,6 +542,19 @@ function default.SetJumpCooldown(v148, v149, v150)
                         end
                 end
         end)
+        -- [SESION 38c · FIX SALTO] Backup del v152: si el server quita el
+        -- knockback sin que el Destroying llegue a disparar en el cliente
+        -- (remocion por Parent=nil o destruccion server-side), canJump
+        -- quedaba clavado en false y el salto moria para siempre con el
+        -- personaje completamente normal. ChildRemoved restaura si ya no
+        -- queda ningun knockback vivo en el HRP.
+        local v152b = v149.ChildRemoved:Connect(function(removed)
+                if removed.Name == "knockback"
+                        and v150:GetAttribute("canJump") == false
+                        and not v149:FindFirstChild("knockback") then
+                        v150:SetAttribute("canJump", true)
+                end
+        end)
         local function v164()
                 if v155 == false then
                         v155 = true
@@ -553,8 +575,11 @@ function default.SetJumpCooldown(v148, v149, v150)
                                         v153 = true
                                         if keepJumpActive then v148:SetStateEnabled(Enum.HumanoidStateType.Jumping, false) end
                                         task.wait(1.8)
-                                        if v150:GetAttribute("canJump") == true then
+                                        if v150:GetAttribute("canJump") ~= false then
                                                 v148:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+                                                print("[FIRMA-C S38c] salto re-habilitado tras cooldown (canJump=" .. tostring(v150:GetAttribute("canJump")) .. ")")
+                                        else
+                                                warn("[FIRMA-C S38c] salto sigue bloqueado: canJump=false (grab/knockback activo)")
                                         end
                                         v153 = false
                                         v155 = false
@@ -571,8 +596,11 @@ function default.SetJumpCooldown(v148, v149, v150)
                                                         v153 = true
                                                         if keepJumpActive then v148:SetStateEnabled(Enum.HumanoidStateType.Jumping, false) end
                                                         task.wait(1.8)
-                                                        if v150:GetAttribute("canJump") == true then
+                                                        if v150:GetAttribute("canJump") ~= false then
                                                                 v148:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+                                                                print("[FIRMA-C S38c] salto re-habilitado tras cooldown (canJump=" .. tostring(v150:GetAttribute("canJump")) .. ")")
+                                                        else
+                                                                warn("[FIRMA-C S38c] salto sigue bloqueado: canJump=false (grab/knockback activo)")
                                                         end
                                                         v153 = false
                                                         v155 = false
@@ -587,8 +615,11 @@ function default.SetJumpCooldown(v148, v149, v150)
                                                         v153 = true
                                                         if keepJumpActive then v148:SetStateEnabled(Enum.HumanoidStateType.Jumping, false) end
                                                         task.wait(1.8)
-                                                        if v150:GetAttribute("canJump") == true then
+                                                        if v150:GetAttribute("canJump") ~= false then
                                                                 v148:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+                                                                print("[FIRMA-C S38c] salto re-habilitado tras cooldown (canJump=" .. tostring(v150:GetAttribute("canJump")) .. ")")
+                                                        else
+                                                                warn("[FIRMA-C S38c] salto sigue bloqueado: canJump=false (grab/knockback activo)")
                                                         end
                                                         v153 = false
                                                         v155 = false

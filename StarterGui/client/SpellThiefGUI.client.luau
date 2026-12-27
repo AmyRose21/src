@@ -2358,12 +2358,6 @@ _G.CastCustomLoadoutSpell = function(spellName, inputState)
 	local char = LocalPlayer.Character
 	if not char or char:HasTag("stunned") or char:HasTag("dead") or char:HasTag("downed") then return end
 
-	-- [SESION 38 · DANTE NATIVO TD] El desvio PursuitCore (S37b) se RETIRA:
-	-- quickSwing/wingbeat ya son abilities NATIVAS del TD (abilityBasics/
-	-- dante/ + Server/game/abilities/dante.luau) y el motor de input las
-	-- ejecuta por require(module[spell]) ANTES de llegar aqui; este hook solo
-	-- recibe lo que el motor NO resolvio (hechizos custom del loadout).
-
 	if inputState == Enum.UserInputState.Begin then
 		if isCasting then return end
 

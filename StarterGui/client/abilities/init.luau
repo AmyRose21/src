@@ -22,19 +22,13 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                 if v55 == v3 then
                         local v56 = v15.findCurrentCharacter(v3, v12)
                         local l_v7_FirstChild_0 = v7:FindFirstChild(v3.Name) -- Carpeta del jugador en DisplayPlayers
-                        -- [SESION 17 — PURSUITCORE] Guard: rigs PursuitCore (Dante,
-                        -- R15) no tienen las carpetas R6 arm/leg/head/torso del TD.
-                        -- Antes los WaitForChild se colgaban para siempre y mataban
-                        -- todo el cableado de habilidades del cliente. Con guard:
-                        -- Dante no usa el HUD de habilidades TD (lo maneja su propio
-                        -- sistema, abilityBasics/init salta "dante"), el resto sigue.
                         local v58 = {
-                                arm1 = v3:FindFirstChild("arm1"),
-                                arm2 = v3:FindFirstChild("arm2"),
-                                leg1 = v3:FindFirstChild("leg1"),
-                                leg2 = v3:FindFirstChild("leg2"),
-                                head = v3:FindFirstChild("head"),
-                                torso = v3:FindFirstChild("torso")
+                                arm1 = v3:WaitForChild("arm1"),
+                                arm2 = v3:WaitForChild("arm2"),
+                                leg1 = v3:WaitForChild("leg1"),
+                                leg2 = v3:WaitForChild("leg2"),
+                                head = v3:WaitForChild("head"),
+                                torso = v3:WaitForChild("torso")
                         }
                         v54:Disconnect()
                         v54 = nil
@@ -725,15 +719,6 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                                 elseif v56 == "blaze" then
                                         v0.setupAbilitySlot("blaze", "Slot1", "fireTornado", "F", "ButtonR2", "blazeFireTornado")
                                         v0.setupAbilitySlot("blaze", "Slot2", "heatWave", "E", "ButtonX", "blazeHeatWave")
-
-                                elseif v56 == "dante" then
-                                        -- [SESION 38 · DANTE NATIVO TD] Botones NATIVOS del HUD: el
-                                        -- motor de input ejecuta los submodulos de abilityBasics/dante
-                                        -- (quickSwing.luau / wingbeat.luau) y el servidor valida en
-                                        -- Server/game/abilities/dante.luau. Iconos: danteQuickSwing /
-                                        -- danteWingbeat en dataStorage (igual que tailsDollFly etc).
-                                        v0.createAbility("quickSwing", "E", "ButtonX", "danteQuickSwing", false, nil, true)
-                                        v0.createAbility("wingbeat", "Q", "ButtonB", "danteWingbeat", false, nil, true)
                                 end
 
                                 v50.setAbilityBasics(script, v7, v6, v8, v56, v1, v3, v5, v4, v58, v15, v16, v17, v34, script, v23, v10, v9, v11, v14, v12, v13, v21, v22, v24, v18, v25, v26, v27, v28, v29, v30, v31, v32, v33, v35, v36, v37, v38, v39, v40, v41)

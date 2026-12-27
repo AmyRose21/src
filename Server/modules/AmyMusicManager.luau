@@ -31,18 +31,18 @@ local MUSIC_CONFIG = {
 	},
 	["knuckles"] = { { id = "rbxassetid://96618865605062", duration = 233, volume = 2, speed = 1 } },
 	["sonic"] = {
-		{ id = "rbxassetid://87523555291212", duration = 234, volume = 4.5, speed = 1 },
+		{ id = "rbxassetid://138538770875614", duration = 360, volume = 4.5, speed = 1 },
 		{ id = "rbxassetid://117549975509619", duration = 360, volume = 4.5, speed = 1 }
 	},
 	["sonic_duo"] = { { id = "rbxassetid://113675931825069", duration = 250, volume = 2, speed = 1 } },
 	["vanilla"] = { { id = "rbxassetid://114559209162778", duration = 218, volume = 2, speed = 1 } },
 	["fiona"] = { { id = "rbxassetid://114559209162778", duration = 218, volume = 2, speed = 1 } },
-	["dante"] = { { id = "rbxassetid://110875410244716", duration = 191, volume = 2, speed = 1 } }, -- Usa música de Blaze (placeholder)
+	["whisper"] = { { id = "rbxassetid://124914914179446", duration = 233, volume = 2, speed = 1 } }, -- Usa música de Blaze (placeholder)
 	["tangle"] = { { id = "rbxassetid://124914914179446", duration = 233, volume = 2, speed = 1 } }, -- Usa música de Blaze (placeholder)
 	["amyspectr"] = { { id = "rbxassetid://97940742545113", duration = 230, volume = 1.2, speed = 1 } },
     ["lilac"] = { { id = "rbxassetid://94385000996942", duration = 220, volume = 1.5, speed = 1 } }
 }
-local SURVIVOR_TAGS = {"sonic", "tails", "knuckles", "eggman", "amy", "cream", "sally", "shadow", "rouge", "metalsonic", "silver", "blaze", "vanilla", "fiona", "whisper", "tangle", "amyspectr", "lilac", "dante"}
+local SURVIVOR_TAGS = {"sonic", "tails", "knuckles", "eggman", "amy", "cream", "sally", "shadow", "rouge", "metalsonic", "silver", "blaze", "vanilla", "fiona", "whisper", "tangle", "amyspectr", "lilac"}
 
 local SUPER_THEMES = {
 	{ id = "rbxassetid://97940742545113", volume = 1.3, speed = 1 },

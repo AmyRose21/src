@@ -177,13 +177,6 @@ function module.setIntroStuff()
             for _, name in pairs(characterNames) do
                 if CollectionService:HasTag(character, name) then
                     local tips = shortcuts.requestTips(name)
-                    -- [FIX SESION 21] Tips nil-safe: si un personaje no tiene
-                    -- tips (nuevo OC sin entrada), usa uno genérico en vez de
-                    -- morir el hilo del intro (eso dejaba canJump=false para
-                    -- siempre: el bug del salto de Dante).
-                    if type(tips) ~= "table" or #tips == 0 then
-                        tips = { "Survive." }
-                    end
                     tipsFrame.Text = tips[math.random(1, #tips)]
                     break
                 end
@@ -195,31 +188,13 @@ function module.setIntroStuff()
                 print(playerCharacter)
                 for _, name in pairs(characterNames) do
                     if CollectionService:HasTag(playerCharacter, name) then
-                        -- [FIX SESION 21] Dummy nil-safe: los personajes de
-                        -- PursuitCore (dante) NO tienen dummy TD en
-                        -- dummies.selection. Antes esta línea lanzaba un error
-                        -- que MATABA el hilo del intro -> introFrame.Visible
-                        -- jamás pasaba a false -> canJump quedaba en false
-                        -- PARA SIEMPRE (Dante no podía saltar). Ahora: sin
-                        -- dummy, ese personaje simplemente no desfila.
-                        local dummyModel = selectionDummy:FindFirstChild(name .. " dummy")
-                        if not dummyModel then
-                            warn("[PursuitCore] intro: sin dummy de selección para '" .. name .. "' (se salta su desfile).")
-                            continue
-                        end
                         local playerTemplate = dummiesFrame.playerTemplate:Clone()
-                        dummyModel = dummyModel:Clone()
+                        local dummyModel = selectionDummy[name .. " dummy"]:Clone()
 						local runSpeed = dataStorage.requestAsset("characters", name, 2)
 						local animNameForIntro = name
 						if animNameForIntro == "amyspectr" then animNameForIntro = "amy" end
 						if animNameForIntro == "sallyspect" then animNameForIntro = "sally" end
                         local runAnimationId = dataStorage.requestAsset("animations", name, "run", 1)
-                        -- [SESION 16] PursuitCore: si el personaje no tiene animacion TD cargada
-                        -- (dante y futuros OC aun sin IDs reales), usa la run por defecto del
-                        -- juego para que su dummy corra en el intro como el resto.
-                        if not runAnimationId or runAnimationId == 0 then
-                                runAnimationId = 136766999330568
-                        end
                         local tweenInfo = dummyLongRunTweenInfo
                         local delayTime = math.random(1, 15) / 10
                         local animationSpeed = 25

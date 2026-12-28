@@ -732,3 +732,32 @@
   CACHE.md (header + §22), LEARNING.md. Verification: scripts/test_s51.py
   30/30 (anchors, markers, +39/-0 diff shape, real compiles) and
   scripts/test_s50.py 113/113 (S50 untouched).
+
+## Session 53 — Part 2 architecture: loadout pool vs native abilities
+
+- **QUESTION**: use the personalization/loadout system for Dante's
+  abilities ("as native", skipping the local-file work)?
+- **KEY FACT (killed the premise, politely)**: even the pure loadout
+  characters (fiona/maria/whisper/tangle) have their SLOT BLOCKS inside the
+  shared abilities/init.luau (682-706) — the loadout system fills slots, it
+  does not create them. You cannot skip that local edit in ANY design.
+- **RECOMMENDATION GIVEN (and why it satisfies her instinct)**: native
+  slots registered with `setupAbilitySlot("dante", ...)` = native default +
+  personalization on top FOR FREE (players can equip pool spells into
+  Dante's slots; icons auto-placed). Logic in NEW files
+  (abilityBasics/dante + Server/game/abilities/dante.luau + 2 handler
+  lines). Dante's own skills stay OUT of the thief pool: pool entry would
+  edit 4 big shared files (thiefAbilities 2754 / SpellThiefGUI 2549 /
+  CharacterLoadoutGUI 1198 / spellThief maps), leak Dante's kit to every
+  survivor, and cannot host rig-specific logic (wings/axe/flight).
+- **LESSON**: when the user proposes an architectural shortcut, verify its
+  central premise in code BEFORE agreeing or refusing — here the "skip the
+  local" premise was false (slots are always local), and the honest answer
+  ("no, but here's the pattern that gives you what you actually want")
+  was better than either blind agreement or a flat no. Also: credit the
+  valid part of her instinct (S47 lesson: external/new files > shared
+  surgery) — setupAbilitySlot native slots IS that philosophy.
+- Recorded the full verified line map of the personalization system
+  (CACHE §23.1) so future sessions don't re-derive it; §23.3 = the Part 2
+  recipe for Dante AND future PursuitCore characters.
+- No code changed this session. Files: CACHE.md (header + §23), LEARNING.md.

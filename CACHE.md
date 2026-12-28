@@ -3,7 +3,10 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 52 — S51: STILL OM CAMERA FOR
+> Last updated: 2026-12-29 (Session 53 — PART 2 ARCHITECTURE DECISION
+> (analysis only, no code): native slots via setupAbilitySlot + logic in NEW
+> files; Dante's skills do NOT ride the thief/loadout pool. See §23. Previous:
+> Session 52 — S51: STILL OM CAMERA FOR
 > PURSUITCORE. The OM camera orbited from the character's HEAD; with Dante
 > that head is the invisible proxy's head, animated by the game animator →
 > up/down camera jitter. Dante (tag in STILL_CAMERA_TAGS or attribute
@@ -1968,3 +1971,94 @@ docs (verified: nothing of her own in it). The local working tree still
 carries the S50 versions of DanteAnimator/DanteMovementDebug (installed by
 her from the S50 zip) — those stay ahead of origin/main until she pushes
 them together with S51.
+
+---
+
+## 23. SESSION 53 (2026-12-29) — PART 2 ARCHITECTURE DECISION (no code)
+
+Question from the owner: for Dante's abilities (Part 2), is it better to use
+the personalization/loadout system ("el thief que ya esta adaptado, le
+coloca su imagen y todo eso") and place them as native abilities, bypassing
+the local-file work?
+
+### 23.1 How the personalization system ACTUALLY works (verified lines)
+
+- Panel: `StarterGui/client/CharacterLoadoutGUI.client.luau` ("PERSONALIZAR
+  HABILIDADES V5 «VACÍO DORADO»", tecla L). Saves `Loadout_<char>_<slot>` to
+  the cloud (SaveGUIConfig remote); mirrors are read at morph time.
+- Dispatcher: `StarterGui/client/abilities/init.luau` 447
+  `setupAbilitySlot(charName, slotKey, defaultName, keybinds, defaultIcon)`:
+  cloud value "Nativa" → create the NATIVE ability (463); anything else →
+  button with the equipped spell's icon (SKILL_ICONS_MAP → dataStorage
+  abilityIcons, 466-475) and the press routes to
+  `_G.CastCustomLoadoutSpell`.
+- Fallback: abilities/init.luau ~270-279 — if the character has no native
+  module for that ability name, EVERY button press falls to
+  CastCustomLoadoutSpell automatically.
+- Cast: `SpellThiefGUI.client.luau` 2357 `_G.CastCustomLoadoutSpell` → tag
+  checks + local cd check + local effects → `SpellThiefRemote:FireServer(
+  "CastStoredSpell", pos, spellName)` → `spellThief.luau` (server):
+  P0 gate (exe banned; allowed if "ladrona" OR the player's Loadout_* attrs
+  contain exactly that spell — [FIX SALLY/LOADOUT] case 2; sally defaults
+  hardcoded case 3) → anti-flood → `thiefAbilities[spellName](player,
+  character, hrp, targetPos, extraArg)` (thiefAbilities.luau, 2754 lines).
+  Cooldowns via ApplyCustomCooldown + SPELL_COOLDOWN_MAP → cooldowns module.
+- SLOT REGISTRATION IS ALWAYS IN THE SHARED LOCAL FILE: even the pure
+  "personalized" characters (fiona/maria/whisper/tangle — router
+  placeholders, abilityBasics/init.luau 104-127 "sin habilidades nativas")
+  have their slot blocks in abilities/init.luau (682-706). The loadout
+  system fills slots; it does not create them.
+
+### 23.2 Decision (recommended to the owner, accepted reasoning)
+
+**Native slots + new files — Dante's own skills do NOT enter the thief pool.**
+Register Dante's slots the amy/sonic way:
+`setupAbilitySlot("dante", "Slot1", "quickSwing", "F", "ButtonR2",
+"danteQuickSwing")` etc. This single pattern gives BOTH:
+1. Native default ("Nativa" → Dante's own ability) for every player, and
+2. the personalization system ON TOP for free — any player can equip pool
+   spells into Dante's slots from the L panel and the system auto-places
+   their icons (exactly what the owner likes about "el sistema").
+- Ability logic in NEW files: `StarterGui/client/abilities/abilityBasics/
+  dante/{init,quickSwing,wingbeat}.luau` + `Server/game/abilities/dante.
+  luau` (+ ~2 entries in the server `abilityHandlers` table,
+  Server/game/abilities/init.luau 21-34/36+) + dante icons in dataStorage
+  (abilityIcons — the owner already replaces dataStorage routinely).
+  Blueprints proven in git history (`git show cd2a5d9^:...` per §9/§12.6).
+
+Why NOT put wingbeat/quickSwing in the thief pool:
+- MORE shared-file surgery, not less: thiefAbilities.luau (2754 lines,
+  server) + spellThief.luau maps (SPELL_COOLDOWN_MAP/SPELL_ICONS/
+  phase tables) + SpellThiefGUI (2549 lines, client effects) +
+  CharacterLoadoutGUI (1198 lines, dante slot config) — vs. 2 small blocks
+  + 2 handler lines for the native path.
+- The shared local slot block is UNAVOIDABLE in both designs (fiona et al.
+  prove it) — the premise "pasar por alto el local" does not hold.
+- Balance: pool spells are equippable by EVERY survivor; Dante's kit would
+  leak to all characters.
+- Rig-specific: Wingbeat (wings via Motor6D + flight velocity + wingbeat*
+  animations from RBX_ANIMSAVES; DoomWings needs tag "flying") and Quick
+  Swing (axe + swing1/swing2 + hit sounds) do not fit the generic proxy-
+  level pool functions without special-casing inside shared files.
+- Blast radius: an error inside thiefAbilities/spellThief breaks custom
+  abilities for EVERYONE; an error in dante.luau breaks only Dante.
+
+### 23.3 Part 2 recipe (for Dante AND future PursuitCore characters)
+
+1. Server: NEW `Server/game/abilities/<char>.luau` (validated, cooldowns
+   via the cooldowns module) + 2 lines in abilityHandlers.
+2. Client: NEW `abilityBasics/<char>/` module with per-ability children
+   (press router requires `abilityBasics[<char>][<abilityName>]`).
+3. Shared minimal edits: Dante block in abilities/init.luau slot section
+   (~4 lines, fiona-style), router entry in abilityBasics/init.luau (~3
+   lines), dataStorage abilityIcons + abilityAnimations entries.
+4. Rig-specific: wing flight via tag "flying" (DoomWings engine animates
+   wings — Client/LocalScript.client.luau); wingbeat*/swing* sequences are
+   already in Studio's RBX_ANIMSAVES.dante (owner must publish them and put
+   the ids in dataStorage.animations.dante when we get there).
+5. Icons: dante's own in dataStorage.abilityIcons (equipped pool spells
+   already have icons).
+
+Delivery pattern stays: zip with only modified/created files + docs; user
+installs into the known folders (StarterGui > client for the abilityBasics
+module, ServerScriptService > game > abilities for the server module).

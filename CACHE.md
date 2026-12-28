@@ -3,9 +3,17 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-28 (Session 47 — DANTE POSE T DEFINITIVE FIX: external
-> animator DanteAnimator, no more paste-into-rig installs). Previous: S46
-> animations, S40–S45 movement/jump saga.
+> Last updated: 2026-12-29 (Session 50 — REAL MODEL CARD: the owner's Studio
+> dump of Workspace.characters.dante (§20) — AnimSaves hold the original
+> animations; rig Animate is an EMPTY stub; HipHeight 2.2 vs tall leg meshes
+> → measurement command shipped. Docs only, no code). Previous delivery:
+> Session 49 — S49: JUMPS + BODY COLLISION. Normal
+> jump → "jump" detected by the Humanoid jump EVENT (0.05 s fade, 0.3 s
+> minimum); sprint jump → "fall"; sprintJump state removed; rig parts'
+> CanCollide now reverted ON THE CLIENT too. Files: DanteAnimator +
+> DanteMovementDebug only). Previous: S48 animation map
+> (EXPLICACION_ANIMACION_DANTE.md), S47 external animator, S46 animations,
+> S40–S45 movement/jump saga.
 > FORMAT CONTINUITY: numbered sections; append new sections per session, do not
 > delete old ones.
 
@@ -60,8 +68,12 @@
   The user's Studio model is `Workspace.characters.Dante` — in code use
   `dante`. (morphs has a case-insensitive fallback, but tags/dataStorage keys
   are case-sensitive: keep lowercase.)
-- Files count at HEAD: 458. Per service: Client 14, ReplicatedStorage 41,
-  Server 175, StarterGui 200, Workspace 28.
+- Files count at HEAD `771eec9`: 472 tracked (S48 recount; it was 458 at
+  Session 39 before the S46/S47 files were added; 473 once S48's
+  EXPLICACION_ANIMACION_DANTE.md is committed). Per service: Client 14,
+  ReplicatedStorage 43, Server 176, StarterGui 202, Workspace 27, plus root
+  files (CACHE.md, LEARNING.md, EXPLICACION_ANIMACION_DANTE.md,
+  GUIA_INSTALACION_S41/42/43/45/46/47.md, .gitattributes, src.rar).
 - Many scripts are **owner-gated** by hardcoded username (`AmyRose_Dm0`
   UserId 9052988857 = game owner, `SonicTheHedgehog_Dm0`, `SophiaTH_Dm0`,
   `AmigaRoblox1234`, `Galletita_rrellena`, `Manuel_Patrick431`, `wxaa_flire`)
@@ -1472,3 +1484,323 @@ StarterGui > client. T-pose should be gone with ZERO rig edits.
   diagnostics are the next step.
 - downed/crawl ids are still PursuitCore's (MUERTA warnings expected until
   the owner re-uploads those two; sibling fallback keeps Dante animated).
+
+---
+
+## 18. SESSION 48 (2026-12-28) — DANTE ANIMATION MAP (verified line index)
+
+> NOTE (S49): the DanteAnimator line numbers in §18.2 belong to the S47
+> file. For the CURRENT file (S49, 963 lines) see §19.4 and
+> EXPLICACION_ANIMACION_DANTE.md (re-verified by scripts/test_s49.py).
+
+User request: "necesito una explicación donde de todos los archivos se
+maneja la animación de Dante" — WHERE, among all files, Dante's animation is
+handled. Pure explanation task: NO code was changed. Everything below was
+re-verified by reading the files at HEAD `771eec9` (same commit S47 shipped
+in; origin/main == HEAD, no newer commits).
+
+### 18.1 The 3-file answer (memorize this)
+
+| Question | File | Studio location |
+|---|---|---|
+| WHO animates (engine) | `StarterGui/client/DanteAnimator.client.luau` (852 lines, S47) | StarterGui > client > DanteAnimator (LocalScript) |
+| WHICH ids | `StarterGui/client/dataStorage.luau` → `dataTable.animations.dante` (lines 1426-1442) | StarterGui > client > dataStorage (ModuleScript) |
+| HOW the body reaches the player | `Server/game/morphs.server.luau` Dante ATTACH block (454-725) | ServerScriptService > game > morphs |
+| Backup engine (optional, in-rig) | `Workspace/characters/Dante/DanteAnimate.client.luau` (664 lines, S46, `rig = script.Parent`) | pasted inside the rig (ServerStorage.characters.Dante at runtime) |
+
+User rule of thumb: change an id → edit dataStorage only; change WHEN a state
+plays → edit DanteAnimator only; morphs is never touched for animation.
+
+### 18.2 DanteAnimator.client.luau — verified function index (S47)
+
+- 74-86 DEFAULT_IDS (owner-uploaded ids; crawl/downed marked old PursuitCore)
+- 89-92 STATE_KEYS (11: idle walk run jump sprintJump fall crawl downed die
+  stunned grabbed) · 94-105 FALLBACK_STATE · 107-119 TRACK_PRIORITY
+- 130-169 animationIdFromDrawer (4 dump drawer formats)
+- 211-248 harvestDataStorage — line 230
+  `ds.requestAsset("animations","dante")`; uses ONLY [1] of each key
+  (downed[1]→downed, downed[2]→crawl, dead[1]→die, optional sprintJump)
+- 250-266 harvestDrawers (Animate_Drawers / Animate) · 269-278
+  buildSessionCandidates (order dataStorage > cajon > default)
+- 281-301 loadTrack (LoadAnimation on the RIG's Animator, cache, warn once)
+- 303-317 pickTracks · 325-336 resolveLiveFallback · 338-397 validateTracks
+  (Length==0 → next live candidate, hot swap; none live → sibling state)
+- 399-417 reportSummary → console `[DANTE-ANIMATOR] S47 externo activo
+  (<label>). idle:dataStorage, ...` (`MUERTA(id)` after live check)
+- 422-445 findProxyCharacter / refreshProxyMode (reads PlayerGui.stats)
+- 447-462 setCurrentState (Stop/Play 0.15 fade, publishes rig.DanteAnimState)
+- 476-545 computeState — priority: die (tag dead / health<=0) > crawl (downed
+  + moving) > downed > stunned > grabbed > Freefall→fall > Jumping→
+  sprintJump if stats.isRunning else jump > Climbing/Swimming→walk > moving:
+  run if isRunning or speed>walkingSpeed+4 else walk > idle; loose rig → idle
+- 565-619 ONE global Heartbeat, 10 Hz per session; dataStorage retry ≤150
+  ticks (15 s); revalidation at ticks 25 and 60
+- 645-762 startSession (≤5 s Humanoid/Animator wait, 2 s internal-animator
+  coexistence check lines 701-735, publishes rig.DanteAnimateBuild="S47-ext")
+- 767-816 own-character watch (tag "dante" → child "DanteRig", 45 s)
+- 823-850 selection dummy watch (Model "dante dummy" in Workspace → idle only)
+
+### 18.3 Supporting files (role in animation only)
+
+- `StarterGui/client/animator/animationTables.luau` 41-46 & 107-108 — land=0
+  guard (game animator, invisible proxy).
+- `StarterGui/client/animator/init.luau` 15-18 captures player.Character;
+  61-79 morphed handler loads `animations.<char>` on the PROXY Animator —
+  never animates DanteRig.
+- `StarterGui/client/DanteMovementDebug.client.luau` 105 SCRIPT_BUILD="S47";
+  1044-1068 panel "Anim" row + "SIN ANIMADOR" alert.
+- `StarterGui/client/DanteInstallCheck.client.luau` 122-126 checks
+  `animations.dante` exists in dataStorage.
+- `Server/global/RigConverter.server.luau` 49-71 anti-R15 bypass (keeps the
+  visible body alive; not animation).
+- `StarterGui/client/selection/init.luau` 242-265 setSelectionDummy clones
+  "dante dummy" into Workspace (preview → animated by DanteAnimator).
+- `morphs.server.luau`: 44 name list · 233 resolveDanteRig · 254
+  findDanteAnimateTemplate · 367-377 clone · 454-522 stats + tags ·
+  **524-548 block [2]: rig child "Animate" → renamed "Animate_Drawers" +
+  Enabled=false; enables/clones "DanteAnimate"** · 624-630 parent as
+  "DanteRig" + NativeRigWeld · 661-688 proxy HipHeight.
+
+### 18.4 NOT animators (do not confuse)
+
+- `ReplicatedStorage/dummies/selection/dante dummy/Animate.client.luau` =
+  115-byte decompiled stub ("Decompiling is disabled") — does nothing.
+- Pasting code into the rig's old "Animate" never works (auto-renamed +
+  disabled by morphs block [2]).
+
+### 18.5 S48 delivery (zip — only modified/created files; no code)
+
+- EXPLICACION_ANIMACION_DANTE.md (NEW, Spanish, user-facing explanation)
+- CACHE.md + LEARNING.md (docs, always included)
+
+Verification: every line range in §18 and in the explanation was read
+directly from the files at HEAD (not copied from memory); HEAD vs
+origin/main identical (`771eec9`); `git status` clean before edits.
+
+---
+
+## 19. SESSION 49 (2026-12-29) — S49: JUMPS + CLIENT-SIDE BODY COLLISION
+
+User report (two problems):
+(a) "la animación jump no se reproduce a veces; hace la de sprint jump en un
+salto normal, y en los sprint debería usar la animación fall";
+(b) "se siente que el hip de Dante no es suficiente: al caminar el modelo se
+mueve un poco de lado a cada paso; en escalones se atranca con pequeñas
+inclinaciones y se desliza lento; no pasa con los personajes normales de TD".
+
+### 19.1 Root causes found in code (HEAD `771eec9` before the fix)
+
+1. **isRunning is a KEY state, not a movement state.** TD sets
+   `stats.isRunning = true` on the "run" action press and `false` on release
+   (`StarterGui/client/animator/movement.luau` 97-110), or toggles it in
+   toggle mode (113-125) — regardless of whether the player moves. The
+   S47 DanteAnimator classified a jump as "sprintJump" from `isRunning`
+   ALONE (old computeState Jumping branch) → a standing jump with Shift
+   held (or sprint toggled on) was treated as a sprint jump.
+2. **"sprintJump" had no animation of its own**: dataStorage has no key, so
+   candidates fell to drawers, then DEFAULT_IDS.sprintJump = the JUMP id.
+   So sprint jump and normal jump shared one track.
+3. **Jump was polled, not event-driven**: computeState runs at 10 Hz with a
+   0.15 s fade-in; the engine's Jumping state is short (~0.3 s at JumpPower
+   60, shorter on a quick tap) → the jump animation often showed for a
+   fraction of its fade. TD's own animator reacts to `humanoid.Jumping`
+   with `jump:Play(0.05)` (`animator/init.luau` 231-240, bound at 351).
+4. **Rig collision was only reverted on the SERVER.** morphs [3]
+   (morphs.server.luau 550-572) and DanteDebug.server (192-200) set/keep
+   CanCollide=false; the CLIENT (physics owner of the character) only
+   ALERTED (old DanteMovementDebug 527-531 "COLISION ON ..."). Roblox's
+   Humanoid can re-enable limb collision on the simulating client; the
+   server never sees those flips. A colliding rig foot/leg at floor level
+   explains the per-step sideways nudge and the stair catches. (HYPOTHESIS
+   at runtime — cannot be reproduced in the sandbox; S49 ships the fix
+   AND the proof: the new alert fires when it happens.)
+
+### 19.2 The S49 fix — 2 client files (StarterGui > client, proven install path)
+
+`StarterGui/client/DanteAnimator.client.luau` → BUILD "S49" (963 lines):
+- STATE "sprintJump" REMOVED from DEFAULT_IDS / STATE_KEYS /
+  FALLBACK_STATE / TRACK_PRIORITY / DRAWER_ALIASES / harvestDataStorage.
+  A `sprintJump` key in dataStorage is ignored (harmless if present).
+- `isReallyRunning(session)` (499-507): stats.isRunning == true AND
+  horizontal speed > walkingSpeed + 4 (same threshold as the run state).
+- `computeState` (515-600): Freefall → "jump" while a NORMAL jump is younger
+  than JUMP_MIN_TIME (0.3 s), else "fall"; Jumping → "fall" if really
+  running else "jump" (registered once per jump via `noteJump`; cleared on
+  the ground and on Landed).
+- EVENT path: `onProxyStateChanged` (621-637) on the proxy Humanoid's
+  StateChanged: Jumping → noteJump + setCurrentState immediately (pcall);
+  Landed → clear. `bindProxyState` (641-658) keeps the connection on the
+  current proxy Humanoid (called from the Heartbeat re-read and from
+  startSession; disconnected in stopSession). Handler ignores events until
+  session.ready.
+- `FADE_IN = { jump = 0.05 }` (106-108); `setCurrentState` uses
+  `Play(FADE_IN[state] or 0.15)` (478).
+- Physics untouched: no JumpPower/WalkSpeed/SetStateEnabled writes.
+
+`StarterGui/client/DanteMovementDebug.client.luau` → SCRIPT_BUILD "S49":
+- Rig part CanCollide listener (533-568) now SETS CanCollide=false on the
+  client (pcall), counts reverts and alerts (throttled 3 s):
+  "COLISION ON en parte del rig '<name>' -> desactivada en cliente [S49] (N reversiones...)".
+- `RunService.Stepped` sweep (570-580) over all rig BaseParts before each
+  physics step (belt and braces for deferred signal scheduling).
+- Install hints "zip S47" → "zip S49"; Anim row comment generic.
+
+### 19.3 Decision record (what was NOT done, and why)
+
+- Collision groups for the rig (bulletproof vs CanCollide flips): REJECTED —
+  RaycastParams/OverlapParams have a CollisionGroup filter; a group that
+  does not collide with "Default" could make attack hitboxes miss Dante's
+  body (TD hit detection uses GetPartsInPart/raycasts). Not verifiable here.
+- HipHeight knob: NOT added. The proxy's HipHeight (1.7) is within 0.05 of
+  what RigConverter gives a normal character (amy 1.75, default 1.75; sonic
+  1.9), so HipHeight alone cannot explain "normal TD characters don't do
+  this"; the rig is the difference. If the wobble persists WITHOUT the new
+  collision alerts, the next suspect is Root-joint translation in the
+  user's walk animation (fix would be a per-frame root translation lock).
+- `morphs.server.luau` NOT changed (user is R15; see open item below).
+- `dataStorage.luau` NOT shipped: its S46 comment still mentions the
+  optional `sprintJump` key (now ignored). Shipping it risks overwriting
+  the owner's own unpushed id edits; documented instead.
+- Internal `Workspace/characters/Dante/DanteAnimate.client.luau` (S46) NOT
+  changed: it still has the old sprintJump logic. The user does not have
+  it installed; the external animator stands down if a working internal one
+  appears — so installing it would bring the old jump behaviour back
+  (told the user in the guide).
+
+### 19.4 DanteAnimator S49 line index (current)
+
+70 header end · 86-97 DEFAULT_IDS · 103 JUMP_MIN_TIME · 106-108 FADE_IN ·
+112-115 STATE_KEYS (10 states) · 117-127 FALLBACK_STATE · 129-140
+TRACK_PRIORITY · 143-145 DRAWER_ALIASES · 150-189 animationIdFromDrawer ·
+231-267 harvestDataStorage (250 requestAsset) · 269-285 harvestDrawers ·
+288-297 buildSessionCandidates · 300-320 loadTrack · 322-336 pickTracks ·
+344-355 resolveLiveFallback · 357-416 validateTracks · 418-436
+reportSummary · 441-450 findProxyCharacter · 452-464 refreshProxyMode ·
+466-482 setCurrentState · 486-494 horizontalSpeed · 499-507 isReallyRunning
+· 510-513 noteJump · 515-600 computeState · 604-614 refreshCurrentTrack ·
+621-637 onProxyStateChanged · 641-658 bindProxyState · 664-718 Heartbeat ·
+722-749 stopSession · 751-873 startSession · 878-896 engageRigWatch ·
+898-918 watchCharacter · 934-961 dummy watch.
+
+### 19.5 Verification performed (scripts/test_s49.py — 119/119 green)
+
+- REAL syntax check: official Luau compiler 0.680 (`luau-compile --binary`)
+  on both edited files → exit 0 (baseline origin/main files also compile).
+  `luau-analyze --mode=nonstrict`: only "Unknown type 'AnimationTrack'/'Model'"
+  (Roblox types not declared in the sandbox) — no new diagnostics.
+- 81 line anchors (both edited files + the untouched Dante files) match.
+- Content markers: S49 changes present; no `"sprintJump"` in code lines;
+  S42-S47 fix markers still present (RIG_PUPPET_DISABLE, forcePuppetPhysics,
+  JUMP_BLOCKED, DanteMorphsBuild, fallback sprint, monitorStartedAt,
+  Length==0 validation, dante dummy, DanteAnimState).
+- Regression: morphs, DanteDebug.server, RigConverter, dataStorage,
+  animationTables, animator/init, DanteInstallCheck, selection/init, the
+  internal DanteAnimate and the dummy stub are byte-identical to origin/main.
+- NOT verifiable here (needs the live game): the runtime effect of both
+  fixes. The guide tells the user exactly what to look for.
+
+### 19.6 S49 delivery (zip — only modified/created files)
+
+- StarterGui/client/DanteAnimator.client.luau (S49)
+- StarterGui/client/DanteMovementDebug.client.luau (S49)
+- GUIA_INSTALACION_S49.md · EXPLICACION_ANIMACION_DANTE.md (updated to S49
+  line numbers + §9 body/physics) · CACHE.md · LEARNING.md
+
+### 19.7 Open items
+
+- **Runtime confirmation from the user**: jump feel (cases 1-4 in the guide)
+  and whether the "COLISION ON ... desactivada en cliente [S49]" alert
+  appears while walking/on stairs (proof that the engine was colliding the
+  body). If the sideways wobble persists without alerts → investigate the
+  walk animation's hip motion next.
+- **SUSPECTED latent bug (R6 avatars only — untested, NOT changed)**: the
+  R6 branch of the HipHeight formula uses `feetOffset - 1.0` (morphs 678-681,
+  mirrored in DanteMovementDebug ~562 and DanteDebug.server 145). In R6 the
+  default HipHeight is 0 with the legs ON the ground, i.e. HRP centre =
+  3 + HipHeight, so the correct value looks like `feetOffset - 3.0` (the
+  original v1 that S41 "fixed"). The owner is R15 so it never fired. If an
+  R6 player reports Dante floating ~2 studs, this is the first thing to
+  test (change the three places together).
+- Internal DanteAnimate (S46) diverges from the external animator in jump
+  logic (intentional, documented).
+- dataStorage comment about the optional `sprintJump` key is stale (harmless).
+
+---
+
+## 20. SESSION 50 (2026-12-29) — REAL MODEL CARD (owner's Studio dump of the rig)
+
+The owner pasted a full inspector dump of `Workspace.characters.dante`.
+Until now the rig was invisible to the repo (Studio-only). FACTS (owner
+data, not inferred):
+
+- Model "dante" (lowercase), PrimaryPart HumanoidRootPart, 12,498 descendants.
+  R15 custom MeshParts + extras: Tail, WingLeft, WingRight, FuelAttach, Face
+  (1.4 invisible cube), Hurtbox (3x6x3, CanCollide in the model), Weapon.
+- Humanoid: Health/MaxHealth 165, WalkSpeed 30, JumpPower 60, JumpHeight 7.2,
+  HipHeight 2.2, AutoRotate true, BreakJointsOnDeath false, DisplayDistanceType
+  None, HealthDisplayType DisplayWhenDamaged.
+- HumanoidRootPart 1.34 x 0.96 x 0.85, invisible, **Anchored = true** (edit
+  mode). → morph block [3] un-anchors every rig part (morphs line 560) and
+  block [6] disables the Hurtbox collision (line 639): both already handled.
+- Joint names: RootJoint (HRP→LowerTorso), Neck, UpperTorso
+  (LowerTorso→UpperTorso), Left/Right Shoulder/Elbow/Wrist, Left/Right
+  Hip/Knee (NO ankle joints), plus Tail, WingLeft, WingRight, FuelAttach,
+  Weapon (RightHand→Weapon). Animations published from this rig reference
+  these names (not Roblox's "Root"/"Waist").
+- Sizes: Head 1.54x1.47x1.52 · UpperTorso 1.23x1.31x0.87 · LowerTorso
+  1.55x1.08x1.00 · arms upper 1.29 / lower 1.24 / hands 0.71 · legs upper
+  0.90x1.49x0.89, lower 1.02x2.34x1.14 · Tail 1.53x2.38x2.33 · wings
+  2.04x1.31x0.88 · Weapon part 0.23x3.80x0.23 (axes axe2..axe11,
+  HerosbladeGuitar, Blade + fire/trail FX; sounds Swing1/2, uppercut, shriek,
+  Hit) · HRP.Leap + HRP.Indicator sounds · footsteps in FeetAttach ·
+  UsernameLabel BillboardGui inside Head.
+- `Stats` folder inside the rig (PursuitCore system, unused by TD):
+  WalkSpeed 16, RunSpeed 30, Sprinting true, DisableHeadRot, StunTime 0,
+  DamageSpeed 0, IFrames 0, Carry nil, Variables/WingbeatJump false,
+  Variables/WingbeatReady false, Cooldowns/Wingbeat -0.1, Cooldowns/Quick
+  Swing -0.1.
+- **The rig's `Animate` LocalScript is EMPTY** (2 comment lines from the
+  save-instance tool). → the S46/S47 "cajones / Animate_Drawers" id source
+  is ALWAYS EMPTY for this rig; dataStorage.animations.dante is the only
+  real id source (defaults as last resort). The dump tool's "T-pose cause =
+  empty Animate" was already solved by the S47 external animator.
+- **AnimSaves → `ServerStorage.RBX_ANIMSAVES.dante`** holds the ORIGINAL
+  KeyframeSequences: dante_idle, dante_walk, dante_runwip, dantejump,
+  dantefall, dante_DIE, dante_downidle, wingbeatprepare, wingbeatleap,
+  wingbeathit, swing1, swing2, 507765644_Climb. The owner already published
+  most (the dataStorage ids). NOT yet published: `dante_downidle` → publish
+  it and put the id in `downed = { id, id }` (no separate crawl animation
+  exists in the rig) → removes the last `MUERTA` warnings.
+  wingbeat*/swing* are for Part 2 (abilities), already in the place file.
+
+### 20.1 The "hip not enough" question — new angle
+
+Leg meshes are 1.49 + 2.34 studs tall while HipHeight is 2.2. That does NOT
+prove the feet sink (the boxes may be angled/bent legs); it must be
+measured. Shipped a Studio command-bar snippet (EXPLICACION §10, compiled
+with luau-compile) that prints the model's HipHeight vs the real one
+(HRP centre − lowest leg/foot mesh corner − HRP half height, legs/feet only
+so the Tail is ignored). If real > 2.2 → set it on the rig's Humanoid in
+Studio; morphs recomputes the proxy from `rigHumanoid.HipHeight` at every
+morph (feetOffset = Hip + HRP.Y/2, line 670) — no script change needed.
+Note: with HRP.Y = 0.96 the proxy value is 2.2 + 0.48 − 1.0 = 1.68 (the
+S41 note said 2.7/1.7 with HRP.Y 1.0; the code uses the live size).
+
+### 20.2 Things to watch (no code change made)
+
+- Face / Weapon sub-parts: block [3] un-anchors ALL rig parts. If any of
+  them is only parented (no WeldConstraint/Motor6D path to the root) it will
+  fall at runtime. Not reported by the owner → probably welded. If
+  something of the axe/face ever "falls off", add a defensive weld in the
+  morph for parts with no joint path to the root.
+- UsernameLabel BillboardGui in Head = PursuitCore name tag; if a floating
+  name shows over Dante, hide/remove it.
+- Stats folder inside the rig is inert in TD (TD reads PlayerGui.stats).
+- PursuitCore sounds (Leap, Indicator, footsteps) are inert (no code).
+
+### 20.3 S50 delivery (docs only — zip rebuilt with the current docs)
+
+- EXPLICACION_ANIMACION_DANTE.md (§10 model card + measurement command,
+  AnimSaves note, "Animate is empty" note) · CACHE.md · LEARNING.md.
+  The S49 zip (Dante_S49_Saltos_y_Cuerpo.zip) was rebuilt so its docs are
+  the current ones; the two S49 scripts are unchanged.

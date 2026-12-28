@@ -560,3 +560,116 @@
   byte-identical regression of S42-S46 files vs origin/main).
 - **User install check**: console "[DANTE-ANIMATOR] S47 externo activo
   (jugador ...). idle:dataStorage, ..." + panel "Anim: idle · S47-ext".
+
+## Session 48 — S48: "where is Dante's animation handled" (explanation only)
+
+- **REQUEST**: user asked for an explanation of WHERE, among all files,
+  Dante's animation is handled (pure explanation; no code change).
+- **PROCESS (Golden Rules 1,3)**: fresh clone → HEAD `771eec9` == the S47
+  commit == origin/main (nothing newer) → so the CACHE from S47 was still
+  current; per Rule 3 I only RE-READ the Dante animation files instead of
+  re-scanning the whole repo, and verified every line number before quoting
+  it (never quote a line range from memory).
+- **THE ANSWER (3 files)**: WHO animates =
+  `StarterGui/client/DanteAnimator.client.luau` (S47 external, 852 lines);
+  WHICH ids = `StarterGui/client/dataStorage.luau` `animations.dante`
+  (lines 1426-1442); HOW the body gets into the player =
+  `Server/game/morphs.server.luau` ATTACH block (454-725, block [2] lines
+  524-548 renames the old Animate → Animate_Drawers + disabled). Backup
+  in-rig engine = `Workspace/characters/Dante/DanteAnimate.client.luau`
+  (S46). Full verified index in CACHE.md §18.
+- **KEY FACTS re-confirmed in code**: dataStorage.animations.dante has TWO
+  readers — the game animator (animator/init.luau line 69, for the
+  INVISIBLE proxy; needs the land=0 guard in animationTables.luau) and
+  DanteAnimator (harvestDataStorage line 211-248, for the VISIBLE rig;
+  uses only [1] of each key, downed[2] = crawl, optional sprintJump). The
+  rig itself (MeshParts/Humanoid/Motor6Ds) and the uploaded animations are
+  NOT in the repo — Studio + Roblox only.
+- **ACCURACY LESSON**: when a claim cannot be verified from the sandbox
+  (e.g. "ids X/Y are dead because of foreign ownership") attribute it to
+  its source (script comment / previous session record) instead of stating
+  it as freshly verified. I corrected the explanation doc twice for this.
+- **CACHE HYGIENE**: fixed the stale file count (458 → 472 at HEAD, per
+  service recount) while appending §18 — old sections are kept, only the
+  header "Last updated" and the count fact were edited.
+- Files touched: EXPLICACION_ANIMACION_DANTE.md (NEW, Spanish), CACHE.md
+  (header, §3 count, §18), LEARNING.md (this entry). No .luau file changed.
+- Verification: all cited line ranges read directly from HEAD files; HEAD
+  == origin/main; zip contains only the 3 doc files. `scripts/test_s48.py`
+  (76 anchors: file + line + expected substring) = 76/76 green. It CAUGHT
+  a real error in my first draft (I wrote the dante table ends at 1441; it
+  ends at 1442 — I had counted from a partial printout). Lesson: ALWAYS
+  machine-check every quoted line number before delivering a document
+  that cites them.
+
+## Session 49 — S49: jump animation (normal vs sprint) + body collision on the client
+
+- **REPORT**: (a) normal jump sometimes shows the sprint-jump animation and
+  the jump animation "doesn't play"; sprint jumps should use `fall`.
+  (b) "hip still not enough": sideways nudge every walking step, tilts +
+  slow sliding on stairs; normal TD characters don't do it.
+- **ROOT CAUSES (read in code, not guessed)**: (1) TD's `isRunning` is a KEY
+  state (set on Shift press / toggle, `animator/movement.luau` 97-125), so
+  the S47 animator treated a standing jump with Shift held as a sprint jump;
+  (2) `sprintJump` had no id of its own (fell back to the jump id);
+  (3) jump was detected by 10 Hz polling + 0.15 s fade while TD's animator
+  uses the `humanoid.Jumping` EVENT + `jump:Play(0.05)`; (4) rig-part
+  collision was only reverted on the SERVER — the client (physics owner)
+  merely alerted, and the server cannot see engine flips made client-side.
+- **FIX**: DanteAnimator S49 — sprintJump state removed; Jumping → "fall"
+  only if `isReallyRunning` (isRunning AND speed > walk+4) else "jump";
+  jump via StateChanged event + 0.05 s fade + 0.3 s minimum; DanteMovement
+  Debug S49 — CanCollide=false enforced on the client (listener + Stepped
+  sweep, throttled alert that doubles as proof for the user).
+- **NEW TOOL (big win)**: the official Luau compiler runs in this sandbox
+  (`curl` the `luau-ubuntu.zip` asset from github.com/luau-lang/luau
+  releases into /tmp/luau; `luau-compile --binary <file>` = real syntax
+  check, `luau-analyze --mode=nonstrict` = lint). Use it for EVERY .luau
+  edit from now on instead of hand-written balance counters. Note: /tmp is
+  wiped between sessions — re-download. GitHub API is rate-limited; download
+  the asset URL directly.
+- **DECISIONS**: no collision groups for the rig (RaycastParams/
+  OverlapParams group filtering could make attacks miss Dante — cannot
+  verify); no HipHeight knob (proxy Hip 1.7 ≈ normal TD 1.75, so it is not
+  the difference; the rig is); did not ship dataStorage (owner edits it);
+  did not touch morphs (R6 formula suspicion recorded in CACHE §19.7).
+- **MISTAKES CAUGHT BY MY OWN TESTS THIS SESSION**: (a) my test expected 2
+  `forcePuppetPhysics()` occurrences — there are 3 (def + 2 calls): count
+  before asserting; (b) a comment mentioning the removed state tripped the
+  "no sprintJump" marker → markers must ignore comment lines when a name is
+  removed from code but explained in comments.
+- **HONESTY**: both runtime effects are unverified here (no Roblox). The
+  guide lists exactly what the user must observe; the collision alert is
+  the built-in proof. Say this plainly in the reply.
+- Files touched: StarterGui/client/DanteAnimator.client.luau (S49),
+  StarterGui/client/DanteMovementDebug.client.luau (S49),
+  GUIA_INSTALACION_S49.md (NEW), EXPLICACION_ANIMACION_DANTE.md (updated
+  to S49 lines + §9), CACHE.md (header, §18 note, §19), LEARNING.md.
+- Verification: scripts/test_s49.py 119/119 (81 anchors, 24 markers, line
+  count, stub, 10 byte-identical regressions, 2 real compiles).
+
+## Session 50 — S50: the owner's Studio dump of the real Dante model
+
+- **INPUT**: full inspector dump of `Workspace.characters.dante` (model,
+  humanoid values, joints, part sizes, Stats folder, AnimSaves list, weapon,
+  sounds). First time the rig is visible to the repo work.
+- **CONFIRMED**: rig = Model "dante" with its own Humanoid (resolveDanteRig
+  case B); health 165, walk 16 / run 30 spec; Hurtbox 3x6x3; anchored HRP
+  in edit mode (morph line 560 un-anchors; Hurtbox collision off at 639).
+- **NEW FACTS**: (1) the rig's Animate is an EMPTY stub → the drawers id
+  source is always empty for this rig; (2) the ORIGINAL animations live in
+  `ServerStorage.RBX_ANIMSAVES.dante` as KeyframeSequences → the owner can
+  publish `dante_downidle` to replace the dead PursuitCore `downed` ids;
+  wingbeat*/swing* sequences exist for Part 2; (3) joint names are custom
+  (RootJoint, UpperTorso, no ankles) — animations must come from THIS rig;
+  (4) HRP is 1.34x0.96x0.85 → proxy Hip = 1.68 (not 1.7).
+- **JUDGEMENT CALL**: leg meshes (1.49 + 2.34 tall) vs HipHeight 2.2 could
+  mean the hip is short — but angled legs give the same boxes. Did NOT
+  change any number; shipped a Studio measurement command (compiled with
+  luau-compile) and the rule "set it on the model; morphs follows".
+- **LESSON**: when the user hands over a data dump, cross-check EVERY
+  assumption in the cache against it (the S41 "HRP Size.Y 1.0 → 1.7" example
+  was off; the drawers source was moot). Record owner-provided facts in a
+  dedicated cache section, labeled as owner data vs inference.
+- Files touched: EXPLICACION_ANIMACION_DANTE.md, CACHE.md (header, §20),
+  LEARNING.md. No .luau changed; test_s49.py still 119/119.

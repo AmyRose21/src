@@ -31,6 +31,11 @@ local replication = require(serverScript:FindFirstChild("replication"))
 local isStudio = RunService:IsStudio()
 local morphsRemote = remotes:WaitForChild("morphs")
 
+-- [S45] build visible: el debug del cliente compara este atributo con su
+-- propia version y avisa si hay archivos de Dante mezclados (cliente nuevo
+-- + morphs viejo = guardianes de servidor desactivados sin darse cuenta).
+workspace:SetAttribute("DanteMorphsBuild", "S45")
+
 local characterNames = {
         "sonicexe", "kolossos", "tailsdoll",
         "tails", "knuckles", "eggman", "amy",
@@ -580,6 +585,30 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
                 rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
                 rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, false)
+                -- [S44] FIN DEL "CAMINA PERO NO SALTA": el ChangeState(Physics) del
+                -- servidor NO pega en un ensamblaje simulado por el CLIENTE (la
+                -- maquina de estados del rig vive donde la fisica). Si el Humanoid
+                -- del rig queda en Running, SU fuerza de mantenerse de pie ancla en Y
+                -- el ensamblaje entero (proxy + rig soldados) y mata el salto del
+                -- proxy aunque JumpPower sea 60 y el estado entre en Jumping con
+                -- velY -0.0. Se desactivan tambien los estados de apoyo/salto (un
+                -- titere no corre ni salta). Lo que de verdad pega es el mismo
+                -- bloque EN CLIENTE (DanteMovementDebug S44); esto cubre cualquier
+                -- momento en que el servidor simule (cutscenes) y fija el contrato
+                -- del titere.
+                for _, rigState in ipairs({
+                        Enum.HumanoidStateType.Running,
+                        Enum.HumanoidStateType.RunningNoPhysics,
+                        Enum.HumanoidStateType.StrafingNoPhysics,
+                        Enum.HumanoidStateType.GettingUp,
+                        Enum.HumanoidStateType.Jumping,
+                        Enum.HumanoidStateType.Freefall,
+                        Enum.HumanoidStateType.Landed,
+                        Enum.HumanoidStateType.Seated,
+                        Enum.HumanoidStateType.Swimming,
+                }) do
+                        rigHumanoid:SetStateEnabled(rigState, false)
+                end
                 pcall(function()
                         rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
                 end)
@@ -682,9 +711,14 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 -- ese bloque no encuentra el PlayerGui a tiempo.
                 humanoid.UseJumpPower = true
                 humanoid.JumpPower = 60
+                -- [S44] JumpHeight coherente por si algo voltea UseJumpPower a
+                -- false: en modo JumpHeight el engine IGNORA el JumpPower y un
+                -- JumpHeight 0 = salto muerto con estado Jumping y velY -0.0
+                -- (ahora el debug S44 loguea ambas propiedades para verlo).
+                humanoid.JumpHeight = 8.5
 
                 print(string.format(
-                        "[MORPHS][DANTE] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo. Legs TD creadas (flujo del cliente ya no se cuelga en playerSounds) + stats normalizados (walk 16 / run 30 / salto 60 + stats de ronda anterior limpiados).",
+                        "[MORPHS][DANTE] [S45] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo. Legs TD creadas (flujo del cliente ya no se cuelga en playerSounds) + stats normalizados (walk 16 / run 30 / salto 60 + stats de ronda anterior limpiados).",
                         player.Name,
                         rigHumanoid.HipHeight,
                         rigRoot.Size.Y,

@@ -3,9 +3,9 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-28 (Session 42 — sprint/velocity root cause fixed:
-> TD morphed flow hangs at playerSounds WaitForChild("leg1"); S42 ships
-> compat legs + stats normalization + fallback sprint).
+> Last updated: 2026-12-28 (Session 45 — 3rd jump report was a FALSE ALARM:
+> screenshots ran v4/S43, the S44 zip was never installed; S45 = same fix
+> + visible builds + cross install validation).
 
 ---
 
@@ -363,3 +363,101 @@
   NOT touched on purpose (structural Dante-side fix, same policy as S42).
   Tests: scripts/test_s43.py (42 checks) + scripts/test_s42.py updated
   (49 checks green, no regressions).
+
+### Session 44 (2026-12-28) — "vez lo sabía": S43 theory disproved by user screenshot → the RIG Humanoid pin
+
+- User (post-S43, debug v4 live): jump STILL blocked; screenshot shows
+  the Running→Jumping transition + "JUMP_BLOCKED velY=-0.0 (JumpPower
+  60.0, stats.jumpPower 60, estado Jumping, suelo Grass, pendiente
+  0.0)" — JumpPower was ALIVE, so the S43 root cause was only a
+  secondary hole.
+- **Real root cause**: DanteRig's own Humanoid is welded into the
+  player's avatar assembly; the assembly is CLIENT-simulated, so the
+  server's ChangeState(Physics)+guard (morphs [4]) does NOT stick —
+  client-side the rig Humanoid runs its own machine (Running while
+  grounded) and its stand force pins the shared assembly's Y: walk/run
+  fine, jump impulse cancelled, velY ~-0.0 with state=Jumping. The
+  classic "second humanoid: can walk, can't jump".
+- **The confession was in my own S42 code**: S41's debug alerted
+  RIG_STATE_HIJACK when the rig Humanoid left Physics (the user's "sali
+  de psi" was that alert, firing on jumps); S42's rewrite WHITELISTED
+  those states as "normal puppet states" to silence alerts instead of
+  investigating — the pin went unwatched for two sessions.
+- **Fix S44 (Dante-only, 3 files)**: (1) CLIENT-side neutralization of
+  the rig Humanoid in bindRig (disable the stand/jump states +
+  ChangeState(Physics) + guard — on the CLIENT, where the simulation
+  actually lives); (2) morphs: the same disables server-side +
+  JumpHeight 8.5 at attach; (3) a physical JUMP RESCUE in the client
+  monitor (velY<15 at 0.15s with no legit freeze → apply the impulse
+  manually; "RESCATE INSUFICIENTE" follow-up with UseJumpPower/
+  JumpHeight/rig state if a force still pins); UseJumpPower hijack
+  guards client+server; panel "Salto" shows UJP/JH/rig state; the
+  server monitor logs the jump config at start.
+- **LESSONS**: (a) ChangeState/SetStateEnabled from the SERVER do not
+  stick on client-simulated characters — control the state machine from
+  the machine that owns the physics (the client); (b) NEVER whitelist
+  an anomaly alert away — an annoying alert is the bug TALKING (the S42
+  whitelist hid the killer for two sessions); (c) a second Humanoid
+  inside a welded assembly is a physics tenant: its stand force acts
+  on the WHOLE assembly, and "walks but can't jump" is its signature;
+  (d) velY EXACTLY ~0 with state=Jumping means NO impulse (or instant
+  cancellation), not a weak jump; (e) layer the fix: kill the cause,
+  mirror it across the network boundary, rescue the symptom, and LOG
+  THE MISSING VARIABLES (UseJumpPower/JumpHeight were never logged
+  before S44 — that blind spot cost one full session of misdiagnosis).
+- Files touched: Server/game/morphs.server.luau,
+  Server/game/misc/DanteDebug.server.luau (v5),
+  StarterGui/client/DanteMovementDebug.client.luau (v5). Shared TD
+  files NOT touched (same policy as S42/S43). Tests:
+  scripts/apply_s44.py (10 marker asserts) + check_luau.py OK x3.
+
+### Session 45 (2026-12-28) — "vez lo sabía" (3rd jump report): the fix was NEVER installed
+
+- User sent NEW console+panel screenshots (22:24-25, Plastic floor, slope 0.0,
+  w=13 stats line): JUMP_BLOCKED velY=0.0 with JumpPower 60.0 / stats 60,
+  Running→Jumping→Freefall — same symptom as S44's report.
+- **Diagnosis (format forensics, code-verified)**: the alert text matches v4
+  EXACTLY ("salto pedido pero... JumpPower %.1f al pedirlo, stats.jumpPower
+  %s", NO UseJumpPower/JumpHeight/rigHum fields — v5 prints them) and the
+  panel "Salto" row shows "60 (spec 60)" (v5 = "60 (spec 60, UJP ok, JH 8.5,
+  rig Physics)"). The delivered S44 zip was re-verified byte-identical to
+  repo v5 (diff of all 3 files). CONCLUSION: Studio still ran S43/v4 — the
+  S44 delivery was never installed; the jump fix never executed once.
+- Audited the game's own jump systems while verifying (catalogued, NOT bugs):
+  (a) default.luau SetJumpCooldown (wired by init.client.luau:254 at join,
+  proxy humanoid): v164 runs on EVERY Jumping event; non-whitelisted rigs
+  (dante is NOT in rouge/eggman/cream/tails/shadow/sonic/sally*/vanilla/
+  fiona) get the Jumping state disabled at their FIRST jump; EVERY
+  character gets a 1.8s no-jump window after each landing (re-enables only
+  if stats.canJump). Knockback parts set stats.canJump=false while alive.
+  This was NOT the blocker (the Jumping transition DID fire in the
+  screenshots) but explains any "can't jump right after landing" report.
+  (b) Anti-Ragdoll.client: BodyGyro MaxTorque (9e9, 0, 9e9) on the proxy
+  root — Y torque 0 → cannot pin vertical movement; only touches the FIRST
+  Humanoid (proxy). Not a culprit.
+- **Fix S45 (jump logic UNTOUCHED — install-verification layer)**:
+  (1) `SCRIPT_BUILD = "S45"` in all 3 Dante files; (2) panel header
+  "DANTE · DEBUG MOVIMIENTO (F8) · S45"; (3) client banner at monitor start
+  "BUILD S45 ACTIVO (cliente)..." + cross-check of workspace attributes
+  DanteMorphsBuild / DanteDebugSvBuild → alert "INSTALACION INCOMPLETA:
+  cliente S45, morphs <nil/viejo>, debug-servidor <nil/viejo>" (nil = that
+  file was never replaced); (4) morphs publishes DanteMorphsBuild at boot;
+  (5) DanteDebug publishes DanteDebugSvBuild at boot + alerts server-side
+  if morphs is stale; (6) jump-rescue message prints the live build
+  ("RESCATADO (S45)") instead of a hardcoded session.
+- **LESSONS**: (a) BEFORE diagnosing any regression, verify WHICH build the
+  user is actually running — output formats ARE version fingerprints (not
+  knowing this cost two sessions and a wrong root-cause theory); (b) every
+  shipped script MUST stamp its version in user-visible output AND
+  cross-validate across the network boundary so mixed installs announce
+  themselves; (c) when a user says "se rompió OTRA VEZ", the base rate of
+  "the new file never ran" is higher than "the fix was wrong" — test the
+  cheap hypothesis first; (d) catalogue the game's own jump systems
+  (cooldowns, canJump zeroers) before blaming a custom rig; (e) Python edit
+  script + marker asserts (19 green, incl. 7 S44 no-regression) +
+  check_luau.py balance = the S44 verification recipe, reused clean.
+- Files touched: Server/game/morphs.server.luau (build attr + [S45] attach
+  log), Server/game/misc/DanteDebug.server.luau (v6: attr + crosscheck +
+  banner), StarterGui/client/DanteMovementDebug.client.luau (v6: SCRIPT_BUILD
+  + header + banner + crosscheck + rescue build). S44 jump-fix code paths
+  verified intact by marker asserts. Shared TD files still untouched.

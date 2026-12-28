@@ -44,6 +44,13 @@ local Workspace = game:GetService("Workspace")
 
 local PREFIX = "[DANTE-DEBUG-SV]"
 
+-- [S45] build visible para la validacion cruzada de instalacion: el debug
+-- del cliente lee este atributo y avisa si hay archivos de Dante mezclados
+-- o faltantes (con S43/S44 paso 3 veces: se reporto el bug "otra vez"
+-- mientras el fix nuevo jamas llego a ejecutarse en Studio).
+local SCRIPT_BUILD = "S45"
+Workspace:SetAttribute("DanteDebugSvBuild", SCRIPT_BUILD)
+
 local monitors = {}
 
 local function isDebugEnabled()
@@ -95,9 +102,18 @@ local function startMonitor(character)
         local monitor = { connections = {}, alive = true }
         monitors[character] = monitor
 
+        -- [S45] validacion cruzada: si el morph del servidor es viejo,
+        -- avisar (el morph publica DanteMorphsBuild desde S45).
+        local morphsBuild = Workspace:GetAttribute("DanteMorphsBuild")
+        if morphsBuild ~= SCRIPT_BUILD then
+                alert("INSTALACION INCOMPLETA (servidor): DanteDebug " .. SCRIPT_BUILD .. " pero morphs=" .. tostring(morphsBuild) .. " (nil = archivo viejo sin reemplazar). Reemplaza Server/game/morphs.server.luau por el del zip S45.")
+        end
+
         log(
                 player.Name
-                .. " es DANTE. Monitor servidor activo (baseline Hip="
+                .. " es DANTE. Monitor servidor "
+                .. SCRIPT_BUILD
+                .. " activo (baseline Hip="
                 .. tostring(character:GetAttribute("DanteBaselineHip"))
                 .. ", pies=" .. tostring(character:GetAttribute("DanteFeetOffset"))
                 .. " studs del HRP, cuerpo rig Hip=" .. tostring(character:GetAttribute("DanteRigHipSpec"))
@@ -266,6 +282,24 @@ local function startMonitor(character)
                 end
         end))
 
+        -- [S44] modo de salto del proxy: UseJumpPower=false hace que el engine
+        -- ignore el JumpPower (modo JumpHeight) y el salto muere con estado
+        -- Jumping y velY -0.0. Se loguea la config inicial y se vigila.
+        print(string.format(
+                "[DANTE-DEBUG-SV] %s: salto del proxy al enlazar: JumpPower %.1f, UseJumpPower %s, JumpHeight %.2f, WalkSpeed %.1f.",
+                player.Name,
+                humanoid.JumpPower,
+                tostring(humanoid.UseJumpPower),
+                humanoid.JumpHeight,
+                humanoid.WalkSpeed
+        ))
+        track(monitor, humanoid:GetPropertyChangedSignal("UseJumpPower"):Connect(function()
+                if humanoid.UseJumpPower ~= true and monitor.alive and humanoid.Health > 0 then
+                        humanoid.UseJumpPower = true
+                        alert(player.Name .. ": USEJUMPPOWER HIJACK -> false (el JumpPower quedaria ignorado por el engine) -> restaurado a true.")
+                end
+        end))
+
         track(monitor, humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
                 if humanoid.WalkSpeed == 0 and not isFrozen() and monitor.alive then
                         alert(player.Name .. ": WalkSpeed=0 SIN stun/downed/dead (movimiento bloqueado).")
@@ -413,4 +447,4 @@ Players.PlayerRemoving:Connect(function(player)
         end
 end)
 
-print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor v4) cargado. Apagar logs/avisos: workspace:SetAttribute('DanteDebug', false). El GUARDIAN de stats (S42) y el JUMP-GUARDIAN (S43: devuelve el JumpPower que el stun del servidor mata y nadie restaura) siguen activos aunque el debug este apagado.")
+print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor S45/v6) cargado. Apagar logs/avisos: workspace:SetAttribute('DanteDebug', false). S45: BUILD VISIBLE + validacion cruzada de instalacion (DanteMorphsBuild/DanteDebugSvBuild). S44: config de salto (UseJumpPower/JumpHeight) logueada y vigilada; el pin del salto (Humanoid del rig en Running) se neutraliza en el CLIENTE (DanteMovementDebug) y en el morph. El GUARDIAN de stats (S42) y el JUMP-GUARDIAN (S43) siguen activos aunque el debug este apagado.")

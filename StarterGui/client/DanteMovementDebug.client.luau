@@ -64,7 +64,15 @@
 --      si ese flujo no corre, aqui se cura igual) + fila Salto en el panel
 --      + raycast de pendiente EXCLUYENDO el propio cuerpo (el 75.7 fijo era
 --      la cola/cuerpo del rig, no una pared del mapa)
---
+--      la cola/cuerpo del rig, no una pared del mapa)
+--   8. [S44] SALTO (fin del "camina pero no salta"): el Humanoid del RIG se
+--      neutraliza EN EL CLIENTE (Physics + estados de apoyo desactivados):
+--      su fuerza de mantenerse de pie pineaba el ensamblaje (proxy+rig
+--      soldados) y mataba el salto del proxy con JumpPower 60 y velY -0.0.
+--      Ademas: RESCATE fisico del impulso si el salto sigue bloqueado sin
+--      causa legitima + JUMP_BLOCKED ampliado (UseJumpPower/JumpHeight/
+--      estado del rig) + guardas del modo de salto (UseJumpPower=false =
+--      JumpPower ignorado por el engine)--
 -- Salida: consola con prefijo [DANTE-DEBUG] + panel HUD en pantalla (F8 lo
 -- muestra/oculta). Apagar logs/avisos: workspace:SetAttribute("DanteDebug", false)
 -- (el guardián de stats y el sprint de respaldo siguen funcionando: son el FIX).
@@ -80,6 +88,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
 local PREFIX = "[DANTE-DEBUG]"
+
+-- [S45] build visible: TODOS los archivos Dante reportan su version (panel,
+-- banner de consola y atributos de workspace). Si tu consola o tu panel
+-- dice otra cosa que "S45", el script instalado en Studio es una version
+-- VIEJA y el fix del salto NO esta corriendo (S43 y S44 se reportaron
+-- rotos mientras el script nuevo nunca llego a ejecutarse).
+local SCRIPT_BUILD = "S45"
 
 local connections = {}
 local heartbeatConn = nil
@@ -175,7 +190,7 @@ local function buildPanel()
         header.Size = UDim2.new(1, 0, 0, 22)
         header.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
         header.BorderSizePixel = 0
-        header.Text = "DANTE · DEBUG MOVIMIENTO (F8)"
+        header.Text = "DANTE · DEBUG MOVIMIENTO (F8) · " .. SCRIPT_BUILD
         header.TextColor3 = Color3.fromRGB(120, 220, 255)
         header.Font = Enum.Font.Code
         header.TextSize = 13
@@ -326,6 +341,21 @@ local function startMonitoring(character)
         end))
 
         buildPanel()
+        -- [S45] banner de BUILD + validacion cruzada de instalacion: el morph
+        -- y el debug del servidor publican su version en atributos de
+        -- workspace; si alguno falta o difiere, hay archivos mezclados o
+        -- viejos y los guardianes correspondientes NO estan corriendo.
+        local morphsBuild = Workspace:GetAttribute("DanteMorphsBuild")
+        local svDebugBuild = Workspace:GetAttribute("DanteDebugSvBuild")
+        log("BUILD " .. SCRIPT_BUILD .. " ACTIVO (cliente). Si esta linea no aparece al morfar a Dante, el DanteMovementDebug instalado es una version VIEJA: reemplazalo por el del zip S45.")
+        if morphsBuild ~= SCRIPT_BUILD or svDebugBuild ~= SCRIPT_BUILD then
+                alert(string.format(
+                        "INSTALACION INCOMPLETA: cliente %s, morphs %s, debug-servidor %s (nil = archivo viejo sin reemplazar). Reemplaza LOS 3 scripts del zip S45 en sus rutas; con archivos mezclados hay fixes (S43/S44) que no estan corriendo.",
+                        SCRIPT_BUILD,
+                        tostring(morphsBuild),
+                        tostring(svDebugBuild)
+                ))
+        end
         log("Monitor activo (baseline Hip proxy=" .. string.format("%.3f", baselineHip) .. ", estado inicial " .. tostring(humanoid:GetState()) .. ")")
 
         -- 1) estados del humanoid del proxy: TODO movimiento que haga Dante
@@ -350,6 +380,21 @@ local function startMonitoring(character)
                         or character:HasTag("grabbed") or character:HasTag("trophyGrabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
                 if humanoid.JumpPower <= 0 and not isFrozen then
                         alert("JumpPower=" .. tostring(humanoid.JumpPower) .. " SIN stun/downed/grab/dead (bug de salto; el guardian lo autocurara en <0.2s)")
+                end
+        end))
+
+        -- [S44] modo de salto del proxy: si UseJumpPower se voltea a false, el
+        -- engine IGNORA el JumpPower (usa JumpHeight) y el salto muere con
+        -- estado Jumping y velY -0.0 sin que el panel lo muestre. Se vigila y
+        -- se restaura (el juego solo lo pone a true, nunca a false).
+        if humanoid.UseJumpPower ~= true then
+                humanoid.UseJumpPower = true
+                log("[S44] UseJumpPower era false al enlazar el monitor -> true (modo JumpPower).")
+        end
+        track(humanoid:GetPropertyChangedSignal("UseJumpPower"):Connect(function()
+                if humanoid.UseJumpPower ~= true and humanoid.Health > 0 and not character:HasTag("dead") then
+                        humanoid.UseJumpPower = true
+                        alert("USEJUMPPOWER HIJACK: alguien puso UseJumpPower=false (el JumpPower quedaria ignorado por el engine) -> restaurado a true.")
                 end
         end))
 
@@ -403,27 +448,45 @@ local function startMonitoring(character)
                 rigSpecHip = character:GetAttribute("DanteRigHipSpec") or (rigHumanoidRef and rigHumanoidRef.HipHeight) or nil
 
                 if rigHumanoidRef then
-                        -- [S42] whitelist de estados NORMALES del titere R15: al
-                        -- saltar el rig pasa por Jumping/Freefall/Landed (el dueno
-                        -- confirmo: "donde dice que sali de psi es porque saltaba").
-                        -- Solo se alertan los estados realmente raros.
-                        local RIG_STATES_NORMALES = {
-                                [Enum.HumanoidStateType.Physics] = true,
-                                [Enum.HumanoidStateType.Jumping] = true,
-                                [Enum.HumanoidStateType.Freefall] = true,
-                                [Enum.HumanoidStateType.Landed] = true,
-                                [Enum.HumanoidStateType.Running] = true,
-                                [Enum.HumanoidStateType.RunningNoPhysics] = true,
-                                [Enum.HumanoidStateType.StrafingNoPhysics] = true,
-                                [Enum.HumanoidStateType.Climbing] = true,
-                                [Enum.HumanoidStateType.GettingUp] = true,
+                        -- [S44] NEUTRALIZACION EN CLIENTE del Humanoid del rig (aqui
+                        -- vive la simulacion del ensamblaje: proxy + rig soldados).
+                        -- El ChangeState(Physics) del SERVIDOR (morphs [4]) no pega en
+                        -- un humanoide simulado por el cliente, y un Humanoid del rig
+                        -- despierto en Running aplica su fuerza de mantenerse-de-pie
+                        -- sobre el ensamblaje COMPLETO: ancla la velocidad Y y mata el
+                        -- salto del proxy aunque JumpPower sea 60, stats 60 y el estado
+                        -- entre en Jumping con velY -0.0 (el clasico "camina pero no
+                        -- salta", reportado desde S42). En S41 esto se alertaba como
+                        -- RIG_STATE_HIJACK ("sali de psi" al saltar); en S42 se
+                        -- whitelisteo por error y el pin quedo libre. Fin de la fuga.
+                        local RIG_PUPPET_DISABLE = {
+                                Enum.HumanoidStateType.Running,
+                                Enum.HumanoidStateType.RunningNoPhysics,
+                                Enum.HumanoidStateType.StrafingNoPhysics,
+                                Enum.HumanoidStateType.GettingUp,
+                                Enum.HumanoidStateType.Jumping,
+                                Enum.HumanoidStateType.Freefall,
+                                Enum.HumanoidStateType.Landed,
+                                Enum.HumanoidStateType.Seated,
+                                Enum.HumanoidStateType.Swimming,
                         }
+                        local function forcePuppetPhysics()
+                                pcall(function()
+                                        for _, rigState in ipairs(RIG_PUPPET_DISABLE) do
+                                                rigHumanoidRef:SetStateEnabled(rigState, false)
+                                        end
+                                        rigHumanoidRef:ChangeState(Enum.HumanoidStateType.Physics)
+                                end)
+                        end
+                        forcePuppetPhysics()
+                        log("[S44] Humanoid del rig neutralizado EN CLIENTE (Physics forzado + estados de apoyo desactivados): su fuerza de pie era el pin que mataba el salto.")
                         local lastHijackAlert = 0
                         track(rigHumanoidRef.StateChanged:Connect(function(_, newState)
-                                if not RIG_STATES_NORMALES[newState] then
+                                if newState ~= Enum.HumanoidStateType.Physics and rigHumanoidRef.Parent then
+                                        forcePuppetPhysics()
                                         if os.clock() - lastHijackAlert > 2 then
                                                 lastHijackAlert = os.clock()
-                                                alert("RIG_STATE_HIJACK: estado inesperado del rig (no es salto/suelo): " .. tostring(newState))
+                                                alert("RIG_STATE_HIJACK: el Humanoid del rig salio de Physics -> " .. tostring(newState) .. " (re-neutralizado en cliente; este pin era el que mataba el salto).")
                                         end
                                 end
                         end))
@@ -524,14 +587,15 @@ local function startMonitoring(character)
                 end
         end)
 
-        -- 4) integridad del salto: pedido sin velocidad vertical = cuna en pendiente
-        -- un salto legitimo con JumpPower 60 mantiene velY ~30 a los 0.15s
-        -- (60 - 196.2*0.15); un salto bloqueado se queda en ~0.
+        -- 4) integridad del salto: pedido sin velocidad vertical.
         -- [S43] raycast de pendiente excluyendo el propio cuerpo (el 75.7 fijo
-        -- era la cola del rig, no una pared) + autocura inmediata si el JumpPower
-        -- murio con un stun que el juego no restauro (solo lo devuelve el cliente
-        -- del juego leyendo stats.jumpPower; si ese flujo no corre, se murió para
-        -- siempre hasta que alguien lo cure: lo curamos aqui y en el servidor).
+        -- era la cola del rig, no una pared) + autocura si el JumpPower murio
+        -- con un stun que el juego no restauro.
+        -- [S44] diagnostico completo (UseJumpPower/JumpHeight/estado del rig)
+        -- + RESCATE FISICO del impulso: si el salto sigue bloqueado sin causa
+        -- legitima, se aplica el impulso a mano desde el cliente (dueno de la
+        -- fisica). El pin original: el Humanoid del RIG despierto en Running
+        -- (su fuerza de pie anclaba el ensamblaje) - neutralizado en bindRig.
         track(humanoid.Jumping:Connect(function(active)
                 if active then
                         local jumpPowerAtRequest = humanoid.JumpPower
@@ -544,21 +608,67 @@ local function startMonitoring(character)
                         end
                         task.delay(0.15, function()
                                 if hrp.Parent and humanoid.Parent and character.Parent then
-                                        local velY = hrp.AssemblyLinearVelocity.Y
-                                        if velY < 15 and humanoid:GetState() ~= Enum.HumanoidStateType.Freefall then
+                                        local velNow = hrp.AssemblyLinearVelocity
+                                        local velY = velNow.Y
+                                        -- [S44] congelado legitimo: no diagnosticar ni rescatar
+                                        -- durante stun/downed/dead/grab/trophy/ragdoll/superform
+                                        -- ni con canJump=false del propio juego.
+                                        local isFrozenNow =
+                                                character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
+                                                or character:HasTag("grabbed") or character:HasTag("trophyGrabbed") or character:HasTag("ragdolled")
+                                                or humanoid.Health <= 0
+                                                or (stats and stats:GetAttribute("canJump") == false)
+                                                or character:GetAttribute("IsSuperForm") == true
+                                                or character:HasTag("Super")
+                                        local humStateNow = humanoid:GetState()
+                                        if velY < 15
+                                                and humStateNow ~= Enum.HumanoidStateType.Freefall
+                                                and humStateNow ~= Enum.HumanoidStateType.Swimming
+                                                and not isFrozenNow then
                                                 local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0), groundRayParams)
                                                 local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
                                                 local _, extra = classifySlope(slope)
-                                                alert(string.format(
-                                                        "JUMP_BLOCKED: salto pedido pero velY=%.1f (JumpPower %.1f al pedirlo, stats.jumpPower %s, estado %s, suelo %s, pendiente %.1f%s)",
+                                                -- [S44] RESCATE FISICO: el estado entro en Jumping pero el
+                                                -- ensamblaje no se mueve (velY ~0). Se aplica el impulso a
+                                                -- mano desde el cliente (dueno de la fisica): el salto SALE
+                                                -- sea cual sea la causa restante, y el aviso queda con todos
+                                                -- los datos para diagnosticar.
+                                                local rescuePower = jumpPowerAtRequest > 0 and jumpPowerAtRequest
+                                                        or (typeof(jpStatAtRequest) == "number" and jpStatAtRequest > 0) and jpStatAtRequest
+                                                        or 60
+                                                hrp.AssemblyLinearVelocity = Vector3.new(velNow.X, rescuePower, velNow.Z)
+                                                warn(PREFIX .. string.format(
+                                                        " ⚠ JUMP_BLOCKED + RESCATADO (" .. SCRIPT_BUILD .. "): salto pedido, velY=%.1f, JumpPower %.1f (stats %s, UseJumpPower %s, JumpHeight %.2f, rigHum %s, suelo %s, pendiente %.1f%s). Impulso manual %.0f aplicado.",
                                                         velY,
                                                         jumpPowerAtRequest,
                                                         typeof(jpStatAtRequest) == "number" and string.format("%.0f", jpStatAtRequest) or "NIL",
-                                                        tostring(humanoid:GetState()),
+                                                        tostring(humanoid.UseJumpPower),
+                                                        humanoid.JumpHeight,
+                                                        tostring(rigHumanoidRef and rigHumanoidRef.Parent and rigHumanoidRef:GetState() or "SIN RIG"),
                                                         tostring(humanoid.FloorMaterial),
                                                         slope,
-                                                        extra
+                                                        extra,
+                                                        rescuePower
                                                 ))
+                                                -- [S44] verificacion del rescate: si el ensamblaje SIGUE pineado
+                                                -- tras el impulso manual, hay una fuerza externa sujetandolo:
+                                                -- este mensaje trae los datos para identificarla.
+                                                task.delay(0.2, function()
+                                                        if hrp.Parent and character.Parent then
+                                                                local velAfter = hrp.AssemblyLinearVelocity.Y
+                                                                local stAfter = humanoid:GetState()
+                                                                if velAfter < 10 and stAfter ~= Enum.HumanoidStateType.Freefall then
+                                                                        alert(string.format(
+                                                                                "RESCATE INSUFICIENTE: velY %.1f tras impulso manual %.0f (hay una FUERZA pineando el ensamblaje; datos: UseJumpPower %s, JumpHeight %.2f, rigHum %s). Reportar este mensaje tal cual.",
+                                                                                velAfter,
+                                                                                rescuePower,
+                                                                                tostring(humanoid.UseJumpPower),
+                                                                                humanoid.JumpHeight,
+                                                                                tostring(rigHumanoidRef and rigHumanoidRef.Parent and rigHumanoidRef:GetState() or "SIN RIG")
+                                                                        ))
+                                                                end
+                                                        end
+                                                end)
                                         end
                                 end
                         end)
@@ -821,18 +931,22 @@ local function startMonitoring(character)
                 end
                 latest.target = moving and (tostring(target) .. (running and " (run)" or " (walk)")) or "-"
 
-                -- [S43] fila Salto: JumpPower vivo del proxy + spec de stats
+                -- [S43+S44] fila Salto: JumpPower vivo + spec de stats + MODO
+                -- (UseJumpPower=false = el JumpPower se ignora) + JumpHeight +
+                -- estado del Humanoid del rig (el pin del salto)
                 do
                         local jpLive = humanoid.JumpPower
                         local jpStat = stats and stats:GetAttribute("jumpPower")
                         local jpSpecText = typeof(jpStat) == "number" and string.format("%.0f", jpStat) or "nil"
+                        local ujpText = humanoid.UseJumpPower == true and "UJP ok" or "UJP OFF!!"
+                        local jhText = string.format("JH %.1f", humanoid.JumpHeight)
+                        local rigHumText = (rigHumanoidRef and rigHumanoidRef.Parent) and tostring(rigHumanoidRef:GetState()) or "sin rig"
                         if jpLive <= 0 then
-                                latest.jump = string.format("%.0f !! BLOQUEADO (spec %s)", jpLive, jpSpecText)
+                                latest.jump = string.format("%.0f !! BLOQUEADO (spec %s, %s, %s)", jpLive, jpSpecText, ujpText, jhText)
                         else
-                                latest.jump = string.format("%.0f (spec %s)", jpLive, jpSpecText)
+                                latest.jump = string.format("%.0f (spec %s, %s, %s, rig %s)", jpLive, jpSpecText, ujpText, jhText, rigHumText)
                         end
                 end
-
                 -- [S42] panel: estado del flujo TD y stats vivos
                 local hasLeg1 = character:FindFirstChild("leg1") ~= nil
                 local wired = isGameSprintWired()
@@ -986,4 +1100,4 @@ if LocalPlayer.Character then
         watchCharacter(LocalPlayer.Character)
 end
 
-print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v4 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). El GUARDIAN de stats, el SPRINT DE RESPALDO y el GUARDIAN DE SALTO (S43: autocura JumpPower tras stuns que el juego no restaura) siguen activos aunque el debug este apagado.")
+print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v5 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). S44: el Humanoid del rig se neutraliza EN CLIENTE (era el pin que mataba el salto), rescate fisico del impulso + diagnostico completo (UseJumpPower/JumpHeight/estado del rig). El GUARDIAN de stats, el SPRINT DE RESPALDO, el GUARDIAN DE SALTO y la NEUTRALIZACION DEL RIG siguen activos aunque el debug este apagado.")

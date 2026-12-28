@@ -9,17 +9,22 @@
 > StarterGui/client/abilities/abilityBasics/dante/{init,quickSwing,wingbeat};
 > the rig's "Hurtbox" becomes TD's "collision" at morph time (morphs
 > validatePursuitCoreHurtbox) so every TD hit detector can hit Dante.
-> Behaviour bench on the real sources: 369/369 green (incl. the REAL router +
-> shortcuts wiring, group H; PROVEN to fail on the previous code). FIX 1 after
-> the owner's screenshot: the first zip carried a DEAD wiring ("[Abilities]
-> Nativa sin cablear" on every press) — dante/init resolves its children from
-> its own `script` (§24.9-7). FIX 2 + FIX 3 after her second report: (a) pose T
-> once the idle cycle ended — S54 wrote `Looped=false` on a SHARED track (the
-> idle sibling); (b) Wingbeat died in ~0.07 s — the dump waits 0.1 s after the
-> launch before the flight loop (not ported). NOTE: the owner committed the
-> FIRST zip to the repo (origin/main `28c8a9a`) and published the 5 animation
-> ids in dataStorage (NEVER overwrite that file). See §24. Remaining Studio
-> TODO: icons only.
+> Behaviour bench on the real sources: 386/386 green (incl. the REAL router +
+> shortcuts wiring, group H; PROVEN to fail on the previous code — 9 failures
+> on her current ccfd53e, see 24.10). FIX 1 after the owner's screenshot: the
+> first zip carried a DEAD wiring ("[Abilities] Nativa sin cablear") — dante/init
+> resolves its children from its own `script` (§24.9-7). FIX 2 + FIX 3 after her
+> second report: pose T (Looped=false on a SHARED track) and Wingbeat dead in
+> ~0.07 s (the dump's 0.1 s launch hold, not ported). FIX 4 after her third
+> report: (a) wingbeatPrepare played as IDLE and wingbeatHit never played —
+> validateTracks lent ability states a sibling PERMANENTLY on the tick 25/60
+> Length-0 race; (b) the hit track was forced `Looped=false` so it played one
+> pass and froze instead of "holding until touching the ground" (the original
+> NEVER writes Looped — verified in the dump's AnimHandler; the ASSET carries
+> the loop). NOTE: the owner committed the first zip AND my v3 verbatim
+> (origin/main `9818f77` + `ccfd53e`) and published the 5 animation ids in
+> dataStorage (NEVER overwrite that file). See §24. Remaining Studio TODO:
+> icons only.
 > Previous: Session 53 — PART 2 ARCHITECTURE DECISION
 > (analysis only, no code): native slots via setupAbilitySlot + logic in NEW
 > files; Dante's skills do NOT ride the thief/loadout pool. See §23. Previous:
@@ -2204,7 +2209,7 @@ changes while working).
   "sin-hitbox")` + `[MORPHS][DANTE] [S54] …` print/warn; 779 attach log text.
 - `Server/game/misc/DanteDebug.server.luau`: `SCRIPT_BUILD = "S54"`, tolerant
   cross-check (`morphsNum == nil or < 45` → alert; S45+ accepted), banner text.
-- `StarterGui/client/DanteAnimator.client.luau` (S50 → S54, 1185 lines): see 24.7.
+- `StarterGui/client/DanteAnimator.client.luau` (S50 → S54, 1229 lines): see 24.7.
 - `StarterGui/client/healthbars/shortcuts.luau`: `dante = {"danteQuickSwing",
   "danteWingbeat", nil, UDim2.new(-0.03,0,0,0)}` (67).
 - `StarterGui/client/CharacterLoadoutGUI.client.luau`: 360
@@ -2257,22 +2262,29 @@ SERVER → CLIENT (only to the attacker; other abilities' listeners filter by th
 Ability modules never touch tracks. They write rig attributes:
 - `rig.DanteAnimOverride = "wingbeatPrepare" | "wingbeatLeap" | "wingbeatHit"` (full body; nil = release). Death/downed/stun/grab still win over it.
 - `rig.DanteAnimOverlay = "swing1" | "swing2"` (one-shot layer, priority Action4; the animator resets the attribute to nil to re-arm).
-- Ids: `dataStorage.animations.dante` with the SAME key names (dataStorage.luau 1448-1452, all `{0}` until the owner publishes). No live id → live sibling: wingbeatLeap → `jump`, the others → `idle` (never T-pose). An id that loads but is dead (Length 0) → sibling too (validateTracks).
-- Animator rules (after FIX 2): ability tracks get priority + loop ONLY when they
-  are EXCLUSIVE to their state (`session.exclusive[state]`, computed by
-  `refreshAbilityTracks` after every `pickTracks`/`validateTracks`); a track that
-  any other state also uses (same id, or a state whose dead/missing id makes
-  `validateTracks` lend a sibling) is never touched, never overlaid; no loop
-  flag is ever reset. S50 never touched `Looped` at all — keep it that way
-  for normal states.
-- Animator line index: 88 BUILD "S54"; 125-132 `ABILITY_STATES`/`ABILITY_LOOPED`
-  (prepare + leap looped); 342 `ABILITY_STATE_SET`; 350 `applyTrackSettings`
-  (priority, NORMAL states only); 364 `refreshAbilityTracks`; 407 `pickTracks`;
-  443 `validateTracks`; 566 `setCurrentState` (override guard + overlay cut on
-  die/downed/crawl/stunned/grabbed); 829 heartbeat re-plays looped override
-  tracks; 855 `playOverlay` (exclusive tracks only); 884 `onOverrideAttribute`
-  (no Looped reset); 980 session field `exclusive`; 1064/1070 attribute
-  listeners (cleaned in `stopSession` via `attrConns`).
+- Ids: `dataStorage.animations.dante` with the SAME key names (dataStorage.luau 1448-1452). No live id → live sibling: wingbeatLeap → `jump`, the others → `idle` (never T-pose). [FIX 4] a state whose track is dead (Length 0: still downloading or truly dead id) resolves its sibling DYNAMICALLY at every ask (`resolveAbilityState`); when the asset finishes loading, the NEXT ask uses the own track (the original loads its ability animations exactly at use time; a permanent borrow is the port's own bug). A borrow diagnostic warns once per state per session naming the state + fallback.
+- Animator rules (after FIX 2 + FIX 4): ability tracks get their priority ONLY
+  when they are EXCLUSIVE to their state (`session.exclusive[state]`, computed by
+  `refreshAbilityTracks` after every `pickTracks`/`validateTracks`); a shared
+  track is never touched, never overlaid. `track.Looped` is NEVER written on
+  ability tracks — the original's AnimHandler only does LoadAnimation, so the
+  loop belongs to the published ASSET (the hit asset loops, which is exactly
+  why it "holds until touching the ground": the module clears the override on
+  the ground ray). Sustained states (`ABILITY_SUSTAINED`: prepare, leap, hit)
+  get a heartbeat re-play ONLY as the safety net for a non-looped asset. S50
+  never touched `Looped` at all — keep it that way for normal states.
+- Animator line index: 88 BUILD "S54"; 125 `ABILITY_STATES`; 134
+  `ABILITY_SUSTAINED` (prepare, leap, hit — heartbeat re-play net); 348
+  `ABILITY_STATE_SET`; 356 `applyTrackSettings` (priority, NORMAL states only);
+  375 `refreshAbilityTracks` (priority only, NEVER Looped); 416 `pickTracks`;
+  452 `validateTracks` (ability states are NOT sibling-borrowed here — FIX 4);
+  587 `setCurrentState` (override guard + overlay cut on
+  die/downed/crawl/stunned/grabbed); 854 heartbeat re-plays sustained override
+  tracks; 867 `resolveAbilityState` (dynamic own-track/sibling resolution);
+  884 `playOverlay` (exclusive tracks only); 913 `onOverrideAttribute` (934
+  borrow diagnostic, once per state per session); 1024 session field
+  `exclusive`; 1108/1114 attribute listeners (cleaned in `stopSession` via
+  `attrConns`).
 
 ### 24.8 Hurtbox → TD hitbox (`validatePursuitCoreHurtbox`, morphs 243-281)
 
@@ -2359,14 +2371,37 @@ Ability modules never touch tracks. They write rig attributes:
     movement anticheat was checked for the flight: limits 160 horizontal /
     150 ascent / 100 studs per sample — Wingbeat (80 / +20 / +100) never trips
     it, even before the `flying` tag replicates.
+11. **THE 3 WINGBEAT ANIMATION STATES SHOWED WRONG (owner's third report:
+    "wingbeatPrepare no se reproduce", "no hace la animacion wingbeatHit ni
+    se mantiene hasta tocar el suelo"; leap was fine).** Two independent
+    defects, both verified against the dump's
+    `CharacterMovesets/Users/Dante/Wingbeat/init.luau` + `GameModules/AnimHandler`:
+    (a) `AnimationTrack.Length` is ASYNC (0 until the content downloads);
+    `validateTracks` ran at ticks 25/60 (2.5 s / 6 s after morph) and lent the
+    ability states a sibling — PERMANENTLY, even after the own track went live
+    — so prepare/hit rendered as idle while swing1/swing2/leap had loaded in
+    time. The original never has this problem: it loads each ability
+    animation exactly AT USE TIME (v3 at aim start, v2/v4 at launch). Fix:
+    ability states are never sibling-borrowed by validateTracks;
+    `resolveAbilityState` re-resolves on EVERY ask (own track first, sibling
+    only if still dead) + a once-per-session diagnostic naming the state.
+    (b) `refreshAbilityTracks` forced `Looped = (ABILITY_LOOPED[state] ==
+    true)` — for wingbeatHit that is `false`, so the hit track played ONE pass
+    and froze, while the original relies on the ASSET's own loop (AnimHandler
+    only calls LoadAnimation; the hit asset loops, and the original's
+    `v4:Stop()` sits in the ground-ray branch — that IS "se mantiene hasta
+    tocar el suelo"). Fix: Looped is never written on ability tracks;
+    `ABILITY_SUSTAINED` (prepare/leap/hit) feeds only the heartbeat re-play
+    net for non-looped assets. Regressions F19/F20 (fail on ccfd53e).
 
 ### 24.10 Verification performed (rule 6)
 
 - **Behaviour bench on the REAL sources** (`scripts/run_s54_tests.py` in the
   session workspace; bundles harness `scripts/tests/s54_harness.luau` + the
   repo files + `scripts/tests/s54_tests.luau` because the Luau CLI has no
-  `io`): **369 checks, 0 failed, 0 runtime errors** (321 before FIX 1 + group H
-  = 30 + FIX 2/3 regressions = 18). Groups: H REAL wiring (see 24.9-7), A server Quick
+  `io`): **386 checks, 0 failed, 0 runtime errors** (321 before FIX 1 + group H
+  = 30 + FIX 2/3 regressions = 18 + FIX 4 regressions = 17). Groups: H REAL
+  wiring (see 24.9-7), A server Quick
   Swing (cooldowns, gates, hit validation, solo/support, iframes ownership),
   B server Wingbeat (start/cancel/flight/hit/land/interrupt/aim watchdog/
   flight limit/leave), C client quickSwing (scan box 4x5x6 @(0,0,−2), 15
@@ -2387,7 +2422,11 @@ Ability modules never touch tracks. They write rig attributes:
   group H at the dead wiring (`require(nil)`, like the game); with the FIX 1
   wiring but the old wingbeat/animator, 8 checks fail at the exact sites
   (D1 "first cut at +0.000 s / body clears 0.00 studs", F16–F18 "the idle track
-  KEEPS its loop").
+  KEEPS its loop"). On her CURRENT ccfd53e (= my v3, what she played) the 9
+  FIX 4 regressions fail at the exact sites: F7/F9/F18 the forced `Looped`
+  writes, F13×2 the missing borrow diagnostic, F19×2 the permanent sibling
+  alias, F20 the hit track not relaunched ("se mantiene hasta tocar el
+  suelo"); D1/F16–F18 PASS there (the v3 fixes are intact).
 - Mocks mirror the real TD APIs that were read this session: `cooldowns`
   (10 Hz, existing → value update), `stunning.ApplyStun(target, dur, source,
   kb, key)` → `true` / `false[, "iframe"]`, `gui.changePlayerStats(player,
@@ -2404,8 +2443,11 @@ Ability modules never touch tracks. They write rig attributes:
    `dataStorage.animations.dante`: swing1 125614243837947, swing2
    102831718121320, wingbeatPrepare 82676677816660, wingbeatLeap 73677989351581,
    wingbeatHit 83182412049801). That file is HERS now: never ship it again.
-   If an id does not load, the animator lends a sibling and says so in Output
-   (never T-pose since FIX 2).
+   If an id does not load (or loads slowly), the animator uses a live sibling
+   for that ask and warns ONCE in Output naming the state ("La animacion de
+   'wingbeatHit' todavia no esta disponible…") — from the next ask it uses the
+   own track once its content arrives (never T-pose since FIX 2; never a
+   permanent borrow since FIX 4).
 2. Icons `93128054651045` / `13456497554` are PursuitCore's own: if they do
    not render (private assets) upload your own and change them.
 3. `ALLOWED_SKILLS_PER_CHARACTER.dante = {"punch","block","speedBoost"}` is a

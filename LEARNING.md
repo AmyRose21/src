@@ -9,7 +9,9 @@
 > idempotent validators and engine fallbacks. FIX 1 the same day: the first
 > zip shipped a DEAD wiring (found by the owner's screenshot) — lessons below.
 > FIX 2 + FIX 3 after her second report (idle → pose T; Wingbeat dead in
-> 0.07 s) — more lessons below. Previous: Session 45 — 3rd
+> 0.07 s) — more lessons below. FIX 4 after her third report (prepare played
+> as idle; hit never played / never held) — more lessons below. Previous:
+> Session 45 — 3rd
 > jump report was a FALSE ALARM: screenshots ran v4/S43, the S44 zip was
 > never installed; S45 = same fix + visible builds + cross install
 > validation).
@@ -888,7 +890,28 @@
   another tree — it crashed at the dead wiring on `origin/main` and failed 8
   checks at the exact sites with the old wingbeat/animator. A regression test
   you have not seen fail proves nothing.
-- **VERIFICATION**: 369/369 bench (incl. real wiring + FIX 2/3 regressions),
+- **ERROR (SHIPPED, 3rd report): a fallback can go PERMANENT.** My animator
+  lent ability states a sibling track when `Length == 0` at ticks 25/60 — but
+  Length is ASYNC (0 until the content downloads), so a slow asset meant the
+  borrow lasted FOREVER even after the own track went live: wingbeatPrepare
+  rendered as plain idle, wingbeatHit never showed, while swing/leap (loaded
+  in time) worked — the owner saw "3 states, only one animates". The original
+  has no such code path: it loads each ability animation AT USE TIME. Lesson:
+  a fallback computed from a NOT-YET-SETTLED input must be re-evaluated on
+  every use (or the input re-checked), never cached; and a silent fallback is
+  invisible — make every fallback announce itself (once) in Output.
+- **ERROR (SHIPPED, 3rd report): I overrode the source of truth.** I forced
+  `track.Looped` on ability tracks; the hit track got `false` → one pass +
+  frozen pose, while the original's hit asset LOOPS by itself (AnimHandler of
+  the dump only calls LoadAnimation — the ASSET carries the loop, and the
+  original's `v4:Stop()` sits in the ground-ray branch: "se mantiene hasta
+  tocar el suelo"). Lesson: when the ported engine relies on a property the
+  ASSET owns (Looped, Priority-by-asset), do not write it "to be safe" —
+  port the code, let the asset speak; add a safety net (heartbeat re-play)
+  that only fires when the asset does not provide the behaviour.
+- **VERIFICATION**: 386/386 bench (incl. real wiring + FIX 2/3 + FIX 4
+  regressions), proven against her current ccfd53e (9 failures at the exact
+  sites of her two reports),
   luau-compile on the 13 shipped files,
   luau-analyze clean (Roblox-type noise only), `git diff -w` shows only the
   intentional re-indent, tabs preserved, `origin/main` = HEAD `6d45371`.

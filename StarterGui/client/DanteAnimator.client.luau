@@ -125,10 +125,16 @@ local FADE_IN = {
 local ABILITY_STATES = {
         "swing1", "swing2", "wingbeatPrepare", "wingbeatLeap", "wingbeatHit",
 }
--- estados que se sostienen en bucle mientras dure la habilidad
-local ABILITY_LOOPED = {
+-- estados que el animator sostiene (re-play en el heartbeat) mientras dure el
+-- override si el ASSET no trae bucle propio: punteria, salto y GOLPE (la de
+-- golpe "se mantiene hasta tocar el suelo", como en el juego de origen).
+-- [S54 · FIX 4] el original NUNCA escribe track.Looped (AnimHandler del dump:
+-- solo LoadAnimation): el bucle de cada animacion lo trae el propio asset
+-- publicado y aqui no se toca.
+local ABILITY_SUSTAINED = {
         wingbeatPrepare = true,
         wingbeatLeap = true,
+        wingbeatHit = true,
 }
 
 -- Estados que este animador maneja (y su hermano si ningun candidato vive).
@@ -355,12 +361,17 @@ local function applyTrackSettings(session, state: string, track)
 end
 
 -- [S54 · FIX 2 · POSE T] Una pista puede estar COMPARTIDA: la misma id en dos
--- estados, o un estado de habilidad sin id viva al que validateTracks le presta
--- la de un hermano (idle / jump). Las pistas de habilidad solo reciben su
--- prioridad y su bucle cuando son EXCLUSIVAS del estado; una compartida nunca
--- se toca. Antes el hermano "idle" recibia Looped=false (por un override
--- resuelto a hermano, o por un tajo superpuesto) y, al terminar su ciclo de
--- parada, el cuerpo quedaba en pose T para siempre.
+-- estados, o un estado de habilidad sin id viva al que resolveAbilityState le
+-- presta la de un hermano (idle / jump) al pedir la habilidad. Las pistas de
+-- habilidad solo reciben su PRIORIDAD cuando son EXCLUSIVAS del estado; una
+-- compartida nunca se toca. Antes el hermano "idle" recibia Looped=false (por
+-- un override resuelto a hermano, o por un tajo superpuesto) y, al terminar su
+-- ciclo de parada, el cuerpo quedaba en pose T para siempre.
+-- [S54 · FIX 4] El bucle (track.Looped) NUNCA se escribe aqui: el juego de
+-- origen no lo escribe (AnimHandler del dump = solo LoadAnimation) y el asset
+-- publicado trae el suyo (la de golpe es en bucle y por eso "se mantiene
+-- hasta tocar el suelo"). El que un estado sostenido no se caiga si su asset
+-- no trae bucle lo cubre el re-play del heartbeat (ABILITY_SUSTAINED).
 local function refreshAbilityTracks(session)
         local owners = {} -- [track] = cuantos estados la usan
         for _, state in ipairs(STATE_KEYS) do
@@ -376,8 +387,6 @@ local function refreshAbilityTracks(session)
                 session.exclusive[state] = exclusive
                 if t and exclusive then
                         t.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
-                        -- sostenidos (punteria / salto) en bucle aunque el asset no lo diga
-                        t.Looped = (ABILITY_LOOPED[state] == true)
                 end
         end
 end
@@ -480,9 +489,21 @@ local function validateTracks(session): boolean
                 end
         end
 
-        -- estados sin NINGUNA pista viva -> hermano vivo (nunca pose T)
+        -- estados sin NINGUNA pista viva -> hermano vivo (nunca pose T).
+        -- [S54 · FIX 4] Los estados de HABILIDAD no se prestan aqui: el Length
+        -- de una animacion recien cargada llega ASINCRONO (0 hasta que baja el
+        -- contenido) y este pase corria a los ticks 25/60 (2.5 s / 6 s); si el
+        -- asset tardaba mas, el estado quedaba PRESTADO al hermana idle PARA
+        -- SIEMPRE aunque su propia pista ya estuviera viva -> punteria y golpe
+        -- se veian como idle ("no se reproduce"). En su lugar,
+        -- resolveAbilityState resuelve la pista propia AL PEDIR la habilidad
+        -- (el original carga las animaciones justo al usarlas) y solo si sigue
+        -- muerta usa el hermano ESA vez.
         for _, state in ipairs(STATE_KEYS) do
                 if session.tracks[state] and not stateHasLiveTrack(session, state) then
+                        if ABILITY_STATE_SET[state] then
+                                continue -- habilidad: resolucion dinamica al usar
+                        end
                         local fb = resolveLiveFallback(session, state)
                         if fb then
                                 session.tracks[state] = session.tracks[fb]
@@ -824,9 +845,13 @@ RunService.Heartbeat:Connect(function(deltaTime)
                 if ok and stateName then
                         setCurrentState(session, stateName)
                 end
-                -- [S54] los estados de habilidad sostenidos (punteria / salto) se
-                -- re-lanzan mientras dure el override aunque el asset no sea en bucle
-                if session.override and ABILITY_LOOPED[session.overrideRequested or ""]
+                -- [S54] estados de habilidad SOSTENIDOS (punteria / salto /
+                -- golpe): si el asset no trae bucle propio, se re-lanzan
+                -- mientras dure el override (la de golpe asi "se mantiene
+                -- hasta tocar el suelo", que es cuando el modulo corta el
+                -- override; si el asset SI trae bucle, la pista nunca se
+                -- detiene sola y esto no dispara nunca).
+                if session.override and ABILITY_SUSTAINED[session.overrideRequested or ""]
                         and session.currentTrack and not session.currentTrack.IsPlaying then
                         session.currentTrack:Play(0)
                 end
@@ -835,6 +860,10 @@ end)
 
 -- ----------------------------------------------- habilidades (S54) ----
 -- Estado de habilidad con pista viva (o su hermano vivo si no hay id).
+-- [S54 · FIX 4] se resuelve CADA VEZ que la habilidad pide el estado: la
+-- propia pista puede estar a 0 de Length porque el contenido aun baja y volverse
+-- viva segundos despues (el original carga sus animaciones justo al usarlas y
+-- aqui el equivalente es no dejar nunca un hermana prestado fijo).
 local function resolveAbilityState(session, name: string): string?
         if stateHasLiveTrack(session, name) then
                 return name
@@ -885,8 +914,8 @@ local function onOverrideAttribute(session, name: any)
         if name == nil or name == "" then
                 -- [S54 · FIX 2] NO se restaura ningun Looped aqui: la pista que sonaba
                 -- puede ser un hermano prestado (idle/jump) y tocarla rompia su bucle
-                -- natural (pose T al terminar el idle). Las exclusivas de habilidad
-                -- conservan el bucle que les puso refreshAbilityTracks.
+                -- natural (pose T al terminar el idle). [FIX 4] el bucle de una
+                -- exclusiva es el de su propio asset y ya esta bien como esta.
                 session.override = nil
                 session.overrideRequested = nil
                 session.currentState = nil -- fuerza la re-evaluacion en el proximo tick
@@ -897,6 +926,21 @@ local function onOverrideAttribute(session, name: any)
         if not resolved then
                 -- ninguna pista todavia (acaba de morfar / id no cargada): no se retiene nada
                 return
+        end
+        -- [S54 · FIX 4] diagnostico: la pista propia sigue sin estar viva y
+        -- esta pasada usa un hermano (idle/jump). Avisa UNA vez por estado y
+        -- sesion; si la id esta muerta de verdad, la duena lo ve en Output.
+        if resolved ~= requested then
+                session.abilityBorrowWarned = session.abilityBorrowWarned or {}
+                if not session.abilityBorrowWarned[requested] then
+                        session.abilityBorrowWarned[requested] = true
+                        warn(string.format(
+                                "%s La animacion de '%s' todavia no esta disponible (su id esta cargando o muerta): esta vez se ve la de '%s'. Si nunca aparece, re-sube esa animacion y pon su id en dataStorage.animations.dante.",
+                                PREFIX,
+                                requested,
+                                resolved
+                        ))
+                end
         end
         session.overrideRequested = requested
         session.override = resolved

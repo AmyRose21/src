@@ -673,3 +673,30 @@
   dedicated cache section, labeled as owner data vs inference.
 - Files touched: EXPLICACION_ANIMACION_DANTE.md, CACHE.md (header, §20),
   LEARNING.md. No .luau changed; test_s49.py still 119/119.
+
+## Session 51 — S50: all jumps use "jump" (the owner's video settled it)
+
+- **REPORT**: 32 s video + explicit clarification: still/walking jumps show
+  the JUMP animation (fine); RUNNING jumps show FALL from takeoff — "es el
+  unico problema". I.e. the S49 design ("sprint jump → fall") was the wrong
+  reading of her original ambiguous message ("en los spring deberia usar
+  fall" — "spring" likely meant launch pads/springs, not sprint).
+- **FIX (S50)**: DanteAnimator — Jumping → ALWAYS "jump" (event + poll
+  paths); Freefall → "jump" for the first JUMP_MIN_TIME of the jump, then
+  "fall"; springs/ledges (no Jumping event) → "fall" immediately. Deleted
+  isReallyRunning (only the jump sites used it). DanteMovementDebug bumped
+  to S50 (cosmetic texts only; collision fix untouched).
+- **LESSON (big one)**: when a request is ambiguous in movement terms, ASK
+  for the behaviour mapping or ship the TD-reference behaviour and flag it —
+  I shipped the wrong mapping and the owner had to record a video to correct
+  me. Video > text: ask for a video when "it looks wrong" is the complaint.
+- **OPS**: local mp4 → vision API fails (400) even re-encoded; WORKAROUND:
+  ffmpeg contact sheet (fps=2 + tile + drawtext timestamps) → analyze the
+  single JPG. ffmpeg exists in the sandbox; re-download luau tools each
+  session (/tmp wiped).
+- **TEST HYGIENE**: my own test caught 2 expectation errors before delivery
+  (bindProxyState count 3 = def + 2 calls; earlier forcePuppetPhysics 3).
+  Always count BEFORE asserting an expectation.
+- Files: DanteAnimator (S50), DanteMovementDebug (S50),
+  GUIA_INSTALACION_S50.md, EXPLICACION_ANIMACION_DANTE.md, CACHE.md §21,
+  LEARNING.md. Verification: scripts/test_s50.py 113/113.

@@ -100,7 +100,7 @@ local PREFIX = "[DANTE-DEBUG]"
 -- si falta (pose T) o si es la version vieja S40 (no lee el dataStorage).
 -- [S47] POSE T DEFINITIVA: el animador de Dante ahora es EXTERNO (StarterGui
 -- > client > DanteAnimator): ya NO se pega nada dentro del rig. La fila
--- "Anim" muestra el build del animador que esta mandando (p.ej. "S49-ext"
+-- "Anim" muestra el build del animador que esta mandando (p.ej. "S50-ext"
 -- = externo, "S46" = interno del rig) y avisa si NO hay ninguno.
 -- [S49] CUERPO SIN COLISION EN CLIENTE: el servidor ya ponia CanCollide=false
 -- a todas las partes del rig, pero el motor de Roblox puede volver a
@@ -110,7 +110,7 @@ local PREFIX = "[DANTE-DEBUG]"
 -- frame). Sintomas que perseguia: al caminar el cuerpo se desplazaba un
 -- poco de lado a cada paso y en escalones se atrancaba con inclinaciones y
 -- deslizamiento lento (los personajes normales de TD no lo hacen).
-local SCRIPT_BUILD = "S49"
+local SCRIPT_BUILD = "S50"
 
 local connections = {}
 local heartbeatConn = nil
@@ -363,7 +363,7 @@ local function startMonitoring(character)
         -- viejos y los guardianes correspondientes NO estan corriendo.
         local morphsBuild = Workspace:GetAttribute("DanteMorphsBuild")
         local svDebugBuild = Workspace:GetAttribute("DanteDebugSvBuild")
-        log("BUILD " .. SCRIPT_BUILD .. " ACTIVO (cliente). Si esta linea no aparece al morfar a Dante, el DanteMovementDebug instalado es una version VIEJA: reemplazalo por el del zip S49.")
+        log("BUILD " .. SCRIPT_BUILD .. " ACTIVO (cliente). Si esta linea no aparece al morfar a Dante, el DanteMovementDebug instalado es una version VIEJA: reemplazalo por el del zip S50.")
         -- [S46] S46 solo cambia ANIMACIONES (DanteAnimate + animator del juego);
         -- los fixes de salto/movilidad viven en morphs y debug-servidor desde
         -- S45: se alerta solo si son MAS VIEJOS que S45 o no reportan build.
@@ -1079,7 +1079,7 @@ local function startMonitoring(character)
 
                 -- [S47] fila Anim: el animador es EXTERNO (StarterGui > client >
                 -- DanteAnimator): NO hace falta ningun script dentro del rig.
-                -- Muestra el build que reporta el rig (p.ej. "S49-ext" = externo,
+                -- Muestra el build que reporta el rig (p.ej. "S50-ext" = externo,
                 -- "S46" = interno del rig) y avisa si no hay NINGUNO.
                 local animatorChild = rigRef and rigRef:FindFirstChild("DanteAnimate")
                 local animBuild = rigRef and rigRef:GetAttribute("DanteAnimateBuild")
@@ -1091,7 +1091,7 @@ local function startMonitoring(character)
                         latest.anim = (animState or "-") .. " · interno sin build"
                         if os.clock() - lastAnimatorAlert > 10 then
                                 lastAnimatorAlert = os.clock()
-                                alert("DanteAnimate interno SIN build (S40 viejo/roto): instala el animador EXTERNO (LocalScript 'DanteAnimator' en StarterGui > client, zip S49) — el externo lo apaga y toma el mando.")
+                                alert("DanteAnimate interno SIN build (S40 viejo/roto): instala el animador EXTERNO (LocalScript 'DanteAnimator' en StarterGui > client, zip S50) — el externo lo apaga y toma el mando.")
                         end
                 elseif rigRef then
                         -- gracia de 6s: el externo tarda unos segundos en
@@ -1102,7 +1102,7 @@ local function startMonitoring(character)
                                 latest.anim = "SIN ANIMADOR"
                                 if os.clock() - lastAnimatorAlert > 10 then
                                         lastAnimatorAlert = os.clock()
-                                        alert("SIN ANIMADOR: falta el animador EXTERNO (crear LocalScript 'DanteAnimator' en StarterGui > client y pegarle el del zip S49). Ya NO se pega nada dentro del rig -> cuerpo en pose T.")
+                                        alert("SIN ANIMADOR: falta el animador EXTERNO (crear LocalScript 'DanteAnimator' en StarterGui > client y pegarle el del zip S50). Ya NO se pega nada dentro del rig -> cuerpo en pose T.")
                                 end
                         end
                 else
@@ -1184,4 +1184,4 @@ if LocalPlayer.Character then
         watchCharacter(LocalPlayer.Character)
 end
 
-print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v6 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). S47: fila Anim para el animador EXTERNO (StarterGui > client > DanteAnimator — ya no se pega nada dentro del rig; muestra S47-ext / S46 / SIN ANIMADOR). S49: (1) el animador externo salta con EVENTO (salto normal = jump, salto corriendo = fall) y (2) la colision de las partes del rig se desactiva TAMBIEN en el cliente (antes solo se avisaba). S44: el Humanoid del rig se neutraliza EN CLIENTE (era el pin que mataba el salto). El GUARDIAN de stats, el SPRINT DE RESPALDO, el GUARDIAN DE SALTO y la NEUTRALIZACION DEL RIG siguen activos aunque el debug este apagado.")
+print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v6 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). S47: fila Anim para el animador EXTERNO (StarterGui > client > DanteAnimator — ya no se pega nada dentro del rig; muestra S47-ext / S46 / SIN ANIMADOR). S50: TODO salto usa la animacion jump (corriendo incluido; fall solo en caidas reales: resortes/bordes y la parte final del salto). S49: la colision de las partes del rig se desactiva TAMBIEN en el cliente (antes solo se avisaba). S44: el Humanoid del rig se neutraliza EN CLIENTE (era el pin que mataba el salto). El GUARDIAN de stats, el SPRINT DE RESPALDO, el GUARDIAN DE SALTO y la NEUTRALIZACION DEL RIG siguen activos aunque el debug este apagado.")

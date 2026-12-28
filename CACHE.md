@@ -3,7 +3,12 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 50 — REAL MODEL CARD: the owner's Studio
+> Last updated: 2026-12-29 (Session 51 — S50: ALL JUMPS USE "jump".
+> The owner's video proved the S49 design wrong for her: a running jump showed
+> "fall" from takeoff; she wants EVERY jump to show the jump animation, with
+> "fall" reserved for real falls — springs/ledge drops and the tail end of a
+> jump. DanteAnimator S50 + DanteMovementDebug S50 (build texts). Previous:
+> Session 50 — REAL MODEL CARD: the owner's Studio
 > dump of Workspace.characters.dante (§20) — AnimSaves hold the original
 > animations; rig Animate is an EMPTY stub; HipHeight 2.2 vs tall leg meshes
 > → measurement command shipped. Docs only, no code). Previous delivery:
@@ -1804,3 +1809,83 @@ S41 note said 2.7/1.7 with HRP.Y 1.0; the code uses the live size).
   AnimSaves note, "Animate is empty" note) · CACHE.md · LEARNING.md.
   The S49 zip (Dante_S49_Saltos_y_Cuerpo.zip) was rebuilt so its docs are
   the current ones; the two S49 scripts are unchanged.
+
+---
+
+## 21. SESSION 51 (2026-12-29) — S50: ALL JUMPS USE "jump" (video-confirmed)
+
+The owner uploaded a 32 s video (bandicam 2026-12-28 12-42-05) and clarified:
+"When Dante is still it plays the normal jump animation, but when running it
+plays the fall animation. It only happens in run, not in walk or idle."
+So the video shows S49 working AS DESIGNED — and the design was wrong for her.
+
+### 21.1 Interpretation history (why this matters)
+
+Original request (S49 session) was ambiguous: "la animación jump no se
+reproduce a veces; hace la de sprint jump en un salto normal y en los spring
+debería usar es la animación fall". I read it as "sprint jumps → fall" and
+shipped that. Her video + clarification now say: every jump (idle/walk/run)
+must show the JUMP animation; "fall" is for real falls. Best reading of the
+original text: "spring" = springs/launch pads — those (launched, no Jumping
+state) should show fall. Both readings agree on idle/walk; they differed
+only on running jumps, which she has now settled.
+LESSON: ambiguous movement terms (sprint vs spring) — confirm the mapping
+BEFORE shipping a behaviour, or ship the TD-reference behaviour and say so.
+
+### 21.2 The S50 fix — 2 client files (StarterGui > client)
+
+`StarterGui/client/DanteAnimator.client.luau` → BUILD "S50" (948 lines):
+- Jumping state → ALWAYS "jump" (computeState 565-573 + event handler
+  onProxyStateChanged 607-622). `noteJump(session, "jump")` unconditionally.
+- Freefall → "jump" while the jump is younger than JUMP_MIN_TIME (0.3 s),
+  else "fall" — springs/ledge drops never register a jump → immediate fall.
+- `isReallyRunning` DELETED (its only callers were the two jump sites; the
+  run/walk classification in computeState keeps its own inline check).
+- Header/comments updated; all [S49] tags → [S50] where behaviour stands.
+
+`StarterGui/client/DanteMovementDebug.client.luau` → SCRIPT_BUILD "S50"
+(cosmetic only): zip refs S49 → S50, panel example "S50-ext", final print
+describes the new jump rule. Collision fix text keeps its [S49] runtime
+label (that alert string is what the user will actually see).
+
+### 21.3 S50 line index (DanteAnimator)
+
+68 header end · 84-95 DEFAULT_IDS · 101 JUMP_MIN_TIME · 104-106 FADE_IN ·
+110-113 STATE_KEYS · 115-125 FALLBACK_STATE · 127-138 TRACK_PRIORITY ·
+141-143 DRAWER_ALIASES · 148-187 animationIdFromDrawer · 229-265
+harvestDataStorage (248 requestAsset) · 267-283 harvestDrawers · 286-295
+buildSessionCandidates · 298-318 loadTrack · 320-334 pickTracks · 342-353
+resolveLiveFallback · 355-414 validateTracks · 416-434 reportSummary ·
+439-448 findProxyCharacter · 450-462 refreshProxyMode · 464-480
+setCurrentState · 484-492 horizontalSpeed · 495-498 noteJump · 500-586
+computeState (Jumping branch 565-573) · 590-600 refreshCurrentTrack ·
+607-622 onProxyStateChanged · 626-643 bindProxyState · 649-704 Heartbeat ·
+707-734 stopSession · 736-858 startSession · 863-881 engageRigWatch ·
+883-903 watchCharacter · 919-946 dummy watch.
+
+### 21.4 Verification performed (scripts/test_s50.py — 113/113 green)
+
+- Real `luau-compile` on both files (exit 0); line anchors for the whole
+  animator + the debug build lines; content markers (BUILD S50, no
+  "and \"fall\" or \"jump\"", isReallyRunning 0, noteJump "jump" ×2,
+  no sprintJump in code lines, S42-S49 fix markers intact).
+- Regression: the 10 untouched Dante files byte-identical to origin/main.
+- NOT verifiable here: the in-game result. The guide lists the 5 checks
+  (idle/walk/running jump → jump; spring → fall; panel Anim row shows
+  jump while airborne from a running jump).
+
+### 21.5 S50 delivery (zip — only modified/created files)
+
+- StarterGui/client/DanteAnimator.client.luau (S50)
+- StarterGui/client/DanteMovementDebug.client.luau (S50)
+- GUIA_INSTALACION_S50.md (NEW) · EXPLICACION_ANIMACION_DANTE.md (updated
+  to the S50 line map + new jump rules) · CACHE.md · LEARNING.md
+
+### 21.6 Video-processing ops note
+
+The local .mp4 could NOT be analyzed by the vision API directly (video_url
+returns 400 "图片输入格式/解析错误", even after re-encode). Workaround that
+WORKED: ffmpeg contact sheet (fps=2, 5x13 tile, timestamps drawn) → single
+image via --image. The sheet reading confirmed the owner's report (deliberate
+jump poses on idle/walk takeoffs, limp/fall stretches after running jumps).
+ffmpeg is available in the sandbox; /tmp is wiped between sessions.

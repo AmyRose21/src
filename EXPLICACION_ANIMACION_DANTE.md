@@ -1,10 +1,10 @@
 # DÓNDE SE MANEJA LA ANIMACIÓN DE DANTE — explicación completa
 
 > Repo: https://github.com/AmyRose21/src · explicación revisada en la sesión 49
-> (2026-12-29), sobre el código de la versión **S49** de los scripts de Dante.
+> (2026-12-29), sobre el código de la versión **S50** de los scripts de Dante.
 > Todas las líneas citadas fueron comprobadas una por una con un test
-> automático (`scripts/test_s49.py`).
-> Documento hermano en inglés: `CACHE.md` §18 y §19 (índice técnico).
+> automático (`scripts/test_s50.py`).
+> Documento hermano en inglés: `CACHE.md` §18, §19 y §21 (índice técnico).
 
 ---
 
@@ -25,7 +25,7 @@ animador pegado dentro:
 
 | Archivo | Rol |
 |---|---|
-| `Workspace/characters/Dante/DanteAnimate.client.luau` | Animador **interno** (S46). Va pegado DENTRO del rig como hijo llamado `DanteAnimate`. Es opcional: si existe y funciona, el externo se retira. No recibió los cambios de salto de S49. |
+| `Workspace/characters/Dante/DanteAnimate.client.luau` | Animador **interno** (S46). Va pegado DENTRO del rig como hijo llamado `DanteAnimate`. Es opcional: si existe y funciona, el externo se retira. No tiene los cambios de saltos (S49/S50). |
 
 **Regla práctica para ti:**
 - ¿Quieres **cambiar una animación** de Dante (idle, walk, run, salto…)?
@@ -62,7 +62,7 @@ animador pegado dentro:
         │ 10. Carga una pista (AnimationTrack) por cada estado
         │ 11. Cada 0.1 s mira qué está haciendo el personaje y
         │     reproduce la animación que corresponde. Los SALTOS además
-        │     se detectan en el instante en que ocurren (S49)
+        │     se detectan en el instante en que ocurren (S50)
         ▼
   Dante se mueve, salta, cae, corre… animado
 ```
@@ -80,43 +80,42 @@ física.
 
 ### 3.1 LOS 3 PRINCIPALES
 
-#### A) `StarterGui/client/DanteAnimator.client.luau` — EL MOTOR (S49)
+#### A) `StarterGui/client/DanteAnimator.client.luau` — EL MOTOR (S50)
 
-LocalScript de 963 líneas. Es **el que anima a Dante**. Mapa interno:
+LocalScript de 948 líneas. Es **el que anima a Dante**. Mapa interno:
 
 | Líneas | Qué hace esa parte |
 |---|---|
-| 1–70 | Explicación del script (comentarios) |
-| 86–97 | `DEFAULT_IDS`: los IDs de respaldo si dataStorage no se puede leer (casi todos son los que tú subiste; `crawl` y `downed` son los viejos) |
-| 103 | `JUMP_MIN_TIME = 0.3`: tiempo mínimo en pantalla de la animación de salto normal **(S49)** |
-| 106–108 | `FADE_IN`: fundido de entrada por estado; el salto entra en 0.05 s **(S49)** |
-| 112–115 | `STATE_KEYS`: los 10 estados que maneja: `idle, walk, run, jump, fall, crawl, downed, die, stunned, grabbed` |
-| 117–127 | `FALLBACK_STATE`: si un estado no tiene animación válida, cuál usa en su lugar (p. ej. `run → walk`, `walk → idle`). Así **nunca** queda en pose T |
-| 129–140 | `TRACK_PRIORITY`: prioridad de cada pista (Core para movimiento, Action para downed/muerte/stun) |
-| 143–145 | `DRAWER_ALIASES`: nombres alternativos de los cajones viejos del rig |
-| 150–189 | `animationIdFromDrawer`: lee un ID desde los "cajones" viejos del rig (formatos del dump original) |
-| **231–267** | **`harvestDataStorage`**: **AQUÍ LEE TU TABLA** `animations.dante` (línea 250: `requestAsset("animations", "dante")`) |
-| 269–285 | `harvestDrawers`: lee los cajones `Animate_Drawers` / `Animate` del rig (2ª fuente de IDs) |
-| 288–297 | `buildSessionCandidates`: arma la lista de candidatos por estado, en orden: dataStorage → cajones → DEFAULT_IDS |
-| 300–320 | `loadTrack`: `LoadAnimation` en el Animator del rig, con caché |
-| 322–336 | `pickTracks`: elige el primer candidato que carga, para cada estado |
-| 344–355 | `resolveLiveFallback`: busca un estado "hermano" con animación viva |
-| 357–416 | `validateTracks`: detecta IDs muertos (pista con `Length == 0`) y los cambia en caliente por el siguiente candidato vivo |
-| 418–436 | `reportSummary`: imprime en consola `[DANTE-ANIMATOR] S49 externo activo … idle:dataStorage, walk:dataStorage, …` |
-| 441–464 | `findProxyCharacter` / `refreshProxyMode`: encuentra el avatar invisible y lee sus stats |
-| 466–482 | `setCurrentState`: para la animación anterior y reproduce la nueva; publica `rig.DanteAnimState` |
-| 486–494 | `horizontalSpeed`: velocidad real del personaje en el suelo |
-| 499–507 | `isReallyRunning`: "de verdad corriendo" = sprint activado **y** velocidad por encima de caminar + 4 **(S49)** |
-| 510–513 | `noteJump`: registra el instante de un salto **(S49)** |
-| **515–600** | **`computeState`**: el cerebro. Decide qué estado corresponde ahora (ver §4) |
-| 604–614 | `refreshCurrentTrack`: cambio en caliente tras revalidar IDs |
-| 621–637 | `onProxyStateChanged`: reacciona al EVENTO de salto del Humanoid en el mismo instante **(S49)** |
-| 641–658 | `bindProxyState`: mantiene conectado el evento anterior al avatar invisible **(S49)** |
-| 664–718 | Bucle `Heartbeat`: corre todo lo anterior 10 veces por segundo; reintenta leer dataStorage hasta 15 s; re-valida IDs a los 2.5 s y 6 s |
-| 722–749 | `stopSession`: limpieza al perder el rig |
-| 751–873 | `startSession`: montaje de cada rig (espera Humanoid/Animator, convivencia con el animador interno, publica `rig.DanteAnimateBuild = "S49-ext"`) |
-| 878–918 | Vigila tu personaje: tag "dante" → busca el hijo "DanteRig" (hasta 45 s) |
-| 934–961 | Vigila el **"dante dummy"** de la pantalla de selección y le anima la parada desde fuera |
+| 1–68 | Explicación del script (comentarios) |
+| 84–95 | `DEFAULT_IDS`: los IDs de respaldo si dataStorage no se puede leer (casi todos son los que tú subiste; `crawl` y `downed` son los viejos) |
+| 101 | `JUMP_MIN_TIME = 0.3`: tiempo mínimo en pantalla de la animación de salto **(S50)** |
+| 104–106 | `FADE_IN`: fundido de entrada por estado; el salto entra en 0.05 s **(S50)** |
+| 110–113 | `STATE_KEYS`: los 10 estados que maneja: `idle, walk, run, jump, fall, crawl, downed, die, stunned, grabbed` |
+| 115–125 | `FALLBACK_STATE`: si un estado no tiene animación válida, cuál usa en su lugar (p. ej. `run → walk`, `walk → idle`). Así **nunca** queda en pose T |
+| 127–138 | `TRACK_PRIORITY`: prioridad de cada pista (Core para movimiento, Action para downed/muerte/stun) |
+| 141–143 | `DRAWER_ALIASES`: nombres alternativos de los cajones viejos del rig |
+| 148–187 | `animationIdFromDrawer`: lee un ID desde los "cajones" viejos del rig (formatos del dump original) |
+| **229–265** | **`harvestDataStorage`**: **AQUÍ LEE TU TABLA** `animations.dante` (línea 248: `requestAsset("animations", "dante")`) |
+| 267–283 | `harvestDrawers`: lee los cajones `Animate_Drawers` / `Animate` del rig (2ª fuente de IDs) |
+| 286–295 | `buildSessionCandidates`: arma la lista de candidatos por estado, en orden: dataStorage → cajones → DEFAULT_IDS |
+| 298–318 | `loadTrack`: `LoadAnimation` en el Animator del rig, con caché |
+| 320–334 | `pickTracks`: elige el primer candidato que carga, para cada estado |
+| 342–353 | `resolveLiveFallback`: busca un estado "hermano" con animación viva |
+| 355–414 | `validateTracks`: detecta IDs muertos (pista con `Length == 0`) y los cambia en caliente por el siguiente candidato vivo |
+| 416–434 | `reportSummary`: imprime en consola `[DANTE-ANIMATOR] S50 externo activo … idle:dataStorage, walk:dataStorage, …` |
+| 439–462 | `findProxyCharacter` / `refreshProxyMode`: encuentra el avatar invisible y lee sus stats |
+| 464–480 | `setCurrentState`: para la animación anterior y reproduce la nueva; publica `rig.DanteAnimState` |
+| 484–492 | `horizontalSpeed`: velocidad real del personaje en el suelo |
+| 495–498 | `noteJump`: registra el instante de un salto **(S50)** |
+| **500–586** | **`computeState`**: el cerebro. Decide qué estado corresponde ahora (ver §4) |
+| 590–600 | `refreshCurrentTrack`: cambio en caliente tras revalidar IDs |
+| 607–622 | `onProxyStateChanged`: reacciona al EVENTO de salto del Humanoid en el mismo instante; TODO salto → `jump` **(S50)** |
+| 626–643 | `bindProxyState`: mantiene conectado el evento anterior al avatar invisible **(S50)** |
+| 649–704 | Bucle `Heartbeat`: corre todo lo anterior 10 veces por segundo; reintenta leer dataStorage hasta 15 s; re-valida IDs a los 2.5 s y 6 s |
+| 707–734 | `stopSession`: limpieza al perder el rig |
+| 736–858 | `startSession`: montaje de cada rig (espera Humanoid/Animator, convivencia con el animador interno, publica `rig.DanteAnimateBuild = "S50-ext"`) |
+| 863–881 | Vigila tu personaje: tag "dante" → busca el hijo "DanteRig" (hasta 45 s) |
+| 919–946 | Vigila el **"dante dummy"** de la pantalla de selección y le anima la parada desde fuera |
 
 #### B) `StarterGui/client/dataStorage.luau` — LOS IDs
 
@@ -173,7 +172,7 @@ Otras partes de este archivo relacionadas con Dante (no son animación):
 
 | Archivo | Líneas | Rol en la animación |
 |---|---|---|
-| `StarterGui/client/DanteMovementDebug.client.luau` | 113, 533–580, 1081–1105 | Panel F8. La fila **"Anim"** muestra `estado · S49-ext`. Desde S49 también desactiva en el cliente cualquier colisión que el motor le devuelva al cuerpo de Dante (ver §9) |
+| `StarterGui/client/DanteMovementDebug.client.luau` | 113, 533–580, 1081–1105 | Panel F8. La fila **"Anim"** muestra `estado · S50-ext`. Desde S49 también desactiva en el cliente cualquier colisión que el motor le devuelva al cuerpo de Dante (ver §9) |
 | `StarterGui/client/animator/animationTables.luau` | 41–46 y 107–108 | Animador **del juego** (para el avatar invisible). Guardia S46: como tu tabla trae `land = { 0 }`, este guardia evita que se cree una pista de aterrizaje muerta |
 | `Server/global/RigConverter.server.luau` | 49–71 | No anima, pero **protege el cuerpo**: el juego destruye rigs R15 y este bypass evita que destruya el de Dante |
 | `StarterGui/client/selection/init.luau` | 183, 242–265 | Clona el **"dante dummy"** a Workspace para la pantalla de selección; luego el DanteAnimator lo anima |
@@ -207,9 +206,9 @@ este orden; gana el primero que se cumple:
 | 3 | `downed` | Tag `downed` sin movimiento |
 | 4 | `stunned` | Tag `stunned` (si hay pista de stun; si no, `idle`) |
 | 5 | `grabbed` | Tag `grabbed` (si hay pista; si no, `idle`) |
-| 6 | `fall` | En el aire **sin** ser un salto normal en curso |
-| 7 | `fall` | Saltando **corriendo** (sprint activado y velocidad real de carrera) — **S49** |
-| 8 | `jump` | Saltando normal; se mantiene al menos 0.3 s aunque el salto sea corto — **S49** |
+| 6 | `fall` | En el aire **sin** saltar: caídas de borde, resortes/anillos que te lanzan |
+| 7 | `jump` | Saltando — **parado, caminando o corriendo** —; se mantiene al menos 0.3 s — **S50** |
+| 8 | `fall` | La parte final de un salto (tras sus primeros 0.3 s en el aire) |
 | 9 | `walk` | Escalando o nadando |
 | 10 | `run` | Con movimiento, si `isRunning` o velocidad > velocidad de caminar + 4 |
 | 11 | `walk` | Con movimiento normal |
@@ -217,19 +216,17 @@ este orden; gana el primero que se cumple:
 
 Rig "suelto" (el dummy de selección): siempre `idle`.
 
-**Cómo funcionan los saltos desde S49:**
+**Cómo funcionan los saltos desde S50** (corregido a partir de tu video):
 
-- **Salto normal → `jump`.** El animador reacciona al evento de salto en el
-  mismo instante (función `onProxyStateChanged`), con fundido de 0.05 s, y
-  mantiene la animación un mínimo de 0.3 s (`JUMP_MIN_TIME`). Antes miraba
-  el estado solo 10 veces por segundo con un fundido de 0.15 s, y un salto
-  corto se cambiaba a `fall` antes de verse.
-- **Salto corriendo → `fall`.** Ya no existe una animación propia de
-  salto-corriendo. Para que cuente como "corriendo" tiene que estar el sprint
-  activado **y** moverte de verdad a velocidad de carrera
-  (`isReallyRunning`). Antes bastaba con tener Shift apretado (o el sprint en
-  modo alternado) estando parado, y un salto normal salía como salto de
-  carrera.
+- **TODO salto → `jump`**, da igual si estás parada, caminando o corriendo.
+  El animador reacciona al evento de salto en el mismo instante (función
+  `onProxyStateChanged`), con fundido de 0.05 s, y mantiene la animación un
+  mínimo de 0.3 s (`JUMP_MIN_TIME`). En la versión S49 el salto corriendo
+  salía con `fall` desde el despegue: era el diseño de esa versión y no era
+  lo que querías — ya no.
+- **`fall` queda solo para caídas reales:** caídas de borde, resortes/anillos
+  que te lanzan por el aire (no disparan el estado de salto) y la parte final
+  de un salto (tras sus primeros 0.3 s en el aire).
 
 ---
 
@@ -242,7 +239,7 @@ Rig "suelto" (el dummy de selección): siempre `idle`.
    solo usa la **primera** posición de cada clave; el animador general del
    juego usa la 1ª y, para el sprint del avatar invisible, la 2ª de `run`.
 3. Publica el cambio. Al volver a entrar y morphar a Dante, la consola
-   imprime `[DANTE-ANIMATOR] S49 externo activo …` con el resumen.
+   imprime `[DANTE-ANIMATOR] S50 externo activo …` con el resumen.
 
 **Equivalencia entre tu tabla y los estados:**
 
@@ -252,7 +249,7 @@ Rig "suelto" (el dummy de selección): siempre `idle`.
 | `walk[1]` | walk |
 | `run[1]` | run |
 | `jump[1]` | jump |
-| `fall[1]` | fall (también en el salto corriendo) |
+| `fall[1]` | fall (caídas y lanzamientos; y tras los primeros 0.3 s de un salto) |
 | `downed[1]` | downed (tumbado) |
 | `downed[2]` | crawl (arrastrándose) |
 | `dead[1]` | die |
@@ -260,7 +257,7 @@ Rig "suelto" (el dummy de selección): siempre `idle`.
 | `grabbed[1]` | grabbed |
 | `land` | No la usa el cuerpo de Dante (solo el avatar invisible; con `0` usa la genérica del juego) |
 | `hallucinating` | No la usa el cuerpo de Dante |
-| `sprintJump` | **S49 la ignora** (si existe en tu copia no pasa nada; el salto corriendo siempre usa `fall`) |
+| `sprintJump` | **Se ignora** (si existe en tu copia no pasa nada; todo salto usa `jump`) |
 
 **Muy importante — de quién es la animación:** Roblox solo reproduce en tu
 juego las animaciones subidas por **el dueño del juego** (o que él haya
@@ -277,14 +274,14 @@ subir con tu cuenta, Dante usa la animación hermana para esos estados.
 
 ## 6. Por qué hay dos animadores (externo e interno)
 
-- **Externo** (`StarterGui/client/DanteAnimator.client.luau`, S49): vive en
+- **Externo** (`StarterGui/client/DanteAnimator.client.luau`, S50): vive en
   StarterGui y **encuentra el rig solo**. Es el que tienes que tener
   instalado. No hay que pegar nada dentro del rig.
 - **Interno** (`Workspace/characters/Dante/DanteAnimate.client.luau`, S46):
   va pegado dentro del rig. Se dejó como respaldo porque en S46 fue difícil
   de instalar (había que pegarlo en un sitio exacto y el morph apagaba el
   script si se pegaba en el `Animate` viejo). No tiene los cambios de salto
-  de S49: si algún día lo instalas, el externo se retira y los saltos
+  anteriores a S50: si algún día lo instalas, el externo se retira y los saltos
   volverían al comportamiento viejo.
 - **Regla de convivencia** (DanteAnimator, dentro de `startSession`): nunca
   animan los dos a la vez. Si el interno existe, es LocalScript y funciona
@@ -297,9 +294,9 @@ subir con tu cuenta, Dante usa la animación hermana para esos estados.
 
 | Dónde | Qué debe aparecer |
 |---|---|
-| Consola (F9), al entrar | `[DANTE-ANIMATOR] Animador EXTERNO de Dante S49 cargado…` |
-| Consola, al morphar | `[DANTE-ANIMATOR] S49 externo activo (jugador TU_NOMBRE). idle:dataStorage, walk:dataStorage, …` |
-| Panel F8, fila **Anim** | `idle · S49-ext` (o el estado actual · S49-ext) |
+| Consola (F9), al entrar | `[DANTE-ANIMATOR] Animador EXTERNO de Dante S50 cargado…` |
+| Consola, al morphar | `[DANTE-ANIMATOR] S50 externo activo (jugador TU_NOMBRE). idle:dataStorage, walk:dataStorage, …` |
+| Panel F8, fila **Anim** | `idle · S50-ext` (o el estado actual · S50-ext) |
 | Consola, resumen con `MUERTA(id)` | El estado marcado tiene un ID que no es jugable en este juego (subido por otro dueño). El aviso de al lado dice qué animación se usa mientras tanto. Solución: volver a subir esa animación con tu cuenta y poner el nuevo ID en dataStorage |
 | Consola, `COLISION ON en parte del rig '…' -> desactivada en cliente [S49]` | El motor intentó darle colisión al cuerpo de Dante y el script la quitó. Si este aviso aparece al caminar o en escalones, esa era la causa del movimiento lateral y de los tropiezos |
 
@@ -423,4 +420,4 @@ end
 
 ---
 
-La guía de instalación de la versión actual es `GUIA_INSTALACION_S49.md`.
+La guía de instalación de la versión actual es `GUIA_INSTALACION_S50.md`.

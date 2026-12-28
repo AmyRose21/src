@@ -46,18 +46,16 @@
 --   2. Cajones del rig: "Animate_Drawers" / "Animate" (override por rig).
 --   3. DEFAULT_IDS (las animaciones subidas por la duena — ultima instancia).
 --
--- [S49] SALTOS (pedido de la duena):
---   * Salto NORMAL -> animacion "jump". Se detecta con el EVENTO de salto del
---     Humanoid (Humanoid.StateChanged -> Jumping), igual que hace el juego
---     con los personajes de TD (animator/init.luau whenJumping), con fundido
---     rapido de 0.05s y un minimo de 0.3s en pantalla: antes se miraba el
---     estado solo 10 veces por segundo con fundido de 0.15s y el salto se
---     "perdia" a veces.
---   * Salto CORRIENDO -> animacion "fall" (no hay ni se lee ninguna
---     animacion propia de salto-corriendo). "Corriendo" = isRunning de los
---     stats Y velocidad horizontal real por encima de caminar + 4: antes
---     bastaba con tener Shift apretado (o el sprint en modo alternado) para
---     que un salto parado saliera como salto-corriendo.
+-- [S50] SALTOS (aclaracion de la duena tras ver el S49 en su video):
+--   * TODO salto -> animacion "jump": parado, caminando O CORRIENDO. El S49
+--     mostraba "fall" desde el despegue en los saltos corriendo y NO es lo
+--     que ella quiere: el salto corriendo debe verse igual que los demas.
+--   * "fall" queda SOLO para caidas reales: resortes/anillos que te lanzan
+--     por el aire (no disparan estado Jumping), caidas de borde y la parte
+--     final de un salto (tras JUMP_MIN_TIME en el aire).
+--   * Deteccion por EVENTO (Humanoid.StateChanged -> Jumping), igual que el
+--     animator del juego con los personajes de TD (whenJumping), con fundido
+--     de 0.05s y un minimo de 0.3s en pantalla.
 --
 -- VALIDACION: cada estado usa el primer candidato cuya pista carga. Las ids
 -- de OTRO dueño "cargan" pero quedan en Length 0 -> se re-evalua a los
@@ -66,7 +64,7 @@
 -- Todo se reporta en consola con prefijo [DANTE-ANIMATOR].
 --
 -- DEBUG: rig.DanteAnimState (lo lee el panel F8 del DanteMovementDebug) y
--- rig.DanteAnimateBuild = "S47-ext" (chequeo de instalacion del panel).
+-- rig.DanteAnimateBuild = "<BUILD>-ext" (chequeo de instalacion del panel).
 -- ============================================================================
 
 local RunService = game:GetService("RunService")
@@ -74,7 +72,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S49"
+local BUILD = "S50"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[DANTE-ANIMATOR]"
 
@@ -96,19 +94,19 @@ local DEFAULT_IDS = {
         grabbed = 104708347226899, -- generico del juego
 }
 
--- [S49] Salto: minimo de tiempo que la animacion "jump" se mantiene en
+-- [S50] Salto: minimo de tiempo que la animacion "jump" se mantiene en
 -- pantalla desde que empieza el salto (el estado Jumping del engine dura
 -- ~0.3s con JumpPower 60, pero un salto corto soltando la tecla dura menos
 -- y la animacion se cortaba antes de verse).
 local JUMP_MIN_TIME = 0.3
--- [S49] Fundido de entrada por estado (el resto usa 0.15s). El salto entra
+-- [S50] Fundido de entrada por estado (el resto usa 0.15s). El salto entra
 -- rapido como en el animator del juego (whenJumping usa 0.05).
 local FADE_IN = {
         jump = 0.05,
 }
 
 -- Estados que este animador maneja (y su hermano si ningun candidato vive).
--- [S49] ya NO existe el estado "sprintJump": el salto corriendo usa "fall".
+-- [S50] no existe "sprintJump": TODO salto usa "jump"; "fall" solo caidas.
 local STATE_KEYS = {
         "idle", "walk", "run", "jump", "fall",
         "crawl", "downed", "die", "stunned", "grabbed",
@@ -474,7 +472,7 @@ local function setCurrentState(session, stateName: string)
         if session.currentTrack and session.currentTrack ~= newTrack then
                 session.currentTrack:Stop(0.15)
         end
-        -- [S49] fundido de entrada por estado (el salto entra en 0.05s)
+        -- [S50] fundido de entrada por estado (el salto entra en 0.05s)
         newTrack:Play(FADE_IN[stateName] or 0.15)
         session.currentTrack = newTrack
         session.currentState = stateName
@@ -493,20 +491,7 @@ local function horizontalSpeed(session): number
         return Vector3.new(vel.X, 0, vel.Z).Magnitude
 end
 
--- [S49] "De verdad corriendo": la intencion (isRunning) Y velocidad real por
--- encima de caminar + 4. Con Shift apretado estando parado isRunning es
--- true, pero eso NO es correr (el juego activa isRunning con la tecla).
-local function isReallyRunning(session): boolean
-        local isRunning = session.statsGui ~= nil and session.statsGui:GetAttribute("isRunning") == true
-        if not isRunning then
-                return false
-        end
-        local walkSpeedAttr = session.statsGui and session.statsGui:GetAttribute("walkingSpeed")
-        local threshold = (type(walkSpeedAttr) == "number" and walkSpeedAttr or 16) + 4
-        return horizontalSpeed(session) > threshold
-end
-
--- [S49] registra el inicio de un salto ("jump" o "fall" si es corriendo).
+-- [S50] registra el inicio de un salto (siempre "jump": ver cabecera).
 local function noteJump(session, kind: string)
         session.jumpStartedAt = os.clock()
         session.jumpKind = kind
@@ -552,9 +537,11 @@ local function computeState(session): string
         local state = humanoid:GetState()
 
         if state == Enum.HumanoidStateType.Freefall then
-                -- [S49] el salto NORMAL se mantiene en pantalla el minimo de
+                -- [S50] todo salto se mantiene en pantalla el minimo de
                 -- tiempo aunque el engine ya haya pasado a caer (un salto
-                -- corto soltando la tecla dura menos que la animacion).
+                -- corto soltando la tecla dura menos que la animacion);
+                -- despues de eso, y en cualquier caida sin salto (resortes,
+                -- bordes), manda "fall".
                 if session.jumpKind == "jump" and session.jumpStartedAt
                         and os.clock() - session.jumpStartedAt < JUMP_MIN_TIME then
                         return "jump"
@@ -563,20 +550,19 @@ local function computeState(session): string
         end
 
         if state == Enum.HumanoidStateType.Jumping then
-                -- [S49] salto corriendo -> "fall"; salto normal -> "jump".
-                -- Solo se registra el salto la primera vez que se ve.
-                local kind = isReallyRunning(session) and "fall" or "jump"
-                if not session.jumpStartedAt or session.jumpKind ~= kind then
-                        noteJump(session, kind)
+                -- [S50] TODO salto (parado, caminando o corriendo) -> "jump".
+                -- Solo se registra la primera vez que se ve el salto.
+                if not session.jumpStartedAt then
+                        noteJump(session, "jump")
                 end
-                return kind
+                return "jump"
         end
 
         if state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming then
                 return "walk"
         end
 
-        -- [S49] en el suelo: olvida el salto anterior (cada salto nuevo se
+        -- [S50] en el suelo: olvida el salto anterior (cada salto nuevo se
         -- vuelve a registrar, tanto si lo ve el evento como el sondeo)
         if session.jumpStartedAt then
                 session.jumpStartedAt = nil
@@ -614,18 +600,17 @@ local function refreshCurrentTrack(session)
 end
 
 -- ------------------------------------------------------ salto por evento ----
--- [S49] El salto se detecta con el EVENTO del Humanoid del proxy (igual que
+-- [S50] El salto se detecta con el EVENTO del Humanoid del proxy (igual que
 -- el animator del juego hace con los personajes de TD: whenJumping), sin
--- esperar al siguiente sondeo de 0.1s. Asi el salto normal siempre muestra
--- su animacion, y el salto corriendo pasa a "fall" desde el primer instante.
+-- esperar al siguiente sondeo de 0.1s. TODO salto -> "jump" al instante,
+-- corriendo incluido (la duena lo confirmo con su video del S49).
 local function onProxyStateChanged(session, newState)
         if newState == Enum.HumanoidStateType.Jumping then
                 if not session.alive or not session.ready or not session.isProxyMode then
                         return
                 end
-                local kind = isReallyRunning(session) and "fall" or "jump"
-                noteJump(session, kind)
-                local ok, err = pcall(setCurrentState, session, kind)
+                noteJump(session, "jump")
+                local ok, err = pcall(setCurrentState, session, "jump")
                 if not ok then
                         warn(PREFIX .. " error al animar el salto: " .. tostring(err))
                 end
@@ -680,7 +665,7 @@ RunService.Heartbeat:Connect(function(deltaTime)
                 -- personaje, o el proxy humanoide murio, re-leer el modo
                 if not session.isProxyMode or not (session.proxyHumanoid and session.proxyHumanoid.Parent) then
                         refreshProxyMode(session)
-                        bindProxyState(session) -- [S49]
+                        bindProxyState(session) -- [S50]
                 end
 
                 -- dataStorage tardio: reintentar hasta 15s y reconstruir al hallarlo
@@ -739,7 +724,7 @@ local function stopSession(session)
                         session.rigDestroyingConn:Disconnect()
                 end)
         end
-        if session.proxyStateConn then -- [S49]
+        if session.proxyStateConn then -- [S50]
                 pcall(function()
                         session.proxyStateConn:Disconnect()
                 end)
@@ -774,10 +759,10 @@ local function startSession(rig: Model, label: string)
                 statsGui = nil,
                 rigParentConn = nil,
                 rigDestroyingConn = nil,
-                proxyStateConn = nil, -- [S49] StateChanged del Humanoid del proxy
+                proxyStateConn = nil, -- [S50] StateChanged del Humanoid del proxy
                 proxyStateHumanoid = nil,
-                jumpStartedAt = nil, -- [S49] instante del salto en curso
-                jumpKind = nil, -- [S49] "jump" (normal) o "fall" (corriendo)
+                jumpStartedAt = nil, -- [S50] instante del salto en curso
+                jumpKind = nil, -- [S50] siempre "jump" mientras ese salto dure
         }
         sessions[rig] = session
 
@@ -856,7 +841,7 @@ local function startSession(rig: Model, label: string)
 
                 rig:SetAttribute("DanteAnimateBuild", EXT_BUILD)
                 refreshProxyMode(session)
-                bindProxyState(session) -- [S49]
+                bindProxyState(session) -- [S50]
 
                 local dsResult = buildSessionCandidates(session)
                 if dsResult == "sin-entrada" then

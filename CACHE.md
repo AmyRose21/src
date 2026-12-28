@@ -753,13 +753,21 @@ CREATED (3):
 
 feetOffset = rigHip.HipHeight + rigRoot.Size.Y/2 (distance rig HRP→feet).
 Proxy must stand with HRP center at feetOffset above ground:
-- R6 proxy: HipHeight = feetOffset − 3.0 (R6 HRP rests at 3.0 by default).
-- R15 proxy: HipHeight = feetOffset − proxyRoot.Size.Y/2.
-With the spec rig (HipHeight 2.2, root 2 studs tall → feetOffset 3.2):
-R6 proxy HipHeight 0.2, R15 proxy 2.2. Clamped to [-1, 3], rounded 2
-decimals. RigConverter keeps it (bypass). The old S38 bug was HipHeight
-2.1875 from the ×1.25 OM rule — dante never scales now, so that path is
-dead.
+- R15 proxy: HipHeight = feetOffset − proxyRoot.Size.Y/2 (R15: HipHeight is
+  measured ground → BOTTOM of the HRP; center = HipHeight + rootSize/2).
+- R6 proxy: HipHeight = feetOffset − 1.0 (R6: HipHeight is measured ground →
+  BOTTOM of the Torso; HRP center = HipHeight + 1.0 because the R6 Torso is
+  2 studs tall). [S41 FIX: v1 used −3.0, which sinks a Dante on an R6 proxy
+  exactly 2 studs into the floor — user is R15 so it never fired, but it
+  was wrong; do not restore it.]
+LIVE VALUES in the user's Studio rig (S41 screenshots): rig Hip 2.2,
+rig HRP Size.Y 1.0 → feetOffset 2.7 → R15 proxy (HRP 2.0) HipHeight 1.7.
+THAT 1.7 IS CORRECT — it is the invisible physics avatar, NOT Dante's body
+(see 12.8). Clamped to [-1, 3], rounded 2 decimals. RigConverter keeps it
+(bypass). The old S38 bug was HipHeight 2.1875 from the ×1.25 OM rule —
+dante never scales now, so that path is dead. New attribute since S41:
+DanteRigHipSpec (rig Hip at attach, e.g. 2.2) — the debug compares the
+BODY against it and alerts CUERPO ALTERADO if anything touches it.
 
 ### 12.5 Studio-side requirements (TELL THE USER when Part 1 is delivered)
 
@@ -804,3 +812,45 @@ dead.
 - Known-unsafe patterns checked: no character swap, no HipHeight override
   by RigConverter, no ClearCharacterAppearance on the rig, no friction on
   rig legs, no OM scaling of the rig, tags only after rig validation.
+
+### 12.8 SESSION 41 (2026-12-28) — "dice 1.7 y el cuerpo de Dante es 2.2"
+
+User report: debug panel shows HipHeight 1.700 while Dante's body is 2.2,
+plus screenshots with "Rig offset: SIN RIG", "Anim: -", JUMP_BLOCKED
+velY=-0.0 and ATASCADO/WEDGE on a 75.7° Pavement slope.
+
+DIAGNOSIS (three separate things, do not confuse them again):
+1. The 1.700 is the PROXY's HipHeight (the invisible physics avatar) and it
+   is CORRECT: rig Hip 2.2 + rig HRP 1.0/2 = feet 2.7; R15 proxy HRP 2.0 →
+   2.7 − 1.0 = 1.7. Dante's body keeps its 2.2. A proxy Hip of 2.2 would
+   make the wolf FLOAT 0.5 studs. The v1 panel only showed the proxy value
+   with no rig column, so it looked like the body was wrong.
+2. REAL BUG (v1 race): morphs adds the tag "dante" BEFORE parenting the rig
+   (§12.3 step 2 vs step 6). CollectionService tag signals fire
+   synchronously, so the client monitor bound with rig=nil and showed
+   "SIN RIG" / "Anim: -" FOREVER even with the rig perfectly attached.
+   Same for baseline: DanteBaselineHip is written after the tag, so the v1
+   baseline captured the PRE-morph avatar Hip (false deviation alerts).
+3. 75.7° is a near-vertical WALL: the Roblox engine itself blocks walking
+   and eats jumps pressed against it — engine behavior, NOT a Dante bug.
+   Real cradle bugs are <45° on walkable ground.
+
+FIXES SHIPPED (v2):
+- StarterGui/client/DanteMovementDebug.client.luau v2: rig binding is now
+  async (poll up to 20s + alert SIN RIG only if truly absent); baseline
+  read from DanteBaselineHip attribute (with replication-order guard);
+  panel rows "Cuerpo (rig)" (shows rig Hip, e.g. 2.200 OK, alerts
+  ALTERADO vs DanteRigHipSpec), "Hip proxy" (proxy value + baseline) and
+  "Pies" (full formula); ATASCADO/JUMP_BLOCKED now classified by slope
+  (>=60 PARED engine-normal, 45-60 borderline, <45 real bug); bind-time
+  FORMULA log with verdict CORRECTO/DEFASE GROUNDING.
+- Server/game/misc/DanteDebug.server.luau v2: same FORMULA log server-side,
+  rig Hip watcher (CUERPO ALTERADO), proxy Hip watcher (HIP PROXY DESVIADO
+  vs baseline).
+- Server/game/morphs.server.luau: R6 branch fixed to feetOffset − 1.0
+  (was −3.0, would sink 2 studs — latent, user is R15); sets
+  DanteRigHipSpec attribute; [MORPHS][DANTE] print now shows the full
+  formula (cuerpo Hip + root/2 = pies | proxy root → Hip).
+
+VERDICT for the user: Dante's body was NEVER altered. 1.7 = physics avatar;
+2.2 = body (both now visible separately on the panel).

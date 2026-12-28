@@ -1,8 +1,26 @@
 -- ============================================================================
--- [DANTE PARTE 1 - DEBUG DE MOVIMIENTO] DanteMovementDebug (CLIENTE)
+-- [DANTE PARTE 1 - DEBUG DE MOVIMIENTO] DanteMovementDebug (CLIENTE) v2
 -- ============================================================================
 -- Monitor ESPECIAL de todo tipo de movimiento de Dante para cazar DEFASES
 -- (desincronizaciones) y saber exactamente DONDE y CUANDO se genera el error.
+--
+-- v2 (S41): arreglos tras el reporte "dice 1.7 y el cuerpo de Dante es 2.2":
+--   * El panel ahora muestra AMBOS valores por separado:
+--       - "Hip proxy (fisica)": HipHeight del avatar invisible que lleva la
+--	 fisica (NUNCA es 2.2: se calcula para dejar los pies de Dante en el
+--	 piso; con rig Hip 2.2 + root 1.0 -> pies 2.7 -> proxy R15 1.7).
+--       - "Cuerpo (rig)": HipHeight del Humanoid del rig R15 de Dante (el
+--	 2.2 de la spec). Si alguien lo toca: alerta CUERPO ALTERADO.
+--       - "Pies": la formula completa (rig Hip + root/2) para verificar.
+--   * FIX RACE (bug real v1): el tag "dante" se añade ANTES de parentar el
+--     rig, asi que el monitor v1 leia DanteRig=nil y mostraba "SIN RIG" y
+--     "Anim: -" PARA SIEMPRE aunque el rig estuviera perfecto. Ahora el rig
+--     se espera de forma asincrona (hasta 20s) y se enlaza al aparecer.
+--   * FIX baseline: DanteBaselineHip se lee cuando de verdad existe (antes
+--     se capturaba el valor PRE-morph del avatar y generaba alertas falsas).
+--   * ATASCADO/JUMP_BLOCKED ahora clasifican la pendiente: >=60 grados es
+--     PARED casi vertical (el engine bloquea caminar/saltar ahi, NO es bug
+--     de Dante); <45 grados en suelo caminable si es un bug REAL (cuna).
 --
 -- Vigila (solo cuando el jugador local es Dante):
 --   1. Estados del Humanoid del proxy (walk/run/sprint/jump/fall/climb/seated...)
@@ -10,7 +28,8 @@
 --      quedan a 0 o desvian SIN stun/downed/dead (bug "camina pero no salta")
 --   3. EL RIG: soldadura (offset HRP proxy vs HRP rig), colisiones ON,
 --      transparencias, encogidos de tamaño, abduccion a RigBuffer (firma del
---      parche anti-R15), y el estado del Humanoid del rig (debe ser Physics)
+--      parche anti-R15), estado del Humanoid del rig (debe ser Physics) y
+--      HipHeight del CUERPO (debe mantenerse en el valor de la spec)
 --   4. DEFASES: animacion vs movimiento real (DanteAnimState), atasco con
 --      input activo (cuna en pendientes) con material del suelo + pendiente,
 --      salto pedido sin velocidad vertical (JUMP_BLOCKED)
@@ -40,6 +59,8 @@ local latest = {
 	ground = "-",
 	slope = "-",
 	hip = "-",
+	cuerpo = "-",
+	pies = "-",
 	rigOffset = "-",
 	anim = "-",
 	stuck = "-",
@@ -66,6 +87,21 @@ local function track(connection)
 	return connection
 end
 
+-- Clasificacion de pendiente para ATASCADO/JUMP_BLOCKED: separa bug real
+-- (cuna en suelo caminable) del comportamiento normal del engine en paredes
+-- casi verticales (>=60 grados NO se puede caminar ni saltar pegado a ellas).
+local function classifySlope(slope: number): (string, string)
+	if slope < 0 then
+		return "?", ""
+	end
+	if slope >= 60 then
+		return "PARED", " - PARED casi vertical: el engine BLOQUEA caminar/saltar aqui, NO es bug de Dante"
+	elseif slope >= 45 then
+		return "BORDE", " - limite caminable del engine (~45-60 grados)"
+	end
+	return "SUELO", " - SUELO CAMINABLE: BUG REAL (cuna), revisar"
+end
+
 -- ------------------------------------------------------------- panel HUD ---
 local panelGui = nil
 local panelLabels = {}
@@ -87,7 +123,7 @@ local function buildPanel()
 
 	local frame = Instance.new("Frame")
 	frame.Name = "Panel"
-	frame.Size = UDim2.new(0, 235, 0, 205)
+	frame.Size = UDim2.new(0, 270, 0, 244)
 	frame.Position = UDim2.new(0, 10, 0, 120)
 	frame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
 	frame.BackgroundTransparency = 0.25
@@ -107,14 +143,16 @@ local function buildPanel()
 	header.TextSize = 13
 	header.Parent = frame
 
-	local keys = { "state", "speed", "target", "ground", "slope", "hip", "rigOffset", "anim", "stuck" }
+	local keys = { "state", "speed", "target", "ground", "slope", "hip", "cuerpo", "pies", "rigOffset", "anim", "stuck" }
 	local titles = {
 		state = "Estado",
 		speed = "Velocidad",
 		target = "Objetivo",
 		ground = "Suelo",
 		slope = "Pendiente",
-		hip = "HipHeight",
+		hip = "Hip proxy",
+		cuerpo = "Cuerpo (rig)",
+		pies = "Pies",
 		rigOffset = "Rig offset",
 		anim = "Anim",
 		stuck = "Atasco",
@@ -155,7 +193,9 @@ local function refreshPanel()
 		target = "Objetivo",
 		ground = "Suelo",
 		slope = "Pendiente",
-		hip = "HipHeight",
+		hip = "Hip proxy",
+		cuerpo = "Cuerpo (rig)",
+		pies = "Pies",
 		rigOffset = "Rig offset",
 		anim = "Anim",
 		stuck = "Atasco",
@@ -208,10 +248,21 @@ local function startMonitoring(character)
 
 	local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
 	local stats = playerGui and playerGui:FindFirstChild("stats")
+
+	-- [v2] baseline: el morph escribe DanteBaselineHip AL FINAL del attach
+	-- (despues del tag). Como este monitor se activa CON el tag, el atributo
+	-- aun no existe: se espera de forma asincrona y se actualiza al aparecer.
 	local baselineHip = character:GetAttribute("DanteBaselineHip") or humanoid.HipHeight
+	track(character:GetAttributeChangedSignal("DanteBaselineHip"):Connect(function()
+		local attr = character:GetAttribute("DanteBaselineHip")
+		if attr then
+			baselineHip = attr
+			log("Baseline Hip del proxy = " .. string.format("%.3f", baselineHip) .. " (valor calculado por el morph)")
+		end
+	end))
 
 	buildPanel()
-	log("Monitor activo (baseline Hip=" .. tostring(baselineHip) .. ", estado inicial " .. tostring(humanoid:GetState()) .. ")")
+	log("Monitor activo (baseline Hip proxy=" .. string.format("%.3f", baselineHip) .. ", estado inicial " .. tostring(humanoid:GetState()) .. ")")
 
 	-- 1) estados del humanoid del proxy: TODO movimiento que haga Dante
 	track(humanoid.StateChanged:Connect(function(oldState, newState)
@@ -238,11 +289,24 @@ local function startMonitoring(character)
 		end
 	end))
 
-	-- HipHeight: desviaciones respecto al baseline calculado por el morph
+	-- [v2] HipHeight del PROXY (fisica invisible): desviaciones respecto al
+	-- baseline calculado por el morph. Este NUNCA tiene que ser 2.2: es la
+	-- altura del avatar invisible para que los PIES de Dante toquen el piso.
 	track(humanoid:GetPropertyChangedSignal("HipHeight"):Connect(function()
+		-- releer baseline: el morph escribe Hip y atributo en el mismo frame
+		-- del servidor; si la propiedad llega antes que el atributo al
+		-- cliente, sin esto habria una alerta falsa.
+		local attr = character:GetAttribute("DanteBaselineHip")
+		if attr then
+			baselineHip = attr
+		end
 		local hip = humanoid.HipHeight
 		if math.abs(hip - baselineHip) > 0.05 then
-			alert(string.format("HipHeight desviado: %.3f (baseline %.3f)", hip, baselineHip))
+			alert(string.format(
+				"HIP PROXY DESVIADO: %.3f (baseline %.3f) - la fisica del avatar se movio; el cuerpo visible no cambia",
+				hip,
+				baselineHip
+			))
 		end
 	end))
 
@@ -254,18 +318,45 @@ local function startMonitoring(character)
 	end))
 
 	-- 3) EL RIG: soldadura, colisiones, tamaño, RigBuffer, estado Physics
-	local rig = character:FindFirstChild("DanteRig")
-	local rigRoot = rig and rig:FindFirstChild("HumanoidRootPart")
-	local rigHumanoid = rig and rig:FindFirstChildOfClass("Humanoid")
+	-- [v2] FIX RACE: el tag "dante" se añade ANTES de parentar el rig, asi
+	-- que aqui todavia NO existe. Se espera de forma asincrona (hasta 20s)
+	-- y todos los watchers del rig se enganchan al aparecer el modelo.
+	local rigRef, rigRootRef, rigHumanoidRef = nil, nil, nil
+	local rigSpecHip = nil
 
-	if rig then
-		if rigHumanoid then
-			track(rigHumanoid.StateChanged:Connect(function(_, newState)
+	local function bindRig(rig)
+		rigRef = rig
+		rigRootRef = rig:FindFirstChild("HumanoidRootPart")
+		rigHumanoidRef = rig:FindFirstChildOfClass("Humanoid")
+		local proxyRoot = character:FindFirstChild("HumanoidRootPart")
+
+		-- [v2] Hip del CUERPO de Dante (el 2.2 de la spec). El morph guarda
+		-- el valor original en el atributo DanteRigHipSpec; si falta, se toma
+		-- el del momento del enlace.
+		rigSpecHip = character:GetAttribute("DanteRigHipSpec") or (rigHumanoidRef and rigHumanoidRef.HipHeight) or nil
+
+		if rigHumanoidRef then
+			track(rigHumanoidRef.StateChanged:Connect(function(_, newState)
 				if newState ~= Enum.HumanoidStateType.Physics then
 					alert("RIG_STATE_HIJACK: el Humanoid del rig salio de Physics -> " .. tostring(newState))
 				end
 			end))
+
+			-- [v2] EL guardián del cuerpo: si algo toca el HipHeight del rig
+			-- (el 2.2), alerta inmediata. Esto es lo que el dueño pregunta
+			-- cuando ve "1.7" en el panel y sabe que el cuerpo es 2.2.
+			track(rigHumanoidRef:GetPropertyChangedSignal("HipHeight"):Connect(function()
+				local h = rigHumanoidRef.HipHeight
+				if rigSpecHip and math.abs(h - rigSpecHip) > 0.05 then
+					alert(string.format(
+						"CUERPO ALTERADO: el Hip del rig de Dante ahora es %.3f (deberia ser %.3f) - algo modifico el cuerpo visible",
+						h,
+						rigSpecHip
+					))
+				end
+			end))
 		end
+
 		for _, part in ipairs(rig:GetDescendants()) do
 			if part:IsA("BasePart") then
 				track(part:GetPropertyChangedSignal("CanCollide"):Connect(function()
@@ -291,9 +382,61 @@ local function startMonitoring(character)
 				alert("RIGBUFFER ABDUCTION: el rig fue movido a RigBuffer (parche anti-R15 golpeando)")
 			end
 		end))
-	else
-		warn(PREFIX .. " El personaje con tag dante no tiene hijo 'DanteRig' (el morph no adjunto el rig)")
+
+		-- [v2] LOG DE LA FORMULA COMPLETA (una sola vez, al enlazar):
+		-- explica el 1.7 del proxy vs el 2.2 del cuerpo de Dante.
+		if rigHumanoidRef and rigRootRef and rigRootRef:IsA("BasePart") and proxyRoot then
+			local rigHip = rigHumanoidRef.HipHeight
+			local rigRootY = rigRootRef.Size.Y
+			local feetOffset = rigHip + rigRootY * 0.5
+			local proxyRootY = proxyRoot.Size.Y
+			local expectedProxyHip
+			if humanoid.RigType == Enum.HumanoidRigType.R15 then
+				expectedProxyHip = feetOffset - proxyRootY * 0.5
+			else
+				expectedProxyHip = feetOffset - 1.0
+			end
+			local ok = math.abs(humanoid.HipHeight - expectedProxyHip) <= 0.05
+			log(string.format(
+				"FORMULA: cuerpo rig Hip %.3f + root %.2f/2 = PIES %.3f | proxy %s root %.2f -> Hip %.3f (esperado %.3f) -> %s. El %.3f del panel es el proxy INVISIBLE (fisica); el CUERPO de Dante sigue en %.3f.",
+				rigHip,
+				rigRootY,
+				feetOffset,
+				tostring(humanoid.RigType),
+				proxyRootY,
+				humanoid.HipHeight,
+				expectedProxyHip,
+				ok and "CORRECTO (pies al piso)" or "DEFASE: el proxy no coincide con los pies del rig",
+				humanoid.HipHeight,
+				rigHip
+			))
+			if not ok then
+				alert(string.format(
+					"DEFASE GROUNDING: proxy Hip %.3f pero los pies del rig piden %.3f (Dante flota o se hunde)",
+					humanoid.HipHeight,
+					expectedProxyHip
+				))
+			end
+		end
+		log("Rig de Dante enlazado al monitor (" .. tostring(rigHumanoidRef and "con Humanoid" or "SIN Humanoid") .. ").")
 	end
+
+	task.spawn(function()
+		local waited = 0
+		while character.Parent do
+			local rig = character:FindFirstChild("DanteRig")
+			if rig then
+				bindRig(rig)
+				return
+			end
+			if waited >= 20 then
+				alert("SIN RIG tras 20s: el personaje tiene tag dante pero NO tiene hijo 'DanteRig' (el morph no adjunto el cuerpo de Dante)")
+				return
+			end
+			task.wait(0.25)
+			waited += 0.25
+		end
+	end)
 
 	-- 4) integridad del salto: pedido sin velocidad vertical = cuna en pendiente
 	-- un salto legitimo con JumpPower 60 mantiene velY ~30 a los 0.15s
@@ -306,12 +449,14 @@ local function startMonitoring(character)
 					if velY < 15 and humanoid:GetState() ~= Enum.HumanoidStateType.Freefall then
 						local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
 						local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
+						local _, extra = classifySlope(slope)
 						alert(string.format(
-							"JUMP_BLOCKED: salto pedido pero velY=%.1f (estado %s, suelo %s, pendiente %.1f)",
+							"JUMP_BLOCKED: salto pedido pero velY=%.1f (estado %s, suelo %s, pendiente %.1f%s)",
 							velY,
 							tostring(humanoid:GetState()),
 							tostring(humanoid.FloorMaterial),
-							slope
+							slope,
+							extra
 						))
 					end
 				end
@@ -358,20 +503,56 @@ local function startMonitoring(character)
 		latest.state = tostring(humanoid:GetState())
 		latest.speed = string.format("%.1f", hSpeed)
 		local target = 0
+		local running = false
 		if stats then
-			local running = stats:GetAttribute("isRunning") == true
+			running = stats:GetAttribute("isRunning") == true
 			target = running and stats:GetAttribute("runningSpeed") or stats:GetAttribute("walkingSpeed")
 		end
-		latest.target = moving and tostring(target) or "-"
+		latest.target = moving and (tostring(target) .. (running and " (run)" or " (walk)")) or "-"
+
 		latest.ground = tostring(humanoid.FloorMaterial)
 
 		local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
 		local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
 		latest.slope = string.format("%.1f", slope)
-		latest.hip = string.format("%.3f", humanoid.HipHeight)
 
-		if rigRoot and rigRoot.Parent then
-			local offset = (rigRoot.Position - hrp.Position).Magnitude
+		-- [v2] Hip del PROXY + baseline (fisica invisible del avatar)
+		local attrHip = character:GetAttribute("DanteBaselineHip")
+		if attrHip then
+			baselineHip = attrHip
+		end
+		if math.abs(humanoid.HipHeight - baselineHip) > 0.05 then
+			latest.hip = string.format("%.3f !! base %.3f", humanoid.HipHeight, baselineHip)
+		else
+			latest.hip = string.format("%.3f (base %.3f)", humanoid.HipHeight, baselineHip)
+		end
+
+		-- [v2] CUERPO de Dante: el HipHeight del rig R15 (el 2.2 de la spec)
+		if rigHumanoidRef and rigHumanoidRef.Parent then
+			local h = rigHumanoidRef.HipHeight
+			if rigSpecHip and math.abs(h - rigSpecHip) > 0.05 then
+				latest.cuerpo = string.format("%.3f ALTERADO (debe %.3f)", h, rigSpecHip)
+			else
+				latest.cuerpo = string.format("%.3f OK (root %.2f)", h, rigRootRef and rigRootRef.Size.Y or 0)
+			end
+		else
+			latest.cuerpo = "SIN RIG"
+		end
+
+		-- [v2] PIES: la formula completa HRP del rig -> suelo
+		if rigHumanoidRef and rigRootRef and rigRootRef.Parent then
+			latest.pies = string.format(
+				"%.3f (=%.2f+%.2f/2)",
+				rigHumanoidRef.HipHeight + rigRootRef.Size.Y * 0.5,
+				rigHumanoidRef.HipHeight,
+				rigRootRef.Size.Y
+			)
+		else
+			latest.pies = "-"
+		end
+
+		if rigRootRef and rigRootRef.Parent then
+			local offset = (rigRootRef.Position - hrp.Position).Magnitude
 			latest.rigOffset = string.format("%.3f", offset)
 			if offset > 0.2 and os.clock() - lastDefaseAlert > 3 then
 				lastDefaseAlert = os.clock()
@@ -381,7 +562,7 @@ local function startMonitoring(character)
 			latest.rigOffset = "SIN RIG"
 		end
 
-		local animState = rig and rig:GetAttribute("DanteAnimState")
+		local animState = rigRef and rigRef:GetAttribute("DanteAnimState")
 		latest.anim = animState or "-"
 		if animState then
 			local mismatch = nil
@@ -401,12 +582,15 @@ local function startMonitoring(character)
 			stuckAccumulator += 0.1
 			latest.stuck = string.format("%.1fs", stuckAccumulator)
 			if stuckAccumulator > 1.5 then
+				local clase, extra = classifySlope(slope)
 				alert(string.format(
-					"ATASCADO/WEDGE: input moviendo, velocidad %.2f, suelo %s, pendiente %.1f, estado %s",
+					"ATASCADO/%s: input moviendo, velocidad %.2f, suelo %s, pendiente %.1f, estado %s%s",
+					clase,
 					hSpeed,
 					tostring(humanoid.FloorMaterial),
 					slope,
-					tostring(humanoid:GetState())
+					tostring(humanoid:GetState()),
+					extra
 				))
 				stuckAccumulator = 0
 			end
@@ -456,4 +640,4 @@ if LocalPlayer.Character then
 	watchCharacter(LocalPlayer.Character)
 end
 
-print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) cargado. Panel: F8. Apagar: workspace:SetAttribute('DanteDebug', false)")
+print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v2 cargado. Panel: F8. Apagar: workspace:SetAttribute('DanteDebug', false)")

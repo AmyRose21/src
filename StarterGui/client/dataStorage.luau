@@ -5,6 +5,15 @@
     It also has the data for ui elements.
 ]]
 
+-- ============================================================================
+-- [DANTE S41 v3 - MARCADOR DE VERSION] No borres este bloque.
+-- Version minima requerida para que DANTE aparezca en la seleccion de
+-- personajes. Si en la consola del cliente NO aparece el print
+-- "[DANTE] dataStorage S41 v3 activo..." al entrar a una partida, este
+-- archivo NO es la version nueva (pegado fallido / truncado / viejo).
+-- ============================================================================
+local DANTE_DATASTORAGE_VERSION = "S41-v3"
+
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local dataStorage = {}
@@ -1589,5 +1598,30 @@ function dataStorage.stopAnimations(animationList, fadeTime)
         end
 end
 
+-- ============================================================================
+-- [DANTE S41 v3] Auto-reporte de version: se imprime UNA vez al cargar el
+-- modulo (consola del cliente, F9). Sirve para verificar en 2 segundos si
+-- este archivo nuevo esta aplicado de verdad en Studio.
+-- ============================================================================
+do
+        local survivorsList = dataTable.characters and dataTable.characters.survivors
+        local namesList = dataTable.characters and dataTable.characters.names
+        local danteOk = survivorsList and table.find(survivorsList, "dante") ~= nil
+        print(
+                "[DANTE] dataStorage "
+                        .. DANTE_DATASTORAGE_VERSION
+                        .. " activo - dante en seleccion: "
+                        .. (danteOk and ("SI (" .. tostring(#survivorsList) .. " supervivientes)") or "NO (ARCHIVO VIEJO - volver a pegar)")
+        )
+        if not danteOk then
+                warn(
+                        "[DANTE] ESTE dataStorage es una version ANTIGUA: falta 'dante' en characters.survivors."
+                                .. " Vuelve a pegar la version S41 completa de StarterGui/client/dataStorage.luau en Studio."
+                )
+        end
+        if namesList and not table.find(namesList, "dante") then
+                warn("[DANTE] characters.names tampoco tiene 'dante' (version antigua del archivo).")
+        end
+end
 
 return dataStorage

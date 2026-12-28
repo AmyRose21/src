@@ -3,7 +3,8 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-28 (Session 40 — Dante Part 1 shipped).
+> Last updated: 2026-12-28 (Session 41 — HipHeight 1.7/2.2 clarified,
+> debug rig-binding race fixed).
 
 ---
 
@@ -216,3 +217,36 @@
   "Dante"/"dante" with Humanoid, or container with StarterCharacter);
   "dante dummy" in ReplicatedStorage.dummies.selection recommended for the
   preview (now non-fatal if missing).
+
+### Session 41 (2026-12-28) — "dice 1.7!! y el cuerpo de Dante es 2.2"
+
+- User showed debug screenshots: panel HipHeight 1.700 (body spec 2.2),
+  "Rig offset: SIN RIG", "Anim: -", JUMP_BLOCKED velY=-0.0 and
+  ATASCADO/WEDGE on a 75.7° Pavement slope. Dante was in-game and
+  selectable (S40 selection fix works — user played him).
+- **Root causes**: (1) the panel showed only the PROXY's HipHeight (correct
+  at 1.7: rig Hip 2.2 + rig HRP 1.0/2 = pies 2.7 → R15 proxy 2.7−1.0=1.7)
+  with no rig column → looked like the body was wrong; (2) REAL BUG: the
+  "dante" tag is added BEFORE the rig is parented, tag signals fire
+  synchronously → v1 monitor bound with rig=nil → "SIN RIG"/"Anim: -"
+  forever + wrong baseline (pre-morph avatar Hip); (3) 75.7° is a wall —
+  engine blocks walk/jump there, NOT a Dante bug.
+- Fixes: client debug v2 (async rig binding, baseline via attribute, panel
+  rows Cuerpo/Hip proxy/Pies, slope classification >=60 PARED / <45 BUG,
+  CUERPO ALTERADO + DEFASE GROUNDING alerts, FORMULA log), server debug v2
+  (same formula + Hip watchers), morphs R6 branch feetOffset−1.0 (was −3.0,
+  latent 2-stud sink), new attribute DanteRigHipSpec.
+- **LESSONS**: (a) when two HipHeights exist (proxy vs rig), a debug panel
+  must show BOTH + the formula linking them — a single unexplained number
+  reads as a bug report; (b) CollectionService tag signals fire
+  synchronously inside AddTag — never bind child instances at tag time if
+  they are added later in the same handler (bind async with a poll/wait);
+  (c) R6 HipHeight = ground→Torso BOTTOM (HRP center = Hip+1.0), R15 =
+  ground→HRP BOTTOM (center = Hip+root/2) — do not reuse R6 constants;
+  (d) slope-stuck alerts need classification: >=60° walls are engine
+  behavior, real cradle bugs are <45°; (e) Edit tool tab-expansion hit
+  AGAIN after a Write (S11) — fixed with the 8-spaces→tab script
+  (scripts/fix_tabs_debug.py), keep using Python for tab files.
+- The Edit/MultiEdit tool EXPANDS TABS note stays current; also new: the
+  Write tool preserves tabs fine, but any subsequent Edit on that file
+  re-expands EVERYTHING — convert back immediately (each tab = 8 spaces).

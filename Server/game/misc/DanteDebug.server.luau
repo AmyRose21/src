@@ -13,6 +13,11 @@
 --      con el nombre de la parte (revela QUE sistema las re-activa)
 --   4. Encogidos de tamaño (firma del parche anti-R15) y abduccion a RigBuffer
 --   5. Estado del Humanoid del rig (debe permanecer Physics)
+--   6. [S41] FORMULA cuerpo/proxy: log al enganchar (rig Hip + root/2
+--      = pies; proxy Hip = pies - root/2) + veredicto, guardian del Hip
+--      del CUERPO (CUERPO ALTERADO) y del Hip del proxy (HIP PROXY
+--      DESVIADO). El Hip del proxy es la fisica invisible del avatar y
+--      NO tiene que coincidir con el 2.2 del cuerpo de Dante.
 --
 -- Salida: consola del servidor con prefijo [DANTE-DEBUG-SV].
 -- Apagar: workspace:SetAttribute("DanteDebug", false)
@@ -80,7 +85,8 @@ local function startMonitor(character)
 		.. " es DANTE. Monitor servidor activo (baseline Hip="
 		.. tostring(character:GetAttribute("DanteBaselineHip"))
 		.. ", pies=" .. tostring(character:GetAttribute("DanteFeetOffset"))
-		.. " studs del HRP)."
+		.. " studs del HRP, cuerpo rig Hip=" .. tostring(character:GetAttribute("DanteRigHipSpec"))
+		.. ")."
 	)
 
 	-- ---------------------------------------------------------------- rig --
@@ -89,6 +95,63 @@ local function startMonitor(character)
 		if not rig then
 			alert(player.Name .. ": personaje dante SIN hijo DanteRig (el morph no adjunto el rig).")
 			return
+		end
+
+		-- [S41] FORMULA COMPLETA desde el servidor: explica el Hip del proxy
+		-- (fisica invisible) frente al Hip del CUERPO de Dante (el 2.2 del
+		-- rig). rig Hip + root/2 = pies; proxy Hip = pies - proxyRoot/2 (R15)
+		-- o pies - 1.0 (R6: base del Torso).
+		local dRoot = rig:FindFirstChild("HumanoidRootPart")
+		local dHum = rig:FindFirstChildOfClass("Humanoid")
+		local pRoot = character:FindFirstChild("HumanoidRootPart")
+		if dRoot and dRoot:IsA("BasePart") and dHum and pRoot then
+			local rigHip = dHum.HipHeight
+			local feetOffset = rigHip + dRoot.Size.Y * 0.5
+			local expectedProxyHip
+			if humanoid.RigType == Enum.HumanoidRigType.R15 then
+				expectedProxyHip = feetOffset - pRoot.Size.Y * 0.5
+			else
+				expectedProxyHip = feetOffset - 1.0
+			end
+			local ok = math.abs(humanoid.HipHeight - expectedProxyHip) <= 0.05
+			log(string.format(
+				"%s: FORMULA cuerpo rig Hip %.3f + root %.2f/2 = PIES %.3f | proxy %s root %.2f -> Hip %.3f (esperado %.3f) -> %s. El Hip del proxy es la fisica invisible; el CUERPO de Dante es %.3f.",
+				player.Name,
+				rigHip,
+				dRoot.Size.Y,
+				feetOffset,
+				tostring(humanoid.RigType),
+				pRoot.Size.Y,
+				humanoid.HipHeight,
+				expectedProxyHip,
+				ok and "CORRECTO (pies al piso)" or "DEFASE (flota o se hunde)",
+				rigHip
+			))
+			if not ok then
+				alert(string.format(
+					"%s: DEFASE GROUNDING en el servidor: proxy Hip %.3f pero los pies del rig piden %.3f.",
+					player.Name,
+					humanoid.HipHeight,
+					expectedProxyHip
+				))
+			end
+		end
+
+		-- [S41] Guardian del CUERPO: el Hip del rig (spec guardada por el
+		-- morph en DanteRigHipSpec, p.ej. 2.2) no debe moverse JAMAS.
+		local specHip = character:GetAttribute("DanteRigHipSpec") or (dHum and dHum.HipHeight) or nil
+		if dHum and specHip then
+			track(monitor, dHum:GetPropertyChangedSignal("HipHeight"):Connect(function()
+				local h = dHum.HipHeight
+				if math.abs(h - specHip) > 0.05 and monitor.alive then
+					alert(string.format(
+						"%s: CUERPO ALTERADO en el servidor: Hip del rig %.3f (deberia ser %.3f).",
+						player.Name,
+						h,
+						specHip
+					))
+				end
+			end))
 		end
 
 		for _, part in ipairs(rig:GetDescendants()) do
@@ -171,6 +234,21 @@ local function startMonitor(character)
 		end
 	end))
 
+	-- [S41] Hip del PROXY (avatar invisible con la fisica): desvio frente al
+	-- baseline que calculo el morph (DanteBaselineHip). NO confundir con el
+	-- Hip del CUERPO de Dante (2.2): ese se vigila en watchRigParts.
+	track(monitor, humanoid:GetPropertyChangedSignal("HipHeight"):Connect(function()
+		local base = character:GetAttribute("DanteBaselineHip")
+		if base and math.abs(humanoid.HipHeight - base) > 0.05 and monitor.alive then
+			alert(string.format(
+				"%s: HIP PROXY DESVIADO en el servidor: %.3f (baseline %.3f).",
+				player.Name,
+				humanoid.HipHeight,
+				base
+			))
+		end
+	end))
+
 	track(monitor, humanoid.StateChanged:Connect(function(_, newState)
 		if newState == Enum.HumanoidStateType.Dead and monitor.alive then
 			log(player.Name .. " (Dante) murio en el servidor.")
@@ -234,4 +312,4 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 end)
 
-print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor) cargado. Apagar: workspace:SetAttribute('DanteDebug', false)")
+print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor v2) cargado. Apagar: workspace:SetAttribute('DanteDebug', false)")

@@ -528,20 +528,33 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 		end
 
 		-- [7] HipHeight del PROXY: pies de Dante exactamente sobre el piso.
-		-- feetOffset = distancia del HRP del rig a sus pies (semantica R15:
-		-- HipHeight del rig + mitad del alto de su root). R6: el HRP del avatar
-		-- queda a 3.0 del piso; R15: a HipHeight + mitad de su propio root.
+		-- pies (HRP del rig -> suelo) = Hip del CUERPO del rig + mitad del alto
+		-- del root del rig (semantica R15). El proxy R15 apoya la BASE de su
+		-- HRP a 'HipHeight' del piso; el proxy R6 apoya la BASE del Torso
+		-- (su HRP queda a HipHeight + 1.0 del piso).
+		-- [S41] NOTA para el dueño: este HipHeight del proxy NUNCA es el 2.2
+		-- del cuerpo de Dante: es la altura del avatar INVISIBLE que lleva la
+		-- fisica. Ejemplo real: cuerpo 2.2 + root 1.0 -> pies 2.7 -> proxy R15
+		-- (root 2.0) queda en 1.7. El cuerpo visible conserva su 2.2.
 		local feetOffset = rigHumanoid.HipHeight + (rigRoot.Size.Y * 0.5)
+		local proxyRoot = currentCharacter:FindFirstChild("HumanoidRootPart")
+		local proxyRootY = (proxyRoot and proxyRoot.Size.Y) or 2
 		local targetHip
 		if humanoid.RigType == Enum.HumanoidRigType.R15 then
-			local proxyRoot = currentCharacter:FindFirstChild("HumanoidRootPart")
-			targetHip = feetOffset - ((proxyRoot and proxyRoot.Size.Y or 2) * 0.5)
+			-- R15: HipHeight = suelo -> base del HRP del proxy.
+			targetHip = feetOffset - (proxyRootY * 0.5)
 		else
-			targetHip = feetOffset - 3.0
+			-- [S41 FIX] R6: HipHeight = suelo -> base del Torso; el HRP del R6
+			-- queda a HipHeight + 1.0 del piso. La v1 usaba feetOffset - 3.0 y
+			-- hundiria el cuerpo de Dante 2 studs bajo el piso en un proxy R6.
+			targetHip = feetOffset - 1.0
 		end
 		humanoid.HipHeight = math.clamp(math.round(targetHip * 100) / 100, -1, 3)
 		currentCharacter:SetAttribute("DanteBaselineHip", humanoid.HipHeight)
 		currentCharacter:SetAttribute("DanteFeetOffset", math.round(feetOffset * 100) / 100)
+		-- [S41] spec del CUERPO (el 2.2 del rig original) para que el debug
+		-- cliente/servidor alerte CUERPO ALTERADO si algo lo toca.
+		currentCharacter:SetAttribute("DanteRigHipSpec", math.round(rigHumanoid.HipHeight * 1000) / 1000)
 
 		-- [8] Desbloquear el proxy (S17: PlatformStand/Sit heredados congelan
 		-- al personaje dentro de la caja negra de seleccion)
@@ -552,7 +565,17 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
 			humanoid.WalkSpeed = 16
 		end
 
-		print("[MORPHS][DANTE] Rig R15 adjuntado a " .. player.Name .. " (pies a " .. string.format("%.2f", feetOffset) .. " studs del HRP, proxy HipHeight " .. tostring(humanoid.HipHeight) .. ", bypass anti-R15 activo).")
+		print(string.format(
+			"[MORPHS][DANTE] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo.",
+			player.Name,
+			rigHumanoid.HipHeight,
+			rigRoot.Size.Y,
+			feetOffset,
+			tostring(humanoid.RigType),
+			proxyRootY,
+			humanoid.HipHeight,
+			rigHumanoid.HipHeight
+		))
 	end
 
 	createDisplayFolder(player, characterName)

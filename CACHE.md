@@ -3,8 +3,9 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-28 (Session 40 — DANTE PART 1: native character +
-> anti-R15 bypass + movement debug system). Session 39 did the full repo sweep.
+> Last updated: 2026-12-28 (Session 47 — DANTE POSE T DEFINITIVE FIX: external
+> animator DanteAnimator, no more paste-into-rig installs). Previous: S46
+> animations, S40–S45 movement/jump saga.
 > FORMAT CONTINUITY: numbered sections; append new sections per session, do not
 > delete old ones.
 
@@ -1315,3 +1316,159 @@ row MUST show "· S46". "SIN ANIMADOR" in the panel = the script was not
 pasted INSIDE the rig. "MUERTA(...)" lines name the ids to re-upload
 (known: downed 140045885855455 / crawl 71615767369070 are still
 PursuitCore's; Dante uses a sibling animation meanwhile — never T-pose).
+
+---
+
+## 17. SESSION 47 (2026-12-28) — S47: POSE T DEFINITIVE FIX — EXTERNAL ANIMATOR
+
+### 17.1 What the user reported (exact failure chain)
+
+User: "aun sigue en pose T todavia... el animate tiene info y esta revivido
+y el datastorage tiene animacion el juego aun sigue tomandolo como si no
+tuviera (Sin animador)". Panel screenshot shows the S46 warning repeating
+every 10s: "SIN ANIMADOR: ... pegarlo como hijo del rig
+ServerStorage.characters.Dante, zip S46".
+
+ROOT CAUSE (why S46 failed even though dataStorage was correct): S46's
+animator had to be MANUALLY PASTED INSIDE the rig as a direct child named
+exactly "DanteAnimate" (LocalScript). Three traps killed that:
+1. The user "revived" the rig's OLD dump "Animate" stub and pasted the info
+   there — but morphs.server.luau block [2] RENAMES any rig child named
+   "Animate" to "Animate_Drawers" and sets Enabled=false (it's the old TD
+   animator with PursuitCore's dead ids). The paste was auto-disabled at
+   every selection → "SIN ANIMADOR" + T-pose forever.
+2. Guide bug: S46 said "ServerStorage.characters.Dante" — in Studio EDIT
+   mode that folder does not exist; morphs moves Workspace.characters to
+   ServerStorage only at RUNTIME (morphs.server.luau lines 20-21:
+   `workspace.characters.Parent = ServerStorage`).
+3. findDanteAnimateTemplate (morph fallback, recursive search inside
+   ServerStorage.characters' "dante" child) only rescues scripts that are
+   actually inside that container — a paste in the wrong copy of the rig
+   (or into the Animate stub, or as a non-BaseScript) is never found.
+
+KEY LESSON: any fix that requires pasting scripts inside the rig in
+ServerStorage/Workspace.characters is fragile for this user. Fixes must
+install into StarterGui > client (proven install path: user replaced
+DanteMovementDebug/dataStorage there successfully many times).
+
+### 17.2 The S47 fix — DanteAnimator (EXTERNAL animator)
+
+NEW FILE `StarterGui/client/DanteAnimator.client.luau` (LocalScript, ~850
+lines). Port of the S46 in-rig animator with the rig discovered EXTERNALLY:
+
+- Discovery: (a) own character — CharacterAdded + CollectionService tag
+  "dante" (morph does NOT respawn; tag pattern copied from the proven
+  DanteMovementDebug pending-connection flow) → polls up to 45 s for the
+  child "DanteRig" (morph names the clone DanteRig, morphs.server.luau
+  line 458); (b) selection preview — Workspace.DescendantAdded + startup
+  scan for Models named "dante dummy" (case-insensitive; the dummy is
+  cloned into the selection map by selection/init.luau setSelectionDummy;
+  LocalScripts do NOT run inside Workspace so the old S46 optional-paste
+  advice for the dummy could never work — this fixes the preview too).
+- Session architecture: sessions[rig] → {candidates, tracks, trackCache,
+  trackSource, currentTrack, currentState, isProxyMode, ...}; one global
+  Heartbeat drives all sessions at 10 Hz each (accumulator gate); sessions
+  not yet initialized are skipped (session.ready set at end of setup task;
+  session whose rig dies before Humanoid is found is stopped, not leaked).
+- Coexistence with the internal animator: after finding the rig's Humanoid
+  + Animator, waits up to 2 s for an internal child "DanteAnimate" that is
+  a LocalScript AND publishes rig.DanteAnimateBuild (S46+ does this in its
+  first frame). If found → external STANDS DOWN (only one animator, ever).
+  If the internal exists but never reports build (old S40/broken) or is a
+  server Script → external disables it locally (Enabled=false, client-side
+  only; server-Script animations never replicate to the owning client
+  anyway) and takes over. A server-Script internal does NOT count as a
+  live animator (its tracks don't replicate to the owner).
+- Id sources (same priority as S46): 1) dataStorage.animations.dante via
+  require(PlayerGui[.client].dataStorage).requestAsset("animations","dante")
+  — THE user's edit spot; 2) rig drawers "Animate_Drawers"/"Animate"; 3)
+  DEFAULT_IDS (the owner-uploaded set: idle 114242084724321, walk
+  119704731157430, run 73157125998404, jump/sprintJump 103691164485421,
+  fall 130153371373870, crawl 71615767369070*, downed 140045885855455*,
+  die 90560338106849, stunned=idle, grabbed=104708347226899; * = old
+  PursuitCore ids that don't load here — known, sibling-fallback covers).
+- Validation identical to S46: foreign-owner ids "load" but Length=0 →
+  re-validated at ticks 25/60 (~2.5s/6s) → switch to next live candidate
+  in-place (hot swap, keeps playing state) → if none live, fall to sibling
+  state (FALLBACK_STATE chain) → never T-pose. dataStorage retry up to 15 s
+  (150 attempts × 0.1 s) then drawers/defaults.
+- State machine identical to S46 (computeState): die (tag/health) > downed
+  (crawl if moving) > stunned > grabbed > Freefall→fall > Jumping→
+  sprintJump if stats.isRunning else jump > Climbing/Swimming→walk >
+  MoveDirection: run if stats.isRunning OR speed>walkingSpeed+4 else walk
+  > idle. Loose rigs (dummy) are idle-only (isProxyMode=false). PROXY
+  MODE IS READ-ONLY: reads the proxy Humanoid/tags/stats, writes NOTHING
+  to physics (no JumpPower/WalkSpeed/SetStateEnabled writes anywhere).
+- Publishes for the debug panel: rig.DanteAnimateBuild="S47-ext",
+  rig.DanteAnimState on every state change. Only the LOCAL player's rig is
+  animated (animation replication shows it to everyone else).
+
+### 17.3 DanteMovementDebug → v6 · S47
+
+- SCRIPT_BUILD="S47"; startup banner + final print updated.
+- "Anim" row rewritten: 1st branch rig.DanteAnimateBuild set (any animator
+  reporting: "S47-ext" external / "S46" internal) → `<state> · <build>`;
+  2nd branch internal child exists but no build → "interno sin build" +
+  alert pointing to install the EXTERNAL DanteAnimator (zip S47); 3rd
+  branch nothing → 6 s grace (monitorStartedAt, external needs seconds to
+  find the rig + read dataStorage) then "SIN ANIMADOR" + alert "crear
+  LocalScript 'DanteAnimator' en StarterGui > client" — NO more
+  "pegarlo como hijo del rig" instructions (that text caused the bug).
+- The old S46 alerts ("zip S46", "pegarlo dentro del rig") removed.
+- Mismatch detection (moving with idle anim / stopped with walk-run anim)
+  kept — works with both internal and external state attributes.
+- Cross-build validation unchanged: morphs/debug-servidor valid from S45.
+
+### 17.4 Why NOT the alternatives (decision record)
+
+- Extending findDanteAnimateTemplate to also search Workspace.characters:
+  rejected as PRIMARY fix — still depends on manual paste + rig internals.
+  The external animator makes the whole rig-paste class of failures
+  impossible. (The internal S46 path still works if ever pasted correctly
+  — external stands down; Rojo users keep the internal flow.)
+- Merging the animator INTO DanteMovementDebug (single-file install):
+  rejected — monitor vs. fix separation; a debug-script error would kill
+  the animator too; file would exceed 1900 lines.
+- Auto-injecting a LocalScript from a server script at runtime: IMPOSSIBLE
+  in Roblox (scripts cannot set .Source at runtime; Instance.new of
+  scripts can't carry code). This is WHY the external client-side approach
+  is the only robust option.
+
+### 17.5 Verification performed (scripts/test_s47.py — 67/67 green)
+
+- check_luau balance (blocks/parens/strings/comments) on both files.
+- DanteAnimator: no script.Parent usage; DanteRig discovery; tag "dante";
+  "dante dummy" preview; EXT_BUILD="S47-ext"; publishes both attributes;
+  LocalScript-only stand-down; disables broken internal; session.ready
+  flag set AND guarded; dataStorage requestAsset source; drawers; defaults;
+  Priority assignments; Length==0 detection; resolveLiveFallback; all 11
+  states covered by STATE_KEYS/FALLBACK_STATE (idle excluded from fallback
+  by design)/TRACK_PRIORITY; no infinite WaitForChild.
+- DanteMovementDebug: S47 build, monitorStartedAt grace, new SIN ANIMADOR
+  text (external install), no leftover "pegarlo como hijo del rig",
+  "estado · build" row.
+- Regression: morphs.server.luau, DanteDebug.server.luau, dataStorage.luau,
+  animationTables.luau, Workspace/characters/Dante/DanteAnimate.client.luau
+  (internal S46 kept working for Rojo users), selection/init.luau all
+  verified BYTE-IDENTICAL to origin/main — jump/mobility fixes (S42–S45)
+  untouched.
+
+### 17.6 S47 delivery (zip — only modified/created files)
+
+- StarterGui/client/DanteAnimator.client.luau (NEW · external animator)
+- StarterGui/client/DanteMovementDebug.client.luau (v6 · S47)
+- GUIA_INSTALACION_S47.md + CACHE.md + LEARNING.md (docs, always included)
+
+USER INSTALL CHECK: morph to Dante → console MUST print
+"[DANTE-ANIMATOR] S47 externo activo (jugador ...). idle:dataStorage, ..."
+and panel F8 "Anim" row must show "idle · S47-ext". "SIN ANIMADOR" after
+that = DanteAnimator LocalScript missing/misnamed/wrong type in
+StarterGui > client. T-pose should be gone with ZERO rig edits.
+
+### 17.7 Open items
+
+- jump_blocked: S45 files are pushed (user's GitHub has them); no new
+  reports since. If it reproduces, the S44 "RESCATE INSUFICIENTE"
+  diagnostics are the next step.
+- downed/crawl ids are still PursuitCore's (MUERTA warnings expected until
+  the owner re-uploads those two; sibling fallback keeps Dante animated).

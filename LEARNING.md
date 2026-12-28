@@ -506,3 +506,57 @@
   note fix), StarterGui/client/DanteMovementDebug.client.luau (v7 · S46).
   Verification: scripts/test_s46.py — 61/61 green (balance + content +
   no-regression vs origin/main).
+
+## Session 47 — S47: pose T DEFINITIVE fix (external animator)
+
+- **BUG**: user reports Dante STILL in T-pose despite "el animate tiene
+  info y esta revivido y el datastorage tiene animacion" — panel keeps
+  printing "SIN ANIMADOR" every 10 s. So the S46 fix never ran: the user
+  "revived" the rig's old dump "Animate" stub and pasted the info THERE.
+- **ROOT CAUSE (install fragility, not data)**: (a) morphs.server.luau
+  block [2] renames any rig child named "Animate" to "Animate_Drawers"
+  and sets Enabled=false — the user's paste was auto-disabled at every
+  selection; (b) the panel requires a child named EXACTLY "DanteAnimate"
+  (direct child, BaseScript); (c) the S46 guide told the user to paste in
+  "ServerStorage.characters.Dante", which does not exist in Studio EDIT
+  mode — morphs moves Workspace.characters to ServerStorage only at
+  RUNTIME. dataStorage was never the problem.
+- **FIX (S47)**: NEW LocalScript `StarterGui/client/DanteAnimator.client.
+  luau` — the animator lives OUTSIDE the rig and finds it itself:
+  (a) own character via CharacterAdded + CollectionService tag "dante" →
+  polls for the child "DanteRig" (morph's clone name, 45 s margin, no
+  infinite WaitForChild); (b) selection preview via Workspace.
+  DescendantAdded "dante dummy" (LocalScripts do NOT run inside Workspace,
+  so the S46 optional dummy-paste advice never worked — now covered).
+  Same engine as S46 (dataStorage > drawers > defaults; Length-0 async
+  validation with hot swap; sibling fallback; full state machine reading
+  ONLY the proxy Humanoid/tags/stats — zero physics writes). Multi-
+  session: sessions[rig] driven by ONE global Heartbeat (10 Hz each);
+  session.ready gate so half-initialized sessions never tick; broken
+  early-exits stop the session (no leaks).
+- **COEXISTENCE RULE**: if the rig's internal "DanteAnimate" is a
+  LocalScript AND publishes rig.DanteAnimateBuild (S46+ does in its first
+  frame) → external STANDS DOWN (never two animators). If it exists
+  without a build (S40/broken) or is a server Script → external disables
+  it locally and takes over (server-Script animations never replicate to
+  the owning client, so they don't count as "working").
+- **LESSONS**: (a) NEVER deliver a fix that depends on the user pasting a
+  script inside a rig/model in ServerStorage/Workspace — the ONE reliable
+  install path for this user is StarterGui > client (proven across S41-S47);
+  (b) when a game auto-disables/rename scripts (Animate → Animate_Drawers),
+  any user paste INTO that script is destroyed silently — guide text must
+  name the EXACT instance type, name, and parent; (c) Roblox: server
+  scripts CANNOT create/inject LocalScripts with code at runtime (.Source
+  is plugin-only) — the only robust "no-rig-edit" animation path is an
+  external client script; (d) always re-check runtime-vs-edit DataModel
+  locations in guides (folders moved at boot differ between Studio modes);
+  (e) /tmp in the sandbox is wiped between user messages in the same
+  session — re-clone before any diff/regression check.
+- Files touched: StarterGui/client/DanteAnimator.client.luau (NEW),
+  StarterGui/client/DanteMovementDebug.client.luau (v6 · S47: Anim row for
+  external animator, 6 s grace, new alert texts — NO "pegar dentro del
+  rig"), GUIA_INSTALACION_S47.md, CACHE.md §17, this file.
+  Verification: scripts/test_s47.py — 67/67 green (balance + content +
+  byte-identical regression of S42-S46 files vs origin/main).
+- **User install check**: console "[DANTE-ANIMATOR] S47 externo activo
+  (jugador ...). idle:dataStorage, ..." + panel "Anim: idle · S47-ext".

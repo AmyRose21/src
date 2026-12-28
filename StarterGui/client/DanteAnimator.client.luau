@@ -57,6 +57,19 @@
 --     animator del juego con los personajes de TD (whenJumping), con fundido
 --     de 0.05s y un minimo de 0.3s en pantalla.
 --
+-- [S54 · PARTE 2] HABILIDADES (Quick Swing / Wingbeat). El abilityBasics/dante
+-- habla con este animador por ATRIBUTOS del rig (uno solo anima, nunca dos):
+--   rig.DanteAnimOverride = "wingbeatPrepare" | "wingbeatLeap" | "wingbeatHit"
+--        -> estado a cuerpo completo que MANDA sobre la maquina normal hasta que
+--           la habilidad lo pone en nil (el rig deja de estar "en el aire").
+--   rig.DanteAnimOverlay  = "swing1" | "swing2"
+--        -> animacion de un solo golpe como CAPA (prio Action) sobre parada /
+--           caminar; el animador la lanza y re pone el atributo en nil.
+--   Ids: dataStorage.animations.dante con el MISMO nombre de clave
+--   (swing1, swing2, wingbeatPrepare, wingbeatLeap, wingbeatHit). Sin id
+--   publicada -> hermano vivo (idle/jump) -> nunca pose T.
+--   Muerte/downed/stun/grab siguen mandando sobre el override.
+--
 -- VALIDACION: cada estado usa el primer candidato cuya pista carga. Las ids
 -- de OTRO dueño "cargan" pero quedan en Length 0 -> se re-evalua a los
 -- ~2.5s y ~6s y se cambia al siguiente candidato vivo (cambio en caliente).
@@ -72,7 +85,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S50"
+local BUILD = "S54"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[DANTE-ANIMATOR]"
 
@@ -105,11 +118,26 @@ local FADE_IN = {
         jump = 0.05,
 }
 
+-- [S54] Estados de HABILIDAD (Parte 2): los piden los modulos de dante por el
+-- atributo DanteAnimOverride (cuerpo completo) / DanteAnimOverlay (capa).
+-- Las ids vienen de dataStorage.animations.dante con el mismo nombre de
+-- clave; no hay ids por defecto (las publica la duena desde RBX_ANIMSAVES).
+local ABILITY_STATES = {
+        "swing1", "swing2", "wingbeatPrepare", "wingbeatLeap", "wingbeatHit",
+}
+-- estados que se sostienen en bucle mientras dure la habilidad
+local ABILITY_LOOPED = {
+        wingbeatPrepare = true,
+        wingbeatLeap = true,
+}
+
 -- Estados que este animador maneja (y su hermano si ningun candidato vive).
 -- [S50] no existe "sprintJump": TODO salto usa "jump"; "fall" solo caidas.
 local STATE_KEYS = {
         "idle", "walk", "run", "jump", "fall",
         "crawl", "downed", "die", "stunned", "grabbed",
+        -- [S54] habilidades
+        "swing1", "swing2", "wingbeatPrepare", "wingbeatLeap", "wingbeatHit",
 }
 
 local FALLBACK_STATE = {
@@ -122,6 +150,12 @@ local FALLBACK_STATE = {
         jump = "idle",
         walk = "idle",
         run = "walk",
+        -- [S54] sin id publicada, la habilidad usa una animacion hermana viva
+        swing1 = "idle",
+        swing2 = "idle",
+        wingbeatPrepare = "idle",
+        wingbeatLeap = "jump",
+        wingbeatHit = "idle",
 }
 
 local TRACK_PRIORITY = {
@@ -135,6 +169,12 @@ local TRACK_PRIORITY = {
         die = Enum.AnimationPriority.Action,
         stunned = Enum.AnimationPriority.Action,
         grabbed = Enum.AnimationPriority.Action,
+        -- [S54] habilidades: cuerpo completo en Action, capa de golpe por encima
+        wingbeatPrepare = Enum.AnimationPriority.Action,
+        wingbeatLeap = Enum.AnimationPriority.Action,
+        wingbeatHit = Enum.AnimationPriority.Action,
+        swing1 = Enum.AnimationPriority.Action4,
+        swing2 = Enum.AnimationPriority.Action4,
 }
 
 -- Nombres alternativos de cajones (el dump original usa mayusculas).
@@ -261,6 +301,10 @@ local function harvestDataStorage(candidates): string
         addCandidate(candidates, "die", firstIdFrom(anims, "dead"), "dataStorage")
         addCandidate(candidates, "stunned", firstIdFrom(anims, "stunned"), "dataStorage")
         addCandidate(candidates, "grabbed", firstIdFrom(anims, "grabbed"), "dataStorage")
+        -- [S54] habilidades (misma clave en dataStorage.animations.dante)
+        for _, key in ipairs(ABILITY_STATES) do
+                addCandidate(candidates, key, firstIdFrom(anims, key), "dataStorage")
+        end
         return "ok"
 end
 
@@ -295,6 +339,20 @@ local function buildSessionCandidates(session)
 end
 
 -- ---------------------------------------------------------------- tracks ----
+-- [S54] Prioridad y bucle de la pista de un estado. Los estados de habilidad
+-- sostenidos (punteria/salto) van en bucle aunque el asset no lo diga; el
+-- resto conserva el bucle de su asset (parada/caminar/correr en bucle,
+-- salto/impacto de un solo pase).
+local function applyTrackSettings(session, state: string, track)
+        track.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+        for _, name in ipairs(ABILITY_STATES) do
+                if name == state then
+                        track.Looped = (ABILITY_LOOPED[state] == true)
+                        return
+                end
+        end
+end
+
 local function loadTrack(session, id: number): AnimationTrack?
         id = math.floor(id)
         if session.trackCache[id] ~= nil then
@@ -324,7 +382,7 @@ local function pickTracks(session)
                 for _, c in ipairs(session.candidates[state]) do
                         local t = loadTrack(session, c.id)
                         if t then
-                                t.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+                                applyTrackSettings(session, state, t)
                                 session.tracks[state] = t
                                 session.trackSource[state] = c.source
                                 break
@@ -369,7 +427,7 @@ local function validateTracks(session): boolean
                         for _, c in ipairs(session.candidates[state]) do
                                 local t = loadTrack(session, c.id)
                                 if t and t.Length > 0 then
-                                        t.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+                                        applyTrackSettings(session, state, t)
                                         if session.currentTrack == current then
                                                 current:Stop(0.1)
                                                 t:Play(0.1)
@@ -461,6 +519,19 @@ local function refreshProxyMode(session)
         end
 end
 
+-- [S54] para la capa de golpe (swing1/swing2) y su conexion de fin
+local function stopOverlay(session)
+        local t = session.overlayTrack
+        session.overlayTrack = nil
+        if session.overlayConn then
+                pcall(function() session.overlayConn:Disconnect() end)
+                session.overlayConn = nil
+        end
+        if t and t.IsPlaying then
+                pcall(function() t:Stop(0.1) end)
+        end
+end
+
 local function setCurrentState(session, stateName: string)
         if session.currentState == stateName then
                 return
@@ -469,11 +540,27 @@ local function setCurrentState(session, stateName: string)
         if not newTrack then
                 return
         end
+        -- [S54] con un override de habilidad activo, la maquina normal no pisa
+        -- la animacion de la habilidad (salvo muerte/downed/stun/grab, que mandan)
+        if session.override and stateName ~= session.override
+                and stateName ~= "die" and stateName ~= "downed" and stateName ~= "crawl"
+                and stateName ~= "stunned" and stateName ~= "grabbed" then
+                return
+        end
+        -- [S54] muerte / downed / stun / agarre cortan la capa de golpe (un solo pase):
+        -- el tajo no sigue sonando encima de la animacion de muerte
+        if session.overlayTrack
+                and (stateName == "die" or stateName == "downed" or stateName == "crawl"
+                        or stateName == "stunned" or stateName == "grabbed") then
+                stopOverlay(session)
+        end
         if session.currentTrack and session.currentTrack ~= newTrack then
                 session.currentTrack:Stop(0.15)
         end
         -- [S50] fundido de entrada por estado (el salto entra en 0.05s)
-        newTrack:Play(FADE_IN[stateName] or 0.15)
+        if session.currentTrack ~= newTrack then
+                newTrack:Play(FADE_IN[stateName] or 0.15)
+        end
         session.currentTrack = newTrack
         session.currentState = stateName
         session.rig:SetAttribute("DanteAnimState", stateName)
@@ -532,6 +619,12 @@ local function computeState(session): string
                         return "grabbed"
                 end
                 return "idle"
+        end
+
+        -- [S54] habilidad en curso (Wingbeat): su animacion manda sobre la
+        -- locomocion; el override lo pone/quita el modulo de la habilidad
+        if session.override then
+                return session.override
         end
 
         local state = humanoid:GetState()
@@ -606,7 +699,7 @@ end
 -- corriendo incluido (la duena lo confirmo con su video del S49).
 local function onProxyStateChanged(session, newState)
         if newState == Enum.HumanoidStateType.Jumping then
-                if not session.alive or not session.ready or not session.isProxyMode then
+                if not session.alive or not session.ready or not session.isProxyMode or session.override then
                         return
                 end
                 noteJump(session, "jump")
@@ -700,8 +793,85 @@ RunService.Heartbeat:Connect(function(deltaTime)
                 if ok and stateName then
                         setCurrentState(session, stateName)
                 end
+                -- [S54] los estados de habilidad sostenidos (punteria / salto) se
+                -- re-lanzan mientras dure el override aunque el asset no sea en bucle
+                if session.override and ABILITY_LOOPED[session.overrideRequested or ""]
+                        and session.currentTrack and not session.currentTrack.IsPlaying then
+                        session.currentTrack:Play(0)
+                end
         end
 end)
+
+-- ----------------------------------------------- habilidades (S54) ----
+-- Estado de habilidad con pista viva (o su hermano vivo si no hay id).
+local function resolveAbilityState(session, name: string): string?
+        if stateHasLiveTrack(session, name) then
+                return name
+        end
+        local fb = FALLBACK_STATE[name]
+        local depth = 0
+        while fb and depth < 5 do
+                if stateHasLiveTrack(session, fb) then
+                        return fb
+                end
+                fb = FALLBACK_STATE[fb]
+                depth += 1
+        end
+        return nil
+end
+
+-- rig.DanteAnimOverlay = "swing1" | "swing2": capa de un solo golpe
+local function playOverlay(session, name: string)
+        session.rig:SetAttribute("DanteAnimOverlay", nil) -- re-armar: el proximo disparo vuelve a saltar
+        local t = session.tracks[name]
+        if not t or t.Length == 0 then
+                return -- sin id publicada: el golpe sale sin animacion propia
+        end
+        if t == session.currentTrack then
+                return -- es la misma pista que ya suena (hermano): nada que superponer
+        end
+        stopOverlay(session)
+        t.Priority = Enum.AnimationPriority.Action4
+        t.Looped = false
+        session.overlayTrack = t
+        t:Play(0.1, 1)
+        session.overlayConn = t.Stopped:Connect(function()
+                if session.overlayTrack == t then
+                        session.overlayTrack = nil
+                end
+                if session.overlayConn then
+                        session.overlayConn:Disconnect()
+                        session.overlayConn = nil
+                end
+        end)
+end
+
+-- rig.DanteAnimOverride = estado de habilidad | nil
+local function onOverrideAttribute(session, name: any)
+        if name == nil or name == "" then
+                if session.overrideRequested and ABILITY_LOOPED[session.overrideRequested] and session.currentTrack then
+                        session.currentTrack.Looped = false
+                end
+                session.override = nil
+                session.overrideRequested = nil
+                session.currentState = nil -- fuerza la re-evaluacion en el proximo tick
+                return
+        end
+        local requested = tostring(name)
+        local resolved = resolveAbilityState(session, requested)
+        if not resolved then
+                -- ninguna pista todavia (acaba de morfar / id no cargada): no se retiene nada
+                return
+        end
+        session.overrideRequested = requested
+        session.override = resolved
+        stopOverlay(session)
+        session.currentState = nil
+        local ok, err = pcall(setCurrentState, session, resolved)
+        if not ok then
+                warn(PREFIX .. " error al animar la habilidad '" .. requested .. "': " .. tostring(err))
+        end
+end
 
 -- --------------------------------------------------------- ciclo de vida ----
 local function stopSession(session)
@@ -730,6 +900,13 @@ local function stopSession(session)
                 end)
                 session.proxyStateConn = nil
         end
+        for _, c in ipairs(session.attrConns or {}) do -- [S54]
+                pcall(function() c:Disconnect() end)
+        end
+        session.attrConns = {}
+        stopOverlay(session)
+        session.override = nil
+        session.overrideRequested = nil
         sessions[session.rig] = nil
 end
 
@@ -763,6 +940,11 @@ local function startSession(rig: Model, label: string)
                 proxyStateHumanoid = nil,
                 jumpStartedAt = nil, -- [S50] instante del salto en curso
                 jumpKind = nil, -- [S50] siempre "jump" mientras ese salto dure
+                override = nil, -- [S54] estado de habilidad que manda (resolved)
+                overrideRequested = nil, -- [S54] nombre pedido por la habilidad
+                overlayTrack = nil, -- [S54] capa swing1/swing2
+                overlayConn = nil,
+                attrConns = {}, -- [S54] listeners de atributos del rig
         }
         sessions[rig] = session
 
@@ -840,6 +1022,25 @@ local function startSession(rig: Model, label: string)
                 end)
 
                 rig:SetAttribute("DanteAnimateBuild", EXT_BUILD)
+                -- [S54] atributos de habilidades (abilityBasics/dante -> animador)
+                rig:SetAttribute("DanteAnimOverride", nil)
+                rig:SetAttribute("DanteAnimOverlay", nil)
+                table.insert(session.attrConns, rig:GetAttributeChangedSignal("DanteAnimOverride"):Connect(function()
+                        if not session.alive or not session.ready then
+                                return
+                        end
+                        onOverrideAttribute(session, rig:GetAttribute("DanteAnimOverride"))
+                end))
+                table.insert(session.attrConns, rig:GetAttributeChangedSignal("DanteAnimOverlay"):Connect(function()
+                        local overlayName = rig:GetAttribute("DanteAnimOverlay")
+                        if not session.alive or not session.ready or overlayName == nil or overlayName == "" then
+                                return
+                        end
+                        local ok, err = pcall(playOverlay, session, tostring(overlayName))
+                        if not ok then
+                                warn(PREFIX .. " error al animar el golpe: " .. tostring(err))
+                        end
+                end))
                 refreshProxyMode(session)
                 bindProxyState(session) -- [S50]
 
@@ -945,4 +1146,4 @@ task.spawn(function()
         end
 end)
 
-print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion.")
+print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S54] animaciones de Quick Swing / Wingbeat via atributos del rig.")

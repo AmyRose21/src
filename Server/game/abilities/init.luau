@@ -32,6 +32,11 @@ local blazeModule = require(script:FindFirstChild("blaze"))
 local sonicModule = require(script:WaitForChild("sonic"))
 local othersModule = require(script:FindFirstChild("others"))
 local vanillaModule = require(script:WaitForChild("vanilla"))
+-- [DANTE PARTE 2 · S54] PursuitCore port (pcall: un fallo en el modulo nuevo no
+-- puede tumbar el dispatcher de TODAS las habilidades)
+local danteOk, danteModule = pcall(function()
+	return require(script:FindFirstChild("dante"))
+end)
 
 -- Variables
 local abilitiesRemote = remotes:WaitForChild("abilities")
@@ -568,6 +573,27 @@ playSpringSound = function(player, springPad, _)
 	
 	vanillaPunch = function(player, _, _)
 		if vanillaModule then vanillaModule.punch(player) end
+	end,
+
+	-- Dante (PursuitCore port · S54 · Server/game/abilities/dante.luau)
+	-- (las cajas las escanea el cliente como en el original; aqui se valida)
+	danteQuickSwing = function(player, swingNumber, _)
+		if danteOk and danteModule then danteModule.quickSwing(player, swingNumber) end
+	end,
+	danteQuickSwingHit = function(player, target, clientDistance)
+		if danteOk and danteModule then danteModule.quickSwingHit(player, target, clientDistance) end
+	end,
+	danteWingbeatStart = function(player, _, _)
+		if danteOk and danteModule then danteModule.wingbeatStart(player) end
+	end,
+	danteWingbeatJump = function(player, confirmed, reason)
+		if danteOk and danteModule then danteModule.wingbeatJump(player, confirmed, reason) end
+	end,
+	danteWingbeatHit = function(player, target, clientDistance)
+		if danteOk and danteModule then danteModule.wingbeatHit(player, target, clientDistance) end
+	end,
+	danteWingbeatLand = function(player, _, _)
+		if danteOk and danteModule then danteModule.wingbeatLand(player) end
 	end,
 }
 

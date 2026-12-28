@@ -354,7 +354,10 @@ local ALLOWED_SKILLS_PER_CHARACTER = {
 	tangle = {"grapple", "orb", "barrier", "overheal", "fly"}, -- Placeholder: Usa habilidades de Silver (sistema personalizado)
 	amyspectr = {"speedBoost", "overheal", "slide", "dropDash", "peelOut", "homingAttack", "punch", "block"},
 	sallyspect = {"slashCounter", "dropDash", "ringBlade"},
-	lilac = {"speedBoost", "punch", "block", "dropDash", "caosSpear", "caosBlast"}
+	lilac = {"speedBoost", "punch", "block", "dropDash", "caosSpear", "caosBlast"},
+	-- [DANTE PARTE 2 · S54] Habilidades del pool que Dante puede equipar en sus
+	-- ranuras (eleccion de la duena: editala aqui). Sus 2 nativas no entran al pool.
+	dante = {"punch", "block", "speedBoost"}
 }
 
 -- Mapeo de Habilidades Nativas de los Personajes
@@ -378,7 +381,9 @@ local NATIVE_SKILLS_MAP = {
 	tangle = {}, -- Placeholder: Sin habilidades nativas (sistema personalizado)
 	amyspectr = {"hammerAttack", "hammerSpin", "hammerThrow", "amyBoost"}, 
 	sallyspect = {"shield", "shieldShare", "switchShields"},
-    lilac = {"boost", "homingAttack"}
+    lilac = {"boost", "homingAttack"},
+	-- [DANTE PARTE 2 · S54]
+	dante = {"quickSwing", "wingbeat"}
 }
 
 local CHARACTER_SLOTS_CONFIG = {
@@ -518,6 +523,12 @@ local CHARACTER_SLOTS_CONFIG = {
 		{ name = "Esquive / Roll [E]", slotKey = "Slot2" },
 		{ name = "Ranura Agilidad [Q]", slotKey = "Slot3" },
 		{ name = "Ranura Agilidad [C]", slotKey = "Slot4" }
+	},
+	-- [DANTE PARTE 2 · S54] Port de PursuitCore: Quick Swing [E] + Wingbeat [Q]
+	-- (teclas del original; el dispatcher las crea con setupAbilitySlot).
+	dante = {
+		{ name = "Golpe Rapido [E]", slotKey = "Slot1" },
+		{ name = "Golpe de Alas [Q]", slotKey = "Slot2" }
 	}
 }
 

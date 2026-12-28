@@ -34,7 +34,7 @@ local morphsRemote = remotes:WaitForChild("morphs")
 -- [S45] build visible: el debug del cliente compara este atributo con su
 -- propia version y avisa si hay archivos de Dante mezclados (cliente nuevo
 -- + morphs viejo = guardianes de servidor desactivados sin darse cuenta).
-workspace:SetAttribute("DanteMorphsBuild", "S45")
+workspace:SetAttribute("DanteMorphsBuild", "S54")
 
 local characterNames = {
         "sonicexe", "kolossos", "tailsdoll",
@@ -228,6 +228,55 @@ local function createDanteCompatLeg(characterModel: any, rootPart: BasePart, leg
 
         leg.Parent = characterModel
         return leg
+end
+
+-- [DANTE PARTE 2 · S54] HURTBOX -> HITBOX VALIDA DEL TD ======================
+-- PursuitCore detecta los golpes por la parte "Hurtbox" del rig
+-- (Client/LocalHitboxHandler: GetPartsInPart + Name == "Hurtbox"). El TD
+-- detecta por partes llamadas "collision"/"blockHitbox" cuyo Parent.Parent es
+-- el personaje (25 sitios: M1 de los EXE, spindash, charge, homing, laser,
+-- zapper, grapple, mecanismos de mapa...). Sin esta traduccion Dante era
+-- INALCANZABLE: su proxy no tiene ninguna "collision".
+-- El Hurtbox del rig ya esta bien colocado en el arbol (DanteRig.Hurtbox ->
+-- Parent.Parent = personaje); solo le falta la identidad que el TD busca.
+-- Reutilizable para el siguiente personaje PursuitCore (misma convencion).
+local function validatePursuitCoreHurtbox(rigModel: Model, rigRoot: BasePart): BasePart?
+        local hurtbox = rigModel:FindFirstChild("Hurtbox")
+        if not hurtbox or not hurtbox:IsA("BasePart") then
+                -- ya validada en una pasada anterior (este mismo helper la renombro)
+                local previous = rigModel:FindFirstChild("collision")
+                if previous and previous:IsA("BasePart") and previous:GetAttribute("PursuitCoreName") == "Hurtbox" then
+                        hurtbox = previous
+                else
+                        return nil
+                end
+        end
+        -- soldadura defensiva: si el rig no la une a nada, caeria al desanclar (bloque [3])
+        local attached = false
+        for _, obj in ipairs(rigModel:GetDescendants()) do
+                if obj:IsA("WeldConstraint") or obj:IsA("Weld") or obj:IsA("Motor6D") then
+                        if obj.Part0 == hurtbox or obj.Part1 == hurtbox then
+                                attached = true
+                                break
+                        end
+                end
+        end
+        if not attached then
+                local weld = Instance.new("WeldConstraint")
+                weld.Name = "HurtboxWeld"
+                weld.Part0 = rigRoot
+                weld.Part1 = hurtbox
+                weld.Parent = hurtbox
+        end
+        hurtbox.Name = "collision" -- identidad que el sistema de daño del TD reconoce
+        hurtbox:SetAttribute("PursuitCoreName", "Hurtbox")
+        hurtbox.Transparency = 1
+        hurtbox.CanCollide = false
+        hurtbox.CanQuery = true
+        hurtbox.CanTouch = false
+        hurtbox.Massless = true
+        hurtbox.Anchored = false
+        return hurtbox
 end
 
 local function resolveDanteRig(): Model?
@@ -657,6 +706,15 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                         hurtWeld.Parent = newHurtbox
                         newHurtbox.Parent = danteRigClone
                 end
+                -- [6b · S54] VALIDACION: la Hurtbox pasa a ser la "collision" del TD
+                -- (hitbox valida para M1/abilities/mapas; consultable, sin colision).
+                local tdHitbox = validatePursuitCoreHurtbox(danteRigClone, rigRoot)
+                currentCharacter:SetAttribute("DanteHitbox", tdHitbox and "collision" or "sin-hitbox")
+                if tdHitbox then
+                        print(string.format("[MORPHS][DANTE] [S54] Hurtbox de PursuitCore validada como hitbox del TD: %s (%.1fx%.1fx%.1x, soldada, consultable, sin colision). Los EXE ya pueden golpear a Dante.", tdHitbox:GetFullName(), tdHitbox.Size.X, tdHitbox.Size.Y, tdHitbox.Size.Z))
+                else
+                        warn("[MORPHS][DANTE] [S54] El rig no trae Hurtbox y no se pudo crear: Dante NO es golpeable. Revisa el rig en Studio.")
+                end
 
                 -- [7] HipHeight del PROXY: pies de Dante exactamente sobre el piso.
                 -- pies (HRP del rig -> suelo) = Hip del CUERPO del rig + mitad del alto
@@ -718,7 +776,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 humanoid.JumpHeight = 8.5
 
                 print(string.format(
-                        "[MORPHS][DANTE] [S45] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo. Legs TD creadas (flujo del cliente ya no se cuelga en playerSounds) + stats normalizados (walk 16 / run 30 / salto 60 + stats de ronda anterior limpiados).",
+                        "[MORPHS][DANTE] [S54] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo. Legs TD creadas (flujo del cliente ya no se cuelga en playerSounds) + stats normalizados (walk 16 / run 30 / salto 60 + stats de ronda anterior limpiados) + Hurtbox validada como hitbox del TD.",
                         player.Name,
                         rigHumanoid.HipHeight,
                         rigRoot.Size.Y,

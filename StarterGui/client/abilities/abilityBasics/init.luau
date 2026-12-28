@@ -32,6 +32,17 @@
 return {
     setAbilityBasics = function(v0, v1, v2, _, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, v40, v41) --[[ Line: 3 ]] --[[ Name: setAbilityBasics ]]
         
+        -- [DANTE PARTE 2 · S54] Rig-proxy de PursuitCore: NO trae las carpetas de los
+        -- dummies del TD (v9.torso = nil -> la linea de abajo reventaria y sus
+        -- habilidades jamas se cablearian). Rama propia con el MISMO setShortcuts
+        -- (sin torso.torso, que el ignora) y su modulo abilityBasics/dante.
+        if v4 == "dante" then
+                local danteShortcuts = require(v14.shortcuts)
+                danteShortcuts.setShortcuts(v5, v2, v6, v7, v8, nil, v16, v21, v17, v20, v18, v19, v22, v10, v26, v28, v24)
+                require(script.dante).setDanteVariables(v25, v1, v6, v2, v7, v8, v24, v10, danteShortcuts, script, v20)
+                return
+        end
+        
         -- [REFERENCIA] Parte del torso real para atachear efectos
         local l_torso_0 = v9.torso:WaitForChild("torso")
 

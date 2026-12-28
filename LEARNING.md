@@ -3,9 +3,13 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-28 (Session 45 — 3rd jump report was a FALSE ALARM:
-> screenshots ran v4/S43, the S44 zip was never installed; S45 = same fix
-> + visible builds + cross install validation).
+> Last updated: 2026-12-29 (Session 54 — DANTE PART 2 shipped: both
+> PursuitCore skills ported onto TD systems + Hurtbox → TD `collision`;
+> 321-check behaviour bench on the real sources; new lessons on mocks,
+> idempotent validators and engine fallbacks. Previous: Session 45 — 3rd
+> jump report was a FALSE ALARM: screenshots ran v4/S43, the S44 zip was
+> never installed; S45 = same fix + visible builds + cross install
+> validation).
 
 ---
 
@@ -761,3 +765,73 @@
   (CACHE §23.1) so future sessions don't re-derive it; §23.3 = the Part 2
   recipe for Dante AND future PursuitCore characters.
 - No code changed this session. Files: CACHE.md (header + §23), LEARNING.md.
+
+## Session 54 — S54: Dante Part 2 (skills + valid hitbox) shipped
+
+- **RESULT**: Quick Swing [E] + Wingbeat [Q] ported 1:1 from the dump onto
+  TD systems in NEW files (`Server/game/abilities/dante.luau`,
+  `StarterGui/client/abilities/abilityBasics/dante/{init,quickSwing,
+  wingbeat}`), minimal shared edits (dispatcher, slots, router, healthbars,
+  loadout defaults, dataStorage, morphs, debug, DanteAnimator). The rig's
+  `Hurtbox` is renamed to TD's `collision` at morph time → every TD hit
+  detector accepts Dante. Details: CACHE §24. Guide: GUIA_INSTALACION_S54.md.
+- **WIN — a behaviour bench that runs the REAL files**: the official Luau
+  interpreter has no `io`, so the sources cannot be read from Lua. Solution:
+  a Python runner bundles harness + repo sources (as `[===[ ]===]` strings) +
+  the tests into ONE script under /tmp and runs `luau` on it; mocks are built
+  from the REAL TD APIs read in the same session. 321 checks caught 4 real
+  defects (below) that compile checks and read-throughs had missed.
+- **ERROR (real, caught by the bench)**: `validatePursuitCoreHurtbox` was not
+  idempotent — a second call looked for "Hurtbox" after it had renamed it
+  → nil. Lesson: any function that RENAMES/creates state must recognise its
+  own earlier output (marker attribute) before failing.
+- **ERROR (real, caught while designing a test)**: the one-shot swing
+  overlay kept playing over the death animation → `setCurrentState` now cuts
+  the layer on die/downed/crawl/stunned/grabbed. Lesson: when adding a new
+  "layer" concept to a state machine, enumerate the states that must
+  preempt it BEFORE writing the tests, not after.
+- **ERROR (near miss, self-inflicted)**: while "cleaning unused locals"
+  flagged by luau-analyze I removed an `hrp` that WAS used in a neighbouring
+  function (the warning pointed at another line). Lesson: cosmetic edits are
+  edits — re-run the grep of every use AND the full bench after them.
+- **ENGINE FALLBACK TRAP**: `stunning.ApplyStun` gives 0 damage for an
+  unregistered key on PLAYERS but `floor(duration)` on DECOYS. For a pure-stun
+  port register `DAMAGE_VALUES[key] = 0` from your own module (no shared-file
+  edit). Lesson: read BOTH branches of an engine function you call.
+- **ENGINE FACTS (verified)**: `alive` is added only to non-EXE morphs;
+  with `knockbackInfo` the engine does not play the EXE 'stunned' sound;
+  `secureLocalCooldowns` creates a local guard that self-destructs after 1 s;
+  the DoomWings engine only registers instances named "DoomWings"/"Doom"
+  (Dante's wings are Motor6D joints moved by his own animations — the old
+  CACHE note was wrong, corrected in §5.5/§9/§12.6).
+- **PURSUITCORE SEMANTICS (misreadable)**: `WingbeatReady` is TRUE between
+  the Q press and the Jump/Cancel message (blocks Quick Swing only while
+  aiming), not "wingbeat in progress"; the swing counter toggles BEFORE
+  playing (first press = Swing2); `MightAswellJump:FireClient` goes to the
+  ATTACKER with the victim model; Wingbeat stun origin = HRP.Position +
+  Velocity. Lesson: re-read the dump's variable transitions (where set, where
+  reset) before translating a state flag.
+- **MOCK LESSONS (each one produced a false failure/false pass)**:
+  `task.spawn` runs synchronously to the first yield in Roblox (a deferred
+  mock hides ordering); `GetAttribute` must return `false`, not nil; stubs
+  must copy the REAL call form — `ApplyStun(target, …)` dot call vs
+  `Players:GetPlayerFromCharacter(model)` method call; `Vector3 * Vector3`
+  is component-wise in Roblox; `CFrame * CFrame.new(0,0,-2)` is 2 studs IN
+  FRONT (z axis = -Look); a virtual-time runner overshoots by one wake →
+  never assert exactly on a tick boundary; `Player.PlayerGui` is a property
+  that must be linked to the child in mocks.
+- **LUAU CLI FACTS**: no `io`, no `task` (build a virtual scheduler), `os`
+  readonly (override the global in the env), `typeof` overridable,
+  `loadstring` + `setfenv` work, extra CLI args are extra scripts, `until`
+  is a reserved word (a table field named `until` is a syntax error),
+  `luau-analyze` catches missing constants before runtime (run it on every
+  new module); /tmp and its tools are wiped between turns — re-download
+  `luau-ubuntu.zip` 0.680.
+- **PATCH-SCRIPT LESSON (from this task's first half, kept)**: an
+  exact-match edit script must be idempotent per edit KIND — insert-style
+  edits (anchor stays after the insert) got applied twice by a
+  "skip if new and old" guard; the only safe guard is "skip if new present",
+  and ALWAYS restore the files (`git checkout`) before re-applying.
+- **VERIFICATION**: 321/321 bench, luau-compile on the 13 shipped files,
+  luau-analyze clean (Roblox-type noise only), `git diff -w` shows only the
+  intentional re-indent, tabs preserved, `origin/main` = HEAD `6d45371`.

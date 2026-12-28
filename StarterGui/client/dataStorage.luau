@@ -12,7 +12,7 @@
 -- "[DANTE] dataStorage S41 v3 activo..." al entrar a una partida, este
 -- archivo NO es la version nueva (pegado fallido / truncado / viejo).
 -- ============================================================================
-local DANTE_DATASTORAGE_VERSION = "S41-v3"
+local DANTE_DATASTORAGE_VERSION = "S41-v4 (S54)"
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
@@ -892,7 +892,12 @@ local dataTable = {
                 sonicPeelOut = 18520324476,   -- Mismo icono que Shadow Boost (temporal)
 
                 -- vanilla
-                vanillaGrab = 11112462748
+                vanillaGrab = 11112462748,
+                
+                -- dante (port PursuitCore · S54): iconos ORIGINALES de su juego. Si no se
+                -- ven (asset privado), sube los tuyos y cambia la id.
+                danteQuickSwing = 93128054651045,
+                danteWingbeat = 13456497554
                 
                 
         }, 
@@ -1434,7 +1439,17 @@ local dataTable = {
                         downed = { 140045885855455, 71615767369070 }, -- downed + crawl (Dante arrastrandose)
                         dead = { 90560338106849 },
                         stunned = { 114242084724321 }, -- generico del juego
-                        hallucinating = { 75783412643676 } -- generico del juego
+                        hallucinating = { 75783412643676 }, -- generico del juego
+                        -- [S54 · PARTE 2] ANIMACIONES DE LAS HABILIDADES: el cuerpo visible las
+                        -- reproduce el DanteAnimator externo. Publica en Roblox las
+                        -- KeyframeSequences de ServerStorage.RBX_ANIMSAVES.dante y pon aqui
+                        -- la id de cada una. 0 = aun sin publicar: la habilidad funciona
+                        -- igual y el cuerpo usa la animacion hermana (nunca pose T).
+                        swing1 = { 125614243837947 },          -- Quick Swing golpe 1 (secuencia "swing1")
+                        swing2 = { 102831718121320 },          -- Quick Swing golpe 2 (secuencia "swing2")
+                        wingbeatPrepare = { 82676677816660 }, -- Wingbeat punteria (secuencia "wingbeatprepare")
+                        wingbeatLeap = { 73677989351581 },    -- Wingbeat salto (secuencia "wingbeatleap")
+                        wingbeatHit = { 83182412049801 },     -- Wingbeat impacto (secuencia "wingbeathit")
                         -- [S46] SprintJump: al saltar corriendo, el DanteAnimate del rig usa
                         -- la animacion "jump" de esta misma entrada. Si subes una
                         -- animacion propia de salto-corriendo, añade aqui la clave:
@@ -1625,6 +1640,18 @@ do
         if namesList and not table.find(namesList, "dante") then
                 warn("[DANTE] characters.names tampoco tiene 'dante' (version antigua del archivo).")
         end
+        -- [S54 · PARTE 2] partes de habilidades presentes (solo informacion)
+        local animsDante = dataTable.animations and dataTable.animations.dante
+        local pending = {}
+        for _, key in ipairs({ "swing1", "swing2", "wingbeatPrepare", "wingbeatLeap", "wingbeatHit" }) do
+                local arr = animsDante and animsDante[key]
+                if type(arr) == "table" and tonumber(arr[1]) and arr[1] > 0 then
+                        table.insert(pending, key .. "=ok")
+                else
+                        table.insert(pending, key .. "=SIN PUBLICAR")
+                end
+        end
+        print("[DANTE] animaciones de habilidades (S54): " .. table.concat(pending, ", ") .. " — publica las de RBX_ANIMSAVES.dante y pon sus ids en animations.dante.")
 end
 
 return dataStorage

@@ -22,14 +22,32 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                 if v55 == v3 then
                         local v56 = v15.findCurrentCharacter(v3, v12)
                         local l_v7_FirstChild_0 = v7:FindFirstChild(v3.Name) -- Carpeta del jugador en DisplayPlayers
-                        local v58 = {
-                                arm1 = v3:WaitForChild("arm1"),
-                                arm2 = v3:WaitForChild("arm2"),
-                                leg1 = v3:WaitForChild("leg1"),
-                                leg2 = v3:WaitForChild("leg2"),
-                                head = v3:WaitForChild("head"),
-                                torso = v3:WaitForChild("torso")
-                        }
+                        -- [DANTE PARTE 2 · S54] Los rigs-proxy de PursuitCore (Dante) NO traen
+                        -- las carpetas de los dummies del TD (arm1/arm2/head/torso): estos
+                        -- 4 WaitForChild se colgaban PARA SIEMPRE con Dante y createAbility nunca
+                        -- llegaba a definirse (misma clase de cuelge que S42 en playerSounds).
+                        -- Solo tiene leg1/leg2 (compat S42). El resto de personajes conserva
+                        -- sus esperas originales intactas.
+                        local v58
+                        if v56 == "dante" or v12:HasTag(v3, "dante") or v3:FindFirstChild("DanteRig") ~= nil then
+                                v58 = {
+                                        arm1 = nil,
+                                        arm2 = nil,
+                                        leg1 = v3:WaitForChild("leg1"),
+                                        leg2 = v3:WaitForChild("leg2"),
+                                        head = nil,
+                                        torso = nil
+                                }
+                        else
+                                v58 = {
+                                        arm1 = v3:WaitForChild("arm1"),
+                                        arm2 = v3:WaitForChild("arm2"),
+                                        leg1 = v3:WaitForChild("leg1"),
+                                        leg2 = v3:WaitForChild("leg2"),
+                                        head = v3:WaitForChild("head"),
+                                        torso = v3:WaitForChild("torso")
+                                }
+                        end
                         v54:Disconnect()
                         v54 = nil
                         if v41.Value == true then
@@ -526,7 +544,10 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                                         thiefSlashCounterCooldown = "slashCounter",
                                         sallyRingBladeCooldown = "ringBlade",
                                         thiefSpinSlashCooldown = "spinSlash",
-                                        thiefGrandSlamCooldown = "grandSlam"
+                                        thiefGrandSlamCooldown = "grandSlam",
+                                        -- [DANTE PARTE 2 · S54]
+                                        danteQuickSwingCooldown = "quickSwing",
+                                        danteWingbeatCooldown = "wingbeat"
                                 }
                                 local playerDisplayFolder = v7:WaitForChild(v2.Name)
                                 local l_cooldowns_0 = playerDisplayFolder:WaitForChild("cooldowns")
@@ -715,6 +736,13 @@ v0.setAbilities = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v1
                                         v0.setupAbilitySlot("lilac", "Slot2", "homingAttack", "E", "ButtonR1", "shadowHomingAttack")
                                         v0.setupAbilitySlot("lilac", "Slot3", "dummy3", "Q", "ButtonB", "shadowBoost")
                                         v0.setupAbilitySlot("lilac", "Slot4", "dummy4", "C", "ButtonL1", "shadowBoost")
+
+                                elseif v56 == "dante" then
+                                        -- [DANTE PARTE 2 · S54] Teclas del original (E = Quick Swing,
+                                        -- Q = Wingbeat). Ranuras nativas: el sistema de personalizacion
+                                        -- (tecla L) las rellena encima sin mas cambios.
+                                        v0.setupAbilitySlot("dante", "Slot1", "quickSwing", "E", "ButtonX", "danteQuickSwing")
+                                        v0.setupAbilitySlot("dante", "Slot2", "wingbeat", "Q", "ButtonB", "danteWingbeat")
 
                                 elseif v56 == "blaze" then
                                         v0.setupAbilitySlot("blaze", "Slot1", "fireTornado", "F", "ButtonR2", "blazeFireTornado")

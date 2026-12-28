@@ -48,7 +48,7 @@ local PREFIX = "[DANTE-DEBUG-SV]"
 -- del cliente lee este atributo y avisa si hay archivos de Dante mezclados
 -- o faltantes (con S43/S44 paso 3 veces: se reporto el bug "otra vez"
 -- mientras el fix nuevo jamas llego a ejecutarse en Studio).
-local SCRIPT_BUILD = "S45"
+local SCRIPT_BUILD = "S54"
 Workspace:SetAttribute("DanteDebugSvBuild", SCRIPT_BUILD)
 
 local monitors = {}
@@ -105,8 +105,12 @@ local function startMonitor(character)
         -- [S45] validacion cruzada: si el morph del servidor es viejo,
         -- avisar (el morph publica DanteMorphsBuild desde S45).
         local morphsBuild = Workspace:GetAttribute("DanteMorphsBuild")
-        if morphsBuild ~= SCRIPT_BUILD then
-                alert("INSTALACION INCOMPLETA (servidor): DanteDebug " .. SCRIPT_BUILD .. " pero morphs=" .. tostring(morphsBuild) .. " (nil = archivo viejo sin reemplazar). Reemplaza Server/game/morphs.server.luau por el del zip S45.")
+        -- [S54] como el debug del cliente: el morph es valido desde S45 hacia
+        -- arriba (S46-S51 no tocaron la fisica; S54 solo anade la validacion
+        -- de la Hurtbox). Se alerta solo si es MAS VIEJO o no reporta build.
+        local morphsNum = tonumber(string.match(tostring(morphsBuild or ""), "S(%d+)"))
+        if morphsNum == nil or morphsNum < 45 then
+                alert("INSTALACION INCOMPLETA (servidor): DanteDebug " .. SCRIPT_BUILD .. " pero morphs=" .. tostring(morphsBuild) .. " (nil = archivo viejo sin reemplazar). Reemplaza Server/game/morphs.server.luau por el del zip S54 (minimo S45).")
         end
 
         log(
@@ -447,4 +451,4 @@ Players.PlayerRemoving:Connect(function(player)
         end
 end)
 
-print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor S45/v6) cargado. Apagar logs/avisos: workspace:SetAttribute('DanteDebug', false). S45: BUILD VISIBLE + validacion cruzada de instalacion (DanteMorphsBuild/DanteDebugSvBuild). S44: config de salto (UseJumpPower/JumpHeight) logueada y vigilada; el pin del salto (Humanoid del rig en Running) se neutraliza en el CLIENTE (DanteMovementDebug) y en el morph. El GUARDIAN de stats (S42) y el JUMP-GUARDIAN (S43) siguen activos aunque el debug este apagado.")
+print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor S54/v7) cargado. Apagar logs/avisos: workspace:SetAttribute('DanteDebug', false). S45: BUILD VISIBLE + validacion cruzada de instalacion (DanteMorphsBuild/DanteDebugSvBuild; desde S54 el morph es valido de S45 en adelante). S54: la Hurtbox del rig pasa a ser la 'collision' del TD (hitbox valida, ver morphs). S44: config de salto (UseJumpPower/JumpHeight) logueada y vigilada; el pin del salto (Humanoid del rig en Running) se neutraliza en el CLIENTE (DanteMovementDebug) y en el morph. El GUARDIAN de stats (S42) y el JUMP-GUARDIAN (S43) siguen activos aunque el debug este apagado.")

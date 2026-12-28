@@ -3,7 +3,15 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 53 — PART 2 ARCHITECTURE DECISION
+> Last updated: 2026-12-29 (Session 54 — S54: DANTE PART 2 SHIPPED.
+> Both PursuitCore skills ported 1:1 onto TD systems (Quick Swing [E] +
+> Wingbeat [Q]): NEW Server/game/abilities/dante.luau + NEW
+> StarterGui/client/abilities/abilityBasics/dante/{init,quickSwing,wingbeat};
+> the rig's "Hurtbox" becomes TD's "collision" at morph time (morphs
+> validatePursuitCoreHurtbox) so every TD hit detector can hit Dante.
+> Behaviour bench on the real sources: 321/321 green. See §24. Studio
+> TODOs for the owner: publish 5 animations + 2 icons (ids in dataStorage).
+> Previous: Session 53 — PART 2 ARCHITECTURE DECISION
 > (analysis only, no code): native slots via setupAbilitySlot + logic in NEW
 > files; Dante's skills do NOT ride the thief/loadout pool. See §23. Previous:
 > Session 52 — S51: STILL OM CAMERA FOR
@@ -247,7 +255,8 @@ strings, `unreliableReplication.luau` water FX, `screenEffects.luau` overlays,
 
 `client/abilities/` — see §6.3 (framework + per-char folders: amy, amylegacy,
 sonicexe, sally, sallytrue, blaze, tails, tailsdoll, kolossos, eggman,
-vanilla, knuckles, shadow, rouge, silver, metalsonic, sonic, cream).
+vanilla, knuckles, shadow, rouge, silver, metalsonic, sonic, cream, dante
+[NEW S54: init + quickSwing + wingbeat, see §24]).
 
 `client/animator/` — custom Animate replacement: `init.luau` (table loading,
 jump/land/climb handlers, Amy roll-land hip guard), `animationTables.luau`
@@ -298,7 +307,9 @@ printHelloWorld; EXECUTION_LEVEL 1 meta).
 `game/` root:
 - `init.server.luau` [s] — bootstrap: requires every ModuleScript under
   `ServerScriptService.game` in task.spawn+pcall.
-- `morphs.server.luau` [s] — **THE morph system** (see §6.1).
+- `morphs.server.luau` [s] — **THE morph system** (see §6.1; S54:
+  `validatePursuitCoreHurtbox` turns the PursuitCore `Hurtbox` into TD's
+  `collision`, §24.8).
 - `rounds.luau` [m] — game loop (intermission → selection → match → end;
   gamemodes classic/doubleTrouble/teamVsTeam/finalEscape with 8-zone chain).
 - `player.luau` [m] — teleports (black box, random spawns) + anti-fall
@@ -326,8 +337,10 @@ printHelloWorld; EXECUTION_LEVEL 1 meta).
   `springHandler_HILLTOP.server.luau` (dormant map).
 
 `game/abilities/` — `init.luau` [m] (**dispatcher**: `remotes.abilities` →
-~90 action keys → per-char modules; injects spellThief.onAbilityCast) +
-per-char: `amy` (hammer kit + Super aura), `sonic` (dropDash, peelOut+carry
+~90 action keys → per-char modules; injects spellThief.onAbilityCast; S54:
++ 6 `dante*` keys, pcall-guarded) +
+per-char: `dante` (NEW S54: Quick Swing + Wingbeat port from PursuitCore,
+§24), `amy` (hammer kit + Super aura), `sonic` (dropDash, peelOut+carry
 Amy), `tails` (glide, armCannon, turretRepair), `knuckles`, `shadow`
 (homing/boost), `rouge`, `silver`, `blaze`, `cream`, `eggman`, `sally`,
 `vanilla` (grab), `metalsonic`, `others.luau` (**EXE + minion kit**, 3109
@@ -389,8 +402,11 @@ group), `PlayerHammerSystem`, `remove unused`, `migration` (soft shutdown),
 - `LocalScript.client.luau` [c] — **DoomWings procedural wing engine**
   (scans for "DoomWings"/"Doom" parts; Blender bone chains Bone..Bone.007;
   states Hover/Idle/Gliding/FlyingForward/Physics/Dead; flight detected via
-  **tags `flying`/`gliding`** or attr `IsSuperForm`). Directly relevant to
-  Dante's wings.
+  **tags `flying`/`gliding`** or attr `IsSuperForm`). [S54: it only registers
+  instances NAMED "DoomWings"/"Doom" — it IGNORES Dante's rig (his wings are
+  the Motor6D joints WingLeft/WingRight, animated by the wingbeat*
+  animations). For Dante the `flying` tag only matters to the movement
+  anticheat whitelist. §24.9.]
 - `Client/init.client.luau` [c] — Xiangling test (C key).
 - `Client/Replicator.client.luau` [c] — FX module replicator.
 - `cleanup.client.luau` [c] — wipes StarterPlayerScripts after 1st tick
@@ -587,9 +603,10 @@ Place-file-only (NOT in repo): `Assets.Remotes.Ability/FX`,
 
 ## 9. DANTE — STATUS & HISTORY (the current mission)
 
-**Current state at HEAD (updated 2026-12-28, Session 40): INTEGRATED as
-"Part 1" — see §12 for the full architecture. The text below this line keeps
-the Session-39 historical record.**
+**Current state at HEAD (updated 2026-12-29, Session 54): INTEGRATED as
+"Part 1" (see §12) + "Part 2" SHIPPED — skills Quick Swing [E] / Wingbeat [Q]
+and a valid TD hitbox (see §24). The text below this line keeps the
+Session-39 historical record.**
 
 **Historical state at Session 39 (2026-12-27): NOT integrated.**
 - `Workspace/characters/dante/` = Model meta + 2-line stub Animate only.
@@ -645,6 +662,8 @@ native morph this time — ASK before designing (Part 2 decision).**
 **Flight note**: `Client/LocalScript.client.luau` (DoomWings engine)
 auto-animates wings for any character tagged `flying`/`gliding` or with
 `IsSuperForm` attr — the old integration used TD tag `flying` to drive it.
+[S54 CORRECTION: only for rigs that own a "DoomWings"/"Doom" instance;
+NOT Dante's rig — see §5.5 and §24.9.]
 
 ## 10. KNOWN BUGS / DEAD CODE (verified Session 39)
 
@@ -866,8 +885,12 @@ BODY against it and alerts CUERPO ALTERADO if anything touches it.
 - abilityBasics/dante/{init,quickSwing,wingbeat} + abilities/init.luau
   createAbility block + Server/game/abilities/dante.luau + dispatch entry
   (blueprints in git history: `git show cd2a5d9^:...` per §9).
-- Wingbeat flight uses TD tag `flying` (DoomWings engine auto-animates
-  wings — Client/LocalScript.client.luau).
+- Wingbeat flight uses TD tag `flying` (movement-anticheat whitelist).
+  [S54 CORRECTION: the DoomWings engine (Client/LocalScript.client.luau) does
+  NOT animate Dante's wings — it only registers instances named
+  "DoomWings"/"Doom"; Dante's wings are the Motor6D joints WingLeft/WingRight
+  moved by the wingbeatPrepare/Leap/Hit animations published from
+  RBX_ANIMSAVES.dante. DONE in S54 — see §24.]
 - Update characterInfo.dante icons + abilityIcons/abilityAnimations when
   the abilities get art.
 - The debug system already cross-checks DanteAnimState; extend it with
@@ -2062,3 +2085,263 @@ Why NOT put wingbeat/quickSwing in the thief pool:
 Delivery pattern stays: zip with only modified/created files + docs; user
 installs into the known folders (StarterGui > client for the abilityBasics
 module, ServerScriptService > game > abilities for the server module).
+---
+
+## 24. SESSION 54 (2026-12-29) — S54: DANTE PART 2 — SKILLS + VALID HITBOX
+
+Owner request (one message, `nucleo.rar` attached, golden rules
+reconfirmed): Dante's info is almost complete → include his 2 skills and make
+them work "tal cual como es en el juego de origen" (just translate the use
+to TD), and validate the PursuitCore `Hurtbox` so TD's own damage system
+accepts it as one of its hitboxes. Architecture per §23 (native slots + new
+files). Repo: `git fetch` → `origin/main` = `6d45371` = HEAD (no upstream
+changes while working).
+
+### 24.1 Root causes found (why Dante could neither hit nor be hit)
+
+- **TD hit detection is NAME-based**: ~25 sites (client
+  `abilities/shortcuts.luau` `setHitbox`/`checkForTargetsInTheWay`, server
+  `others.luau`, spindash, charge, homing, map mechanisms, decoyAI...) look
+  for parts named `collision` or `blockHitbox` whose `Parent.Parent` is the
+  character. PursuitCore detects on a part named `Hurtbox`
+  (`Client/LocalHitboxHandler`: GetPartsInPart + Name == "Hurtbox" +
+  Humanoid parent + Stats.IFrames). Dante's proxy carried NO `collision`
+  part → every EXE hit passed through him.
+- No ability code existed for him (§9, §12.6).
+- A NEW framework hang for Dante (details in 24.9): the client ability
+  builder waited forever for parts that PursuitCore rigs do not have.
+
+### 24.2 Source moveset as ported (verified in the dump this session)
+
+`StarterGui/CharacterMovesets/Users/Dante/Quick Swing.luau` + `Wingbeat/init.luau`
+- **Quick Swing (E)**: only while `WingbeatReady == false`; IFrames 0.8 +
+  cd 22 at press; 0.1 s later sound Swing<n> + UpperFire/UpperTrail 0.2 s,
+  box 4x5x6 @(0,0,-2) for 15 frames; on hit: Hit sound, stun 1 - 0.1*(stacks-1)
+  → 2 if ≤1 Users, cd 22 (÷2 if the victim is a Zombie), knockback 25 away
+  from Dante's HRP. The dump TOGGLES the swing counter BEFORE playing → the
+  FIRST press is Swing2, then it alternates (the port keeps this).
+- **`WingbeatReady` semantics (re-verified — do NOT read it as "wingbeat in
+  progress")**: false at spawn; TRUE at the Q press (server); FALSE again
+  when the client's Jump/Cancel message arrives (and at flight end). So it
+  blocks Quick Swing ONLY while the aim is open. During the flight the engine
+  pins Quick Swing's cd to ≥4 every loop → no Quick Swing mid-flight either.
+  Port: server `wingbeatState[player]` (aim phase) + the same cd pin = equivalent.
+- **Wingbeat (Q)**: cd 30 + Indicator sound + magenta Highlight (0.5 s) +
+  Sprinting/CanSprintToggle off at press; AIM up to 666 frames (0.004166 s
+  each) rotating the proxy to the camera centre (looking down →
+  Direction.Y = 0.2), JumpPower 0, WingbeatPrepare anim, ClickPrompt;
+  confirm = MouseButton1 / R2 / mobile tap after a 0.5 s grace; ends on
+  health drop or StunTime > 0 → `MightAswellJump:FireServer(false,"Cancel")`
+  (cd 10). Confirmed: WingbeatLeap anim (stopped at 5 s), BodyVelocity =
+  Direction*80 + (0,20,0), MaxForce 50000, AutoRotate off, `FireServer(true)`;
+  flight loop (0.05 s): velocity Y -= 15; ends when the ground ray
+  (-(1+HipHeight), excludes characters) hits or FloorMaterial ≠ Air for 15
+  frames (sticky flag, exactly as in the dump); 0.5 s grace after a hit;
+  box 7.5x7x7.5 @(0,-0.5,0) from 0.2 s; landing → AutoRotate on, destroy BV,
+  `FireServer(false)`.
+- **Server side (dump)**: on Jump → cd 30, Leap sound, wait 0.2 s, loop:
+  IFrames = 0.5, Quick Swing cd ≥ 4, hitbox; on hit: `MightAswellJump:
+  FireClient(ATTACKER, victimModel)` (NOT to the victim), UpperFire/Trail
+  0.1 s, Hit + shriek sounds, stun 1.5 (3 solo) with origin =
+  HRP.Position + HRP.Velocity, cd 20 (÷2 vs Zombies); after the flight:
+  Quick Swing cd → 0 if a hit landed, sprint flags back, WingbeatReady false.
+- **`DamageModule.Stun(victim, d, 25, origin, attacker)`** = victim faces the
+  origin, LinearVelocity `LookVector*-25`, MaxAxesForce (150000,0,150000),
+  tween to 0 in 1 s. TD's engine (`stunning.ApplyStun`) pivots the victim
+  toward the SOURCE and applies `knockbackInfo` — same 25 and direction, but
+  the victim flies facing forward instead of backwards (cosmetic, engine-owned).
+
+### 24.3 NEW files (4)
+
+| file | type | lines | role |
+|---|---|---|---|
+| `Server/game/abilities/dante.luau` | [m] | 513 | server: cooldowns, validation of client hits, stuns via `stunning.ApplyStun`, iframes, flight watchdog, server→client messages |
+| `StarterGui/client/abilities/abilityBasics/dante/init.luau` | [m] | 72 | `setDanteVariables(hud, displayPlayers, character, stats, humanoid, hrp, remote, dataStorage, shortcuts, script, collectionService)`: buttons, `cooldownPairs`, `shared.wingbeatActive`, requires the two children, `setAbilityCooldowns` |
+| `.../dante/quickSwing.luau` | [m] | 118 | E press → `danteQuickSwing`(n) + 15-frame box scan → `danteQuickSwingHit`(target); `cancelQuickSwing` |
+| `.../dante/wingbeat.luau` | [m] | 396 | Q press → aim loop → `danteWingbeatJump` → BodyVelocity flight + box reports → `danteWingbeatLand`; listens `danteWingbeatHit`/`danteWingbeatEnd`; `cancelWingbeat`, `getPhase` |
+
+### 24.4 Shared files modified (minimal edits; 9 tracked files, +395/−29)
+
+- `Server/game/abilities/init.luau`: 37-39 `danteOk, danteModule = pcall(require
+  script.dante)`; 579-598 six `abilityHandlers` entries (`danteQuickSwing`,
+  `danteQuickSwingHit`, `danteWingbeatStart`, `danteWingbeatJump`,
+  `danteWingbeatHit`, `danteWingbeatLand`), each `if danteOk and danteModule
+  then danteModule.<fn>(player, ...)` — a failure in the new module can never
+  take the dispatcher down.
+- `StarterGui/client/abilities/init.luau`: 25-45 parts table — `if dante …`
+  branch with `arm1/arm2/head/torso = nil` and only `leg1/leg2` (the four
+  `WaitForChild` hung FOREVER on PursuitCore rigs); other characters keep the
+  original table under `else` (only re-indented). 548-551
+  `COOLDOWN_TO_ABILITY` += `danteQuickSwingCooldown = "quickSwing"`,
+  `danteWingbeatCooldown = "wingbeat"`. 740-745 slots
+  `setupAbilitySlot("dante","Slot1","quickSwing","E","ButtonX","danteQuickSwing")`
+  / `("dante","Slot2","wingbeat","Q","ButtonB","danteWingbeat")` (keys of the
+  original; the L panel can personalise on top, §23).
+- `StarterGui/client/abilities/abilityBasics/init.luau`: 39-44 router branch
+  `if v4 == "dante"` → `shortcuts.setShortcuts(..., nil torso, ...)` (its 6th
+  and 12th params are `_`, torso unused) + `require(script.dante).
+  setDanteVariables(v25, v1, v6, v2, v7, v8, v24, v10, shortcuts, script, v20)`
+  then `return` — BEFORE `v9.torso:WaitForChild("torso")` (nil → error on
+  Dante). Arguments verified against the real chain
+  `init.client.luau → setAbilities(v1..v42) → setAbilityBasics(...)`:
+  HUD / displayPlayers / character / stats / Humanoid / HRP / abilities remote /
+  dataStorage / shortcuts / script / CollectionService.
+- `Server/game/morphs.server.luau` (8-space file): 37
+  `workspace:SetAttribute("DanteMorphsBuild","S54")`; 243-281
+  `validatePursuitCoreHurtbox` (see 24.8); 711-717 call site after the
+  Hurtbox weld + `currentCharacter:SetAttribute("DanteHitbox", "collision" |
+  "sin-hitbox")` + `[MORPHS][DANTE] [S54] …` print/warn; 779 attach log text.
+- `Server/game/misc/DanteDebug.server.luau`: `SCRIPT_BUILD = "S54"`, tolerant
+  cross-check (`morphsNum == nil or < 45` → alert; S45+ accepted), banner text.
+- `StarterGui/client/DanteAnimator.client.luau` (S50 → S54, 1149 lines): see 24.7.
+- `StarterGui/client/healthbars/shortcuts.luau`: `dante = {"danteQuickSwing",
+  "danteWingbeat", nil, UDim2.new(-0.03,0,0,0)}` (67).
+- `StarterGui/client/CharacterLoadoutGUI.client.luau`: 360
+  `ALLOWED_SKILLS_PER_CHARACTER.dante = {"punch","block","speedBoost"}` (owner
+  may change), 386 `NATIVE_SKILLS_MAP.dante = {"quickSwing","wingbeat"}`,
+  529-533 `CHARACTER_SLOTS_CONFIG.dante` ("Golpe Rapido [E]" Slot1, "Golpe de
+  Alas [Q]" Slot2).
+- `StarterGui/client/dataStorage.luau`: 15 `DANTE_DATASTORAGE_VERSION =
+  "S41-v4 (S54)"`; 899-900 `abilityIcons.danteQuickSwing = 93128054651045`,
+  `danteWingbeat = 13456497554` (the ORIGINAL PursuitCore icons — may be
+  private: replace if they do not render); 1448-1452 `animations.dante` +=
+  `swing1, swing2, wingbeatPrepare, wingbeatLeap, wingbeatHit = { 0 }` (0 =
+  unpublished → the sibling animation plays, never T-pose); 1646 report of
+  pending keys.
+
+### 24.5 Translation dictionary PursuitCore → TD (final)
+
+| PursuitCore | TD (this port) |
+|---|---|
+| `Stats.IFrames.Value = X` | tags `iframes` + `invincibility` on the character, ownership-tracked (`iframeWindows[model]`) so a pre-existing hitReg window is respected; refreshed 0.5 s each 0.1 s in flight |
+| `Stats.Cooldowns["Quick Swing"] / .Wingbeat` | cooldowns module values `danteQuickSwingCooldown` / `danteWingbeatCooldown` (10 Hz tick of the TD) |
+| `Stats.Variables.WingbeatReady` | `wingbeatState[player].phase == "aim"` (server) / `shared.wingbeatActive` (client) |
+| `DamageModule.Stun` | `stunning.ApplyStun(player or model, dur, character, {vector, duration, power}, "DanteStun")` |
+| damage key | `stunning.DAMAGE_VALUES.DanteStun = 0` registered by the module (dante.luau 119): the PursuitCore stun deals no damage; without it the DECOY branch of ApplyStun uses `floor(duration)` (1–3 HP) — the player branch already gives 0 |
+| `Humanoid.JumpPower = 0 / 60` | `stats.canJump` false/true on the CLIENT (default.luau disables the Jumping state) |
+| `Stats.Sprinting` / `CanSprintToggle` | `stats.canRun` (+ `isRunning=false`) on the client AND `gui.changePlayerStats(player,{canRun=…})` on the server |
+| `workspace.Players.Zombies` | decoy/minion of the EXE team (`isSupportUnit`): cd ÷2 |
+| `#Teams.Users:GetPlayers() <= 1` | `soloSurvivor()`: ≤1 character tagged `alive` (EXEs are never tagged `alive`, morphs 1189) |
+| `hitboxmodule.createHitbox` / `LocalHitboxHandler` | client box scan (`Workspace:GetPartBoundsInBox`, OverlapParams excludes self) on parts `collision`/`blockHitbox` whose `Parent.Parent` is an `exe`/`decoy` model without iframes/stun; server validates range/cone/window |
+| `script.MightAswellJump` (own remote) | the shared `remotes.abilities` (see 24.6) |
+| `animmodule.LoadAnimation(Character.Humanoid, script.SwingN)` | rig attributes read by DanteAnimator (24.7) |
+| `statusmodule.AddStatusEffectIndicator` | ability button attribute `active` while the move lasts |
+| `AwardPointsAndXP` | nothing (TD has no points for this) |
+
+### 24.6 Message schema (remote `abilities`; dispatcher passes `(player, third, fourth)`)
+
+CLIENT → SERVER (first arg = action):
+- `danteQuickSwing(swingNumber)` → `dante.quickSwing(player, n)` — iframes 0.8 + cd 22; opens a 0.5 s hit window.
+- `danteQuickSwingHit(targetModel)` → `dante.quickSwingHit` — window, range 15 (HRP→HRP), cone dot ≥ −0.35; stun 2 (solo) / 1; cd ÷2 vs support unit.
+- `danteWingbeatStart()` → `dante.wingbeatStart` — state "aim", Indicator, highlight, cd 30, canRun false, watchdog (3.5 s → cancel, cd 10, `danteWingbeatEnd "cancel"`).
+- `danteWingbeatJump(confirmed, reason)` → `dante.wingbeatJump` — `(false,"Cancel")` → cd 10; `(true)` → phase "jump", cd 30, tag `flying`, Leap, loop (iframes, cd pin ≥4, watchdog 5 s → `danteWingbeatEnd "flight-limit"`, stun/death → `"interrupted"`).
+- `danteWingbeatHit(targetModel)` → `dante.wingbeatHit` — range 20; stun 3 (solo) / 1.5; cd 20 (10 vs support); `FireClient(player,"danteWingbeatHit",victimPos)`; closes the flight (`hitDone` → Quick Swing cd 0).
+- `danteWingbeatLand()` → `dante.wingbeatLand` — closes the flight ("land").
+SERVER → CLIENT (only to the attacker; other abilities' listeners filter by their own action names, verified: no collision):
+- `danteWingbeatHit(victimPos)` → bounce (velocity*(0.5,0,0.5)+(0,100,0)), face the victim, WingbeatHit anim if airborne.
+- `danteWingbeatEnd(how)` → the client drops the session (nothing sent back).
+
+### 24.7 Animation ownership (single animator: DanteAnimator, S54)
+
+Ability modules never touch tracks. They write rig attributes:
+- `rig.DanteAnimOverride = "wingbeatPrepare" | "wingbeatLeap" | "wingbeatHit"` (full body; nil = release). Death/downed/stun/grab still win over it.
+- `rig.DanteAnimOverlay = "swing1" | "swing2"` (one-shot layer, priority Action4; the animator resets the attribute to nil to re-arm).
+- Ids: `dataStorage.animations.dante` with the SAME key names (dataStorage.luau 1448-1452, all `{0}` until the owner publishes). No live id → live sibling: wingbeatLeap → `jump`, the others → `idle` (never T-pose). An id that loads but is dead (Length 0) → sibling too (validateTracks).
+- Animator line index: 88 BUILD "S54"; 125-132 `ABILITY_STATES`/`ABILITY_LOOPED` (prepare + leap looped); 346 `applyTrackSettings` (priority, loop); 523 `stopOverlay`; 535 `setCurrentState` (override guard + overlay cut on die/downed/crawl/stunned/grabbed); 798 heartbeat re-plays looped override tracks; 807 `resolveAbilityState`; 824 `playOverlay`; 850 `onOverrideAttribute`; 1028/1034 attribute listeners (cleaned in `stopSession` via `attrConns`).
+
+### 24.8 Hurtbox → TD hitbox (`validatePursuitCoreHurtbox`, morphs 243-281)
+
+- Finds `DanteRig.Hurtbox` (or, on a second pass, the `collision` with
+  attribute `PursuitCoreName == "Hurtbox"` — idempotent). Defensive
+  `WeldConstraint "HurtboxWeld"` (rigRoot ↔ hurtbox) if nothing (Weld/
+  WeldConstraint/Motor6D) already holds it (morph block [3] un-anchors rig
+  parts). Then: `Name = "collision"`, attribute `PursuitCoreName = "Hurtbox"`,
+  Transparency 1, CanCollide false, CanQuery true, CanTouch false, Massless,
+  Anchored false. Returns the part (or nil → warn + attribute `sin-hitbox`).
+- Result: `Hurtbox.Parent.Parent` = the character and its name matches the
+  TD convention → M1 of EXEs, abilities, map mechanisms, AND Dante's own
+  client scans treat it as a valid hitbox. Dante's own scans skip it as self.
+- Reusable for the next PursuitCore character (same rig convention).
+
+### 24.9 Issues found & fixed during verification (the bench paid off)
+
+1. **Client framework hang on Dante**: `abilities/init.luau` parts table did
+   `v3:WaitForChild("arm1"/"arm2"/"head"/"torso")` → never returned for a
+   PursuitCore rig → `createAbility` was never defined; the router then
+   crashed on `v9.torso:WaitForChild`. Fixed with the dante branch in both
+   files (24.4) WITHOUT creating compat parts (no side effects on "head"/
+   "torso" consumers).
+2. **Validator not idempotent**: a second call found no `Hurtbox` (it had
+   renamed it) → returns nil. Fixed (24.8).
+3. **Swing layer over death**: the one-shot `swing` layer kept playing over
+   the die/downed/stunned animation if Dante died mid-swing → `setCurrentState`
+   now cuts the layer on those states.
+4. **Decoy damage**: unregistered key → `floor(duration)` damage on decoys
+   (engine fallback) → `DAMAGE_VALUES.DanteStun = 0` (24.5).
+5. Comment inaccuracies fixed (FireClient goes to the attacker; DoomWings
+   does NOT animate Dante — §5.5, §9 flight note, §12.6 corrected).
+6. Unused locals/constants removed; `luau-analyze` clean apart from Roblox
+   type noise (no Roblox definitions in the CLI).
+
+### 24.10 Verification performed (rule 6)
+
+- **Behaviour bench on the REAL sources** (`scripts/run_s54_tests.py` in the
+  session workspace; bundles harness `scripts/tests/s54_harness.luau` + the
+  repo files + `scripts/tests/s54_tests.luau` because the Luau CLI has no
+  `io`): **321 checks, 0 failed, 0 runtime errors**. Groups: A server Quick
+  Swing (cooldowns, gates, hit validation, solo/support, iframes ownership),
+  B server Wingbeat (start/cancel/flight/hit/land/interrupt/aim watchdog/
+  flight limit/leave), C client quickSwing (scan box 4x5x6 @(0,0,−2), 15
+  frames, alternation, gates, cancel, self-hit guard), D client wingbeat
+  (aim grace 0.5 s, confirm mouse/R2/touch, launch (80,20,0)→ direction,
+  decay 15 per loop, reports + repeat 0.3 s, bounce, landing by floor/ by
+  ray, framework cancel, server end, 666-frame timeout), E Hurtbox validator
+  (rename, weld, flags, idempotent, no-duplicate weld, nil cases), F
+  DanteAnimator (override/siblings/looped re-play/death priority/overlay/
+  dead ids/no dataStorage), G static integration markers.
+- Mocks mirror the real TD APIs that were read this session: `cooldowns`
+  (10 Hz, existing → value update), `stunning.ApplyStun(target, dur, source,
+  kb, key)` → `true` / `false[, "iframe"]`, `gui.changePlayerStats(player,
+  tbl)`, `shortcuts.checkForCooldowns/secureLocalCooldowns` (local guard
+  self-destructs after 1 s).
+- `luau-compile` (official Luau 0.680) on the 13 shipped .luau files: OK.
+  `git diff -w`: only the intentionally re-indented `else` branch of the
+  parts table. Tabs preserved on tab-indented decompiled files.
+- `git fetch`: `origin/main` unchanged (`6d45371`).
+
+### 24.11 Studio TODOs for the owner / open items
+
+1. Publish the 5 KeyframeSequences of `RBX_ANIMSAVES.dante` (swing1, swing2,
+   wingbeatprepare, wingbeatleap, wingbeathit) and put the ids in
+   `dataStorage.animations.dante` (same keys). Until then: sibling
+   animations (idle/jump) — everything works, no T-pose.
+2. Icons `93128054651045` / `13456497554` are PursuitCore's own: if they do
+   not render (private assets) upload your own and change them.
+3. `ALLOWED_SKILLS_PER_CHARACTER.dante = {"punch","block","speedBoost"}` is a
+   default I chose — edit in CharacterLoadoutGUI.
+4. Not verifiable in the sandbox (needs a live server): replication timing of
+   cooldown NumberValues to the client icons, actual hit feel vs moving EXEs,
+   BodyVelocity flight vs the TD movement scripts, sounds of the rig
+   (Swing1/Swing2/Hit/shriek/Indicator/Leap must exist in the rig — they do
+   in the Studio dump card §20).
+5. Console lines to expect: `[DANTE-ABILITIES-SV] S54 …` (server),
+   `[DANTE-ABILITIES] … S54` (client), `[MORPHS][DANTE] [S54] Hurtbox …
+   validada …` (server, each morph), `[DANTE-ANIMATOR] S54 externo activo`.
+
+### 24.12 Line index (S54)
+
+- `Server/game/abilities/dante.luau`: 119 damage key; 129 `getDanteCharacter`;
+  142 `isFrozen`; 148 `isSupportUnit`; 153 `soloSurvivor`; 173 `getTargetInfo`;
+  186 `playRigSound`; 197 `setWeaponFx`; 210 `pulseWeaponFx`; 221 `grantIframes`;
+  249 `releaseIframes`; 255 `magentaHighlight`; 274 `stunTarget`; 292
+  `finishWingbeat`; 311 `endWingbeatFromServer`; 323 `quickSwing`; 344
+  `quickSwingHit`; 381 `wingbeatStart`; 412 `wingbeatJump`; 467 `wingbeatHit`;
+  497 `wingbeatLand`; 504 `PlayerRemoving`; 512 boot print.
+- `abilityBasics/dante/wingbeat.luau`: 64 `setWingbeat`; 86 `restoreControls`;
+  95 `cleanup`; 117 `onHitConfirm`; 141 `reportHits`; 160 `runWingbeat`
+  (162 remote listener, 183 InputBegan, 204 aim loop, 257 BodyVelocity,
+  281-285 flight loop); 347 `v0.wingbeat`; 355 `callWingbeat`; 376 `cancelWingbeat`;
+  391 `getPhase`.
+- `abilityBasics/dante/quickSwing.luau`: 38 `setQuickSwing`; 51
+  `findTargetInBox`; 70 `scan`; 87 `v0.quickSwing`; 102 `callQuickSwing`; 112
+  `cancelQuickSwing`.

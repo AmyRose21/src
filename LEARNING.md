@@ -303,3 +303,63 @@
   Server/game/misc/DanteDebug.server.luau (v3). Shared TD files
   (playerSounds, animator, movement) NOT touched on purpose — the fix
   makes Dante structurally compatible instead of patching shared code.
+
+### Session 43 (2026-12-28) — "vuelve otra vez el error de no poder saltar (jump_blocked)"
+
+- User report: S42 mobility fix works ("Perfecto ya la movilidad se arreglo")
+  but jump broke again — debug shows JUMP_BLOCKED velY=-0.0 with state
+  Running→Jumping, floor Wood, slope 75.7°.
+- **Root cause (code-verified, 3 parts)**:
+  (1) TD's jump restore is CLIENT-ONLY and attribute-driven: stunning.luau
+  (server) zeroes humanoid.JumpPower on stun + removeStunEffects restores
+  NOTHING (only AutoRotate); the ONLY restorer is animator/movement.luau:177
+  `JumpPower = stats.jumpPower` (NO `or 63` fallback on that line) fired by
+  the stats.isStunned=false mirror (animator/shortcuts.luau) — a chain that
+  only binds AFTER the playerSounds hang point, i.e. only for Dante AFTER
+  S42's compat legs. Pre-S42 the chain never bound (accidental protection);
+  post-S42 it binds, but ANY break/miss (nil jumpPower attr from an older
+  morph version, stale isStunned=true, a red error between animator lines
+  162-190) leaves JumpPower=0 FOREVER = "camina pero no salta" (velY=-0.0
+  while the Jumping state DOES transition).
+  (2) My debug's slope raycast had NO RaycastParams — it hit Dante's own rig
+  tail/body → constant ~75.7° on EVERY map (Pavement S41, Wood S43) → the
+  "PARED casi vertical, NO es bug de Dante" S41 diagnosis was an ARTIFACT;
+  the real cause (JumpPower 0) was hidden inside the same alert.
+  (3) morphs' stats normalization set walk/run/canRun/canMove/canJump but NOT
+  stats.jumpPower, and never cleared stale isStunned/isDowned/isDead (PlayerGui
+  stats survive respawns — a stale true freezes the client heal heartbeat).
+- **Fixes (S43)**: morphs now sets stats.jumpPower=60 when missing/<=0 (60/75
+  on OM maps comes from the game's own morph tail, which runs for Dante too),
+  clears stale isStunned/isDowned/isDead→false before AddTag, and pins proxy
+  UseJumpPower/JumpPower=60 at attach (step [9]); DanteDebug.server v4 adds
+  the JUMP-GUARDIAN to the 2s loop (heals JumpPower→stats.jumpPower when <=0
+  unless stunned/downed/dead/grabbed/trophyGrabbed/SuperForm/canJump=false;
+  also normalizes stats.jumpPower); DanteMovementDebug.client v4 fixes BOTH
+  slope raycasts with FilterDescendantsInstances={character} (Exclude), adds
+  client-side jump auto-heal (at jump request + 10Hz guardian, same guards),
+  reports JumpPower+stats.jumpPower inside JUMP_BLOCKED, adds the panel row
+  "Salto" (14 rows, height 305) and trophyGrabbed to all isFrozen copies.
+- **Respected legit zeroers**: stunning.luau (tag+BoolValue "stunned"),
+  GrabServer (tag trophyGrabbed, self-restores via Grab_OrigJumpPower),
+  ChaosEmeralds super cutscene (IsSuperForm attr / "Super" tag, restores 75
+  itself), downed/dead/ragdolled tags, stats.canJump=false.
+- **LESSONS**: (a) a game where the SERVER can zero a stat but only the
+  CLIENT restores it is a trap for ANY custom-rig character — the custom
+  rig is the most likely to break the client chain, so ship a SERVER-side
+  guardian for every stat the game zero-checks; (b) a diagnostic raycast
+  MUST exclude the subject's own body (RaycastParams FilterDescendants) or
+  the number it prints is fiction — the SAME 75.7° on different materials
+  was the tell; (c) when an alert bundles several signals (velY + slope),
+  print the primary suspected stat too (JumpPower) or the alert MISLEADS
+  (S41 misdiagnosis: "wall" instead of "JumpPower 0"); (d) lupa: locals
+  defined in one execute() do NOT persist to the next chunk — make mock
+  helpers global, and iterate returned Lua tables by 1-based index (list()
+  yields keys); (e) the S42 test suite's panel-geometry assertion had to be
+  versioned (286→305) — assert on BEHAVIOR + a range, not one literal, when
+  the doc evolves by design.
+- Files touched this session: Server/game/morphs.server.luau,
+  Server/game/misc/DanteDebug.server.luau (v4),
+  StarterGui/client/DanteMovementDebug.client.luau (v4). Shared TD files
+  NOT touched on purpose (structural Dante-side fix, same policy as S42).
+  Tests: scripts/test_s43.py (42 checks) + scripts/test_s42.py updated
+  (49 checks green, no regressions).

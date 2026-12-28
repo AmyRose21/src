@@ -26,6 +26,13 @@
 --      la spec de Dante (16/30) y solo si NO esta congelado.
 --   9. [S42] RIG_STATE: salir de Physics al saltar (Jumping/Freefall/Landed/...)
 --      es NORMAL (confirmado por el dueno); solo se alertan estados raros.
+--  10. [S43] JUMP-GUARDIAN: el servidor del juego (stunning.luau) pone
+--      JumpPower=0 al aturdir y NUNCA lo restaura (la devolucion es del
+--      CLIENTE del juego, leyendo stats.jumpPower al terminar el stun; si
+--      ese flujo esta roto/colgado, el salto muere para siempre = bug
+--      "jump_blocked"). Aqui se devuelve del lado servidor: stats.jumpPower
+--      normalizado (60) + JumpPower del proxy restaurado si esta a 0 sin
+--      stun/downed/dead/grab/trophy/super.
 --
 -- Salida: consola del servidor con prefijo [DANTE-DEBUG-SV].
 -- Apagar: workspace:SetAttribute("DanteDebug", false)
@@ -246,13 +253,16 @@ local function startMonitor(character)
                         or character:HasTag("stunned")
                         or character:HasTag("dead")
                         or character:HasTag("grabbed")
+                        or character:HasTag("trophyGrabbed")
                         or character:HasTag("ragdolled")
+                        or character:FindFirstChild("stunned") ~= nil
                         or humanoid.Health <= 0
         end
 
         track(monitor, humanoid:GetPropertyChangedSignal("JumpPower"):Connect(function()
-                if humanoid.JumpPower <= 0 and not isFrozen() and monitor.alive then
-                        alert(player.Name .. ": JumpPower=0 SIN stun/downed/dead (bug 'camina pero no salta').")
+                if humanoid.JumpPower <= 0 and not isFrozen() and monitor.alive
+                        and character:GetAttribute("IsSuperForm") ~= true and not character:HasTag("Super") then
+                        alert(player.Name .. ": JumpPower=0 SIN stun/downed/dead (bug 'camina pero no salta'). El JUMP-GUARDIAN lo devolvera en <=2s.")
                 end
         end))
 
@@ -324,6 +334,29 @@ local function startMonitor(character)
                                         if statsGui:GetAttribute("canJump") == nil then
                                                 statsGui:SetAttribute("canJump", true)
                                         end
+                                        -- [S43] JUMP-GUARDIAN (1/2): stats.jumpPower es lo que lee el
+                                        -- restaurador del CLIENTE del juego (movement.luau: al terminar
+                                        -- un stun hace JumpPower = stats.jumpPower). Si el atributo no
+                                        -- existe, ese restore falla y el salto queda en 0 para siempre.
+                                        local j = statsGui:GetAttribute("jumpPower")
+                                        if typeof(j) ~= "number" or j <= 0 then
+                                                j = 60
+                                                statsGui:SetAttribute("jumpPower", j)
+                                                alert(string.format("%s: stats.jumpPower faltante/roto -> %d (el restaurador del cliente del juego lo necesita para devolver el salto tras un stun).", player.Name, j))
+                                        end
+                                        -- [S43] JUMP-GUARDIAN (2/2): el stun del servidor (stunning.luau)
+                                        -- pone JumpPower=0 y NO lo devuelve nunca del lado servidor.
+                                        -- Si el cliente del juego tampoco (flujo roto), se devuelve aqui.
+                                        -- Se respeta: stun (tag/BoolValue), downed/dead/grab/trophy,
+                                        -- canJump=false del propio juego y la cutscene de SuperForm.
+                                        if humanoid.JumpPower <= 0
+                                                and character:GetAttribute("IsSuperForm") ~= true
+                                                and not character:HasTag("Super")
+                                                and statsGui:GetAttribute("canJump") ~= false then
+                                                humanoid.UseJumpPower = true
+                                                humanoid.JumpPower = j
+                                                alert(string.format("%s: JUMP-GUARDIAN: JumpPower 0 -> %d (stun del servidor no restaurado por el cliente del juego; salto devuelto del lado servidor).", player.Name, j))
+                                        end
                                         if humanoid.WalkSpeed > 0 and humanoid.WalkSpeed < 10 then
                                                 humanoid.WalkSpeed = 16
                                                 alert(string.format("%s: WalkSpeed del proxy %.1f -> 16 (autocurado en servidor).", player.Name, humanoid.WalkSpeed))
@@ -380,4 +413,4 @@ Players.PlayerRemoving:Connect(function(player)
         end
 end)
 
-print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor v3) cargado. Apagar logs/avisos: workspace:SetAttribute('DanteDebug', false). El GUARDIAN de stats (S42) sigue activo aunque el debug este apagado.")
+print("[DANTE-DEBUG-SV] Monitor de movimiento de Dante (servidor v4) cargado. Apagar logs/avisos: workspace:SetAttribute('DanteDebug', false). El GUARDIAN de stats (S42) y el JUMP-GUARDIAN (S43: devuelve el JumpPower que el stun del servidor mata y nadie restaura) siguen activos aunque el debug este apagado.")

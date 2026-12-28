@@ -489,6 +489,24 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                         if statsGui:GetAttribute("canJump") == nil then
                                 statsGui:SetAttribute("canJump", true)
                         end
+                        -- [S43] SALTO: el restaurador del juego (movement.luau, CLIENTE)
+                        -- hace JumpPower = stats.jumpPower al terminar un stun; si el
+                        -- atributo no existe, ese restore falla y el salto queda en 0
+                        -- para siempre (bug "jump_blocked", velY=-0.0 con estado
+                        -- Jumping). Se fija en 60 (spec del rig de PursuitCore).
+                        local jumpAttr = statsGui:GetAttribute("jumpPower")
+                        if typeof(jumpAttr) ~= "number" or jumpAttr <= 0 then
+                                statsGui:SetAttribute("jumpPower", 60)
+                        end
+                        -- [S43] booleans de combate PEGADOS de una ronda anterior (los
+                        -- stats de PlayerGui SOBREVIVEN respawns): un isStunned/isDowned/
+                        -- isDead true heredado congela el heartbeat del cliente y
+                        -- ningun restaurador del juego vuelve a correr.
+                        for _, staleBool in ipairs({ "isStunned", "isDowned", "isDead" }) do
+                                if statsGui:GetAttribute(staleBool) == true then
+                                        statsGui:SetAttribute(staleBool, false)
+                                end
+                        end
                 end
 
                 -- [1] Tags: RigConverter escucha este mismo remote con 0.3s de
@@ -659,9 +677,14 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 -- [S42] siempre 16 al nacer (spec): el flujo del cliente aplicara
                 -- stats.walkingSpeed (ya normalizado a 16 en el paso [0]).
                 humanoid.WalkSpeed = 16
+                -- [S43] salto de la spec al nacer (60): el tail del morph TD tambien
+                -- lo fijara (60, o 75 en mapas OM), esto es red de seguridad por si
+                -- ese bloque no encuentra el PlayerGui a tiempo.
+                humanoid.UseJumpPower = true
+                humanoid.JumpPower = 60
 
                 print(string.format(
-                        "[MORPHS][DANTE] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo. Legs TD creadas (flujo del cliente ya no se cuelga en playerSounds) + stats normalizados (walk 16 / run 30).",
+                        "[MORPHS][DANTE] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo. Legs TD creadas (flujo del cliente ya no se cuelga en playerSounds) + stats normalizados (walk 16 / run 30 / salto 60 + stats de ronda anterior limpiados).",
                         player.Name,
                         rigHumanoid.HipHeight,
                         rigRoot.Size.Y,

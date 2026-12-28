@@ -465,6 +465,23 @@ group), `PlayerHammerSystem`, `remove unused`, `migration` (soft shutdown),
 - Client bridge: `animator/movement.luau` applies stats→Humanoid each
   change; Heartbeat anticheat clamps (walk 16/run 30 base; per-EXE caps
   39-45); server side `gui.luau` defender/fiscal loops + `movementGuard`.
+- **JUMP CHAIN (S43 — the "camina pero no salta" trap)**: the server
+  (`stunning.luau` applyStunEffectsToCharacter) sets WalkSpeed=0 AND
+  JumpPower=0 on stun; `removeStunEffectsFromCharacter` restores ONLY
+  AutoRotate. The ONLY jump restorer is CLIENT-side: the "stunned" tag
+  mirror in `animator/shortcuts.luau setStunnedAnimations` sets
+  `stats.isStunned` true/false, and `movement.luau` `checkExternalAttribute`
+  restores `JumpPower = stats.jumpPower` on the false edge — NO fallback on
+  that line (nil attr = broken restore = jump 0 forever). The whole chain
+  binds AFTER the playerSounds WaitForChild("leg1") hang point (fixed for
+  Dante by S42 compat legs). Legit JumpPower zeroers to respect:
+  stun (tag + BoolValue "stunned"), GrabServer (tag "trophyGrabbed",
+  self-restores via character attr Grab_OrigJumpPower), ChaosEmeralds super
+  cutscene (attr IsSuperForm / tag "Super", then restores 75 itself),
+  stats.canJump=false. Morph tail (morphs.server.luau ~line 1102) sets
+  stats.jumpPower + humanoid JumpPower 60 (75 OM) for every selection
+  incl. dante. Dante-side guardians (S43): server JUMP-GUARDIAN in
+  DanteDebug 2s loop + client auto-heal in DanteMovementDebug 10Hz.
 - Server speed catalog: `Server/game/dataStorage.luau` `speedsBoosts`
   {runSpeed, requiredTag}; client copy in client dataStorage.
 
@@ -708,22 +725,35 @@ CREATED (3):
   `rig.DanteAnimState` attribute for the debug to cross-check. In
   standalone (selection dummy/shop) it only idles and lets external
   controllers drive.
-- `StarterGui/client/DanteMovementDebug.client.luau` — CLIENT movement
+- `StarterGui/client/DanteMovementDebug.client.luau` (v4) — CLIENT movement
   monitor (owner only): humanoid states, WalkSpeed/JumpPower/HipHeight/
-  PlatformStand anomalies (0 values without downed/stunned/dead/grabbed
-  tags), rig weld offset (DEFASE soldadura >0.2), CanCollide/Transparency/
-  Size watchers per rig part, RigBuffer abduction + SIZE SHRINK (anti-R15
-  strike signatures), RIG_STATE_HIJACK (rig humanoid leaving Physics),
-  STUCK/WEDGE detector (input active + speed <1 for 1.5s + floor material +
-  slope angle), JUMP_BLOCKED (jump requested, velY<15 at 0.15s — tuned so a
-  legit JumpPower-60 jump reads ~30), anim-vs-movement defase via
-  DanteAnimState, TD stats attribute log. On-screen panel (F8 toggles,
-  draggable). Kill-switch: `workspace:SetAttribute("DanteDebug", false)`.
-- `Server/game/misc/DanteDebug.server.luau` — SERVER mirror: per-character
+  PlatformStand anomalies (0 values without downed/stunned/dead/grabbed/
+  trophyGrabbed tags), rig weld offset (DEFASE soldadura >0.2), CanCollide/
+  Transparency/Size watchers per rig part, RigBuffer abduction + SIZE
+  SHRINK (anti-R15 strike signatures), RIG_STATE_HIJACK (rig humanoid leaving
+  Physics, jump-whitelisted), STUCK/WEDGE detector (input active + speed <1
+  for 1.5s + floor material + REAL slope angle — raycast EXCLUDES the
+  character itself, S43: it used to hit Dante's tail and always read
+  ~75.7°), JUMP_BLOCKED (jump requested, velY<15 at 0.15s — tuned so a
+  legit JumpPower-60 jump reads ~30; now prints JumpPower + stats.jumpPower
+  and AUTO-HEALS a dead JumpPower at jump request), [S42] stats guardian
+  (heals broken walk/run stats + normalizes jumpPower attr) + fallback
+  sprint + isRunning mirror, [S43] 10Hz JumpPower auto-heal (same guards as
+  the server guardian), anim-vs-movement defase via DanteAnimState, TD
+  stats attribute log. On-screen panel (F8 toggles, draggable, 14 rows
+  incl. "Salto"). Kill-switch: `workspace:SetAttribute("DanteDebug", false)`
+  (guardians + fallback sprint stay ON — they are the fix, not the debug).
+- `Server/game/misc/DanteDebug.server.luau` (v4) — SERVER mirror: per-character
   1 Hz sampling (stuck with input, >45 speed log), JumpPower/WalkSpeed
-  zeroing without legit cause, rig CanCollide re-enables REVERTED + logged
-  with full part path (reveals WHO re-enables), SIZE SHRINK / RigBuffer /
-  rig-state watchers, cleanup on death/removal/tag-loss. Same kill-switch.
+  zeroing without legit cause, [S43] JUMP-GUARDIAN in the 2s loop (the
+  game's server zeroes JumpPower on stun and NEVER restores it server-side;
+  the only restorer is the client reading stats.jumpPower — if that chain
+  breaks, jump stays 0 forever; the guardian heals JumpPower→stats.jumpPower
+  when <=0 unless stunned/downed/dead/grabbed/trophyGrabbed/SuperForm/
+  canJump=false, and normalizes stats.jumpPower to 60 when missing),
+  rig CanCollide re-enables REVERTED + logged with full part path (reveals
+  WHO re-enables), SIZE SHRINK / RigBuffer / rig-state watchers, cleanup on
+  death/removal/tag-loss. Same kill-switch (guardians stay ON without it).
 
 ### 12.3 The morph attach block (morphs.server.luau, order matters)
 
@@ -747,7 +777,14 @@ CREATED (3):
 8. Proxy HipHeight = COMPUTED (see 12.4) + attributes DanteBaselineHip /
    DanteFeetOffset for the debug to compare.
 9. Unlock proxy (PlatformStand/Sit false, AutoRotate true, WalkSpeed 16 if
-   it arrived 0). Print with all the numbers.
+   it arrived 0, UseJumpPower+JumpPower 60 [S43] — the game's morph tail
+   later sets 60/75 per map; this is the safety net).
+   Stats normalization BEFORE AddTag ([0], S42+S43): walkingSpeed 16 /
+   runningSpeed 30 (only when out of range), canRun/canMove/canJump only
+   when nil, jumpPower 60 only when missing/<=0 (respects the tail's 75 on
+   OM maps), stale isStunned/isDowned/isDead cleared to false (PlayerGui
+   stats survive respawns; a stale true freezes the client restore chain).
+   Print with all the numbers.
 
 ### 12.4 HipHeight math (do not "fix" without testing slopes)
 

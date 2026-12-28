@@ -59,6 +59,11 @@
 --   5. Atributos de stats del TD (walkingSpeed/runningSpeed/jumpPower/...)
 --   6. [S42] Flujo TD (legs + boton run), guardián de stats y sprint de
 --      respaldo si el flujo del juego sigue colgado
+--   7. [S43] SALTO: autocura de JumpPower en cliente (el juego solo devuelve
+--      el salto leyendo stats.jumpPower AL TERMINAR un stun, en el CLIENTE;
+--      si ese flujo no corre, aqui se cura igual) + fila Salto en el panel
+--      + raycast de pendiente EXCLUYENDO el propio cuerpo (el 75.7 fijo era
+--      la cola/cuerpo del rig, no una pared del mapa)
 --
 -- Salida: consola con prefijo [DANTE-DEBUG] + panel HUD en pantalla (F8 lo
 -- muestra/oculta). Apagar logs/avisos: workspace:SetAttribute("DanteDebug", false)
@@ -84,6 +89,7 @@ local latest = {
         state = "-",
         speed = "-",
         target = "-",
+        jump = "-",
         ground = "-",
         slope = "-",
         hip = "-",
@@ -155,7 +161,7 @@ local function buildPanel()
 
         local frame = Instance.new("Frame")
         frame.Name = "Panel"
-        frame.Size = UDim2.new(0, 270, 0, 286)
+        frame.Size = UDim2.new(0, 270, 0, 305)
         frame.Position = UDim2.new(0, 10, 0, 120)
         frame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
         frame.BackgroundTransparency = 0.25
@@ -175,11 +181,12 @@ local function buildPanel()
         header.TextSize = 13
         header.Parent = frame
 
-        local keys = { "state", "speed", "target", "ground", "slope", "hip", "cuerpo", "pies", "rigOffset", "anim", "stuck", "flujo", "statsLine" }
+        local keys = { "state", "speed", "target", "jump", "ground", "slope", "hip", "cuerpo", "pies", "rigOffset", "anim", "stuck", "flujo", "statsLine" }
         local titles = {
                 state = "Estado",
                 speed = "Velocidad",
                 target = "Objetivo",
+                jump = "Salto",
                 ground = "Suelo",
                 slope = "Pendiente",
                 hip = "Hip proxy",
@@ -225,6 +232,7 @@ local function refreshPanel()
                 state = "Estado",
                 speed = "Velocidad",
                 target = "Objetivo",
+                jump = "Salto",
                 ground = "Suelo",
                 slope = "Pendiente",
                 hip = "Hip proxy",
@@ -298,6 +306,13 @@ local function startMonitoring(character)
         local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
         local stats = playerGui and playerGui:FindFirstChild("stats")
 
+        -- [S43] pendiente del suelo REAL: el raycast EXCLUYE al propio personaje.
+        -- Antes golpeaba la cola/cuerpo del rig de Dante y leia ~75.7 grados en
+        -- CUALQUIER mapa (falso "PARED" en cada JUMP_BLOCKED/ATASCADO).
+        local groundRayParams = RaycastParams.new()
+        groundRayParams.FilterType = Enum.RaycastFilterType.Exclude
+        groundRayParams.FilterDescendantsInstances = { character }
+
         -- [v2] baseline: el morph escribe DanteBaselineHip AL FINAL del attach
         -- (despues del tag). Como este monitor se activa CON el tag, el atributo
         -- aun no existe: se espera de forma asincrona y se actualiza al aparecer.
@@ -322,7 +337,7 @@ local function startMonitoring(character)
         track(humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
                 local isFrozen =
                         character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
-                        or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
+                        or character:HasTag("grabbed") or character:HasTag("trophyGrabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
                 if humanoid.WalkSpeed == 0 and not isFrozen then
                         alert("WalkSpeed=0 SIN stun/downed/grab/dead (movimiento bloqueado por algo mas)")
                 end
@@ -332,9 +347,9 @@ local function startMonitoring(character)
         track(humanoid:GetPropertyChangedSignal("JumpPower"):Connect(function()
                 local isFrozen =
                         character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
-                        or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
+                        or character:HasTag("grabbed") or character:HasTag("trophyGrabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
                 if humanoid.JumpPower <= 0 and not isFrozen then
-                        alert("JumpPower=" .. tostring(humanoid.JumpPower) .. " SIN stun/downed/grab/dead (bug de salto)")
+                        alert("JumpPower=" .. tostring(humanoid.JumpPower) .. " SIN stun/downed/grab/dead (bug de salto; el guardian lo autocurara en <0.2s)")
                 end
         end))
 
@@ -512,18 +527,33 @@ local function startMonitoring(character)
         -- 4) integridad del salto: pedido sin velocidad vertical = cuna en pendiente
         -- un salto legitimo con JumpPower 60 mantiene velY ~30 a los 0.15s
         -- (60 - 196.2*0.15); un salto bloqueado se queda en ~0.
+        -- [S43] raycast de pendiente excluyendo el propio cuerpo (el 75.7 fijo
+        -- era la cola del rig, no una pared) + autocura inmediata si el JumpPower
+        -- murio con un stun que el juego no restauro (solo lo devuelve el cliente
+        -- del juego leyendo stats.jumpPower; si ese flujo no corre, se murió para
+        -- siempre hasta que alguien lo cure: lo curamos aqui y en el servidor).
         track(humanoid.Jumping:Connect(function(active)
                 if active then
+                        local jumpPowerAtRequest = humanoid.JumpPower
+                        local jpStatAtRequest = stats and stats:GetAttribute("jumpPower")
+                        if jumpPowerAtRequest <= 0 then
+                                local specJump = (typeof(jpStatAtRequest) == "number" and jpStatAtRequest > 0) and jpStatAtRequest or 60
+                                humanoid.UseJumpPower = true
+                                humanoid.JumpPower = specJump
+                                warn(PREFIX .. " ⚠ SALTO AUTOCURADO al pedirlo: JumpPower 0 -> " .. string.format("%.0f", specJump) .. " (stun del servidor sin restaurar). El siguiente salto deberia funcionar.")
+                        end
                         task.delay(0.15, function()
                                 if hrp.Parent and humanoid.Parent and character.Parent then
                                         local velY = hrp.AssemblyLinearVelocity.Y
                                         if velY < 15 and humanoid:GetState() ~= Enum.HumanoidStateType.Freefall then
-                                                local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
+                                                local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0), groundRayParams)
                                                 local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
                                                 local _, extra = classifySlope(slope)
                                                 alert(string.format(
-                                                        "JUMP_BLOCKED: salto pedido pero velY=%.1f (estado %s, suelo %s, pendiente %.1f%s)",
+                                                        "JUMP_BLOCKED: salto pedido pero velY=%.1f (JumpPower %.1f al pedirlo, stats.jumpPower %s, estado %s, suelo %s, pendiente %.1f%s)",
                                                         velY,
+                                                        jumpPowerAtRequest,
+                                                        typeof(jpStatAtRequest) == "number" and string.format("%.0f", jpStatAtRequest) or "NIL",
                                                         tostring(humanoid:GetState()),
                                                         tostring(humanoid.FloorMaterial),
                                                         slope,
@@ -707,7 +737,7 @@ local function startMonitoring(character)
                 local hSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
                 local isFrozen =
                         character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
-                        or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
+                        or character:HasTag("grabbed") or character:HasTag("trophyGrabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
 
                 -- [S42] GUARDIAN de stats: si el flujo del TD esta colgado, nadie
                 -- corrige valores rotos (p.ej. el walkingSpeed 1.3 heredado de
@@ -749,6 +779,25 @@ local function startMonitoring(character)
                         if stats:GetAttribute("canJump") == nil then
                                 stats:SetAttribute("canJump", true)
                         end
+                        -- [S43] SALTO: stats.jumpPower es lo que lee el restaurador del
+                        -- juego (movement.luau) para devolver el salto tras un stun; sin
+                        -- el atributo, el restore falla y el salto queda en 0 SIEMPRE.
+                        local j = stats:GetAttribute("jumpPower")
+                        if typeof(j) ~= "number" or j <= 0 then
+                                j = 60
+                                stats:SetAttribute("jumpPower", j)
+                        end
+                        -- [S43] JumpPower del proxy muerto sin causa legitima: el servidor
+                        -- del juego lo pone a 0 al aturdir y SOLO el cliente del juego lo
+                        -- restaura (si ese flujo esta roto, nadie). Autocura aquí.
+                        if humanoid.JumpPower <= 0
+                                and character:GetAttribute("IsSuperForm") ~= true
+                                and not character:HasTag("Super")
+                                and stats:GetAttribute("canJump") ~= false then
+                                humanoid.UseJumpPower = true
+                                humanoid.JumpPower = j
+                                warn(PREFIX .. " ⚠ SALTO AUTOCURADO: JumpPower 0 -> " .. string.format("%.0f", j) .. " (el stun del servidor no fue restaurado por el juego).")
+                        end
                 end
 
                 -- [S42] rig root robusto: reintentar la busqueda profunda si
@@ -771,6 +820,18 @@ local function startMonitoring(character)
                         target = running and stats:GetAttribute("runningSpeed") or stats:GetAttribute("walkingSpeed")
                 end
                 latest.target = moving and (tostring(target) .. (running and " (run)" or " (walk)")) or "-"
+
+                -- [S43] fila Salto: JumpPower vivo del proxy + spec de stats
+                do
+                        local jpLive = humanoid.JumpPower
+                        local jpStat = stats and stats:GetAttribute("jumpPower")
+                        local jpSpecText = typeof(jpStat) == "number" and string.format("%.0f", jpStat) or "nil"
+                        if jpLive <= 0 then
+                                latest.jump = string.format("%.0f !! BLOQUEADO (spec %s)", jpLive, jpSpecText)
+                        else
+                                latest.jump = string.format("%.0f (spec %s)", jpLive, jpSpecText)
+                        end
+                end
 
                 -- [S42] panel: estado del flujo TD y stats vivos
                 local hasLeg1 = character:FindFirstChild("leg1") ~= nil
@@ -797,7 +858,7 @@ local function startMonitoring(character)
 
                 latest.ground = tostring(humanoid.FloorMaterial)
 
-                local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
+                local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0), groundRayParams)
                 local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
                 latest.slope = string.format("%.1f", slope)
 
@@ -925,4 +986,4 @@ if LocalPlayer.Character then
         watchCharacter(LocalPlayer.Character)
 end
 
-print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v3 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). El GUARDIAN de stats y el SPRINT DE RESPALDO siguen activos aunque el debug este apagado (son el fix S42).")
+print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v4 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). El GUARDIAN de stats, el SPRINT DE RESPALDO y el GUARDIAN DE SALTO (S43: autocura JumpPower tras stuns que el juego no restaura) siguen activos aunque el debug este apagado.")

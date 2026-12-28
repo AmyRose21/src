@@ -39,7 +39,9 @@ return {
         if v4 == "dante" then
                 local danteShortcuts = require(v14.shortcuts)
                 danteShortcuts.setShortcuts(v5, v2, v6, v7, v8, nil, v16, v21, v17, v20, v18, v19, v22, v10, v26, v28, v24)
-                require(script.dante).setDanteVariables(v25, v1, v6, v2, v7, v8, v24, v10, danteShortcuts, script, v20)
+                -- pos.10 = script.dante (el modulo resuelve a sus hijos desde su propio
+                -- `script`, pero el contrato se deja explicito por si se reutiliza)
+                require(script.dante).setDanteVariables(v25, v1, v6, v2, v7, v8, v24, v10, danteShortcuts, script.dante, v20)
                 return
         end
         

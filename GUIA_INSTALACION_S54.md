@@ -1,5 +1,19 @@
-# GUÍA DE INSTALACIÓN — SESIÓN 54 (S54)
+# GUÍA DE INSTALACIÓN — SESIÓN 54 (S54) · v2
 # Dante Parte 2: sus 2 habilidades + la Hurtbox como hitbox válida del TD
+
+> **v2 — corrección del mismo día.** La primera versión del zip traía el
+> **cableado de las habilidades roto**: al pulsar E/Q salía
+> `[Abilities] Nativa sin cablear: quickSwing` / `wingbeat` y no respondía nada.
+> **Si ya instalaste la primera versión, vuelve a pegar solo estos 2 archivos**
+> (están en `S54_v2_parche_cableado.zip`):
+>
+> | Archivo | Dónde va en Studio |
+> |---|---|
+> | `StarterGui/client/abilities/abilityBasics/dante/init.luau` | `StarterGui > client > abilities > abilityBasics > dante` (ModuleScript) |
+> | `StarterGui/client/abilities/abilityBasics/init.luau` | `StarterGui > client > abilities > abilityBasics > init` (ModuleScript) |
+>
+> Los demás archivos de la primera versión siguen valiendo tal cual. Si empiezas
+> de cero, usa el zip completo `S54_v2_Dante_Parte2_Habilidades_Hitbox.zip`.
 
 Basada en `origin/main` = `6d45371` (repo verificado con fetch el 2026-12-29; no
 había cambios nuevos en GitHub).
@@ -85,7 +99,8 @@ Al pulsar Play, busca estas líneas:
 | Al arrancar (servidor) | `[DANTE-ABILITIES-SV] S54 Modulo de habilidades de Dante (Quick Swing + Wingbeat) cargado…` | Falta el ModuleScript `dante` del servidor o se llama distinto. El resto de habilidades sigue funcionando (el dispatcher está protegido). |
 | Al arrancar (servidor) | `[DANTE-DEBUG-SV] … (servidor S54/v7) cargado` | No reemplazaste `DanteDebug`. |
 | Al morphear a Dante (servidor) | `[MORPHS][DANTE] [S54] Hurtbox de PursuitCore validada como hitbox del TD: …` | Si sale `…El rig no trae Hurtbox…` el rig de ServerStorage no tiene la parte `Hurtbox`. |
-| Al morphear a Dante (cliente) | `[DANTE-ABILITIES] Habilidades de Dante cableadas (quickSwing E + wingbeat Q) · S54` | Falta `abilityBasics/dante`, no pegaste el router (`abilityBasics/init`) o los archivos de `abilities/init`. |
+| Al morphear a Dante (cliente) | `[DANTE-ABILITIES] Habilidades de Dante cableadas (quickSwing E + wingbeat Q) · S54` | El cableado no se completó: falta `abilityBasics/dante`, o tienes la versión vieja de `abilityBasics/dante`/`abilityBasics/init` (v2). Mira si justo encima hay una línea roja de error. |
+| Al pulsar E / Q | **Nada** que diga `[Abilities] Nativa sin cablear: …` | Ese aviso = el cableado está viejo/roto: vuelve a pegar `abilityBasics/dante` y `abilityBasics/init`. |
 | Al morphear a Dante (cliente) | `[DANTE-ANIMATOR] … S54 externo activo …` | No reemplazaste `DanteAnimator`. |
 | Panel F8, fila `Anim` | `… · S54-ext` y **ningún aviso** de `INSTALACION INCOMPLETA` | Archivos mezclados de versiones viejas: repite el punto 2. |
 
@@ -161,8 +176,9 @@ encima, como con cualquier otro personaje).
 **Verificado en el entorno de pruebas**
 - Los **13 archivos** de código compilan con el compilador Luau oficial (0.680).
 - Banco de pruebas de comportamiento **sobre los archivos reales** (con mocks
-  de la API de Roblox y de los módulos del TD leídos en esta sesión):
-  **321 comprobaciones, 0 fallos, 0 errores de runtime** — cooldowns,
+  de la API de Roblox): **351 comprobaciones, 0 fallos, 0 errores de runtime**,
+  incluido el cableado ejecutado con el **router y el módulo `shortcuts` reales
+  del juego** (lo que faltaba en la primera versión) — cooldowns,
   validación de golpes (rango/cono/ventana), iframes con dueño, puntería,
   confirmación ratón/R2/táctil, vuelo, rebote, aterrizaje, cancelaciones,
   watchdogs, la Hurtbox (renombre, soldadura, flags, idempotencia) y el

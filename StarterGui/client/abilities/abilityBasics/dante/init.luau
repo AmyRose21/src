@@ -15,16 +15,25 @@
     v4  : Humanoid (del proxy)
     v5  : HumanoidRootPart (Del proxy: la fisica)
     v6  : AbilityRemote (RemoteEvent "abilities")
-    v7  : DataStorage (Modulo)
-    v8  : ShortcutsModule (abilities/shortcuts)
-    v9  : este ModuleScript — cancelQuickSwing / cancelWingbeat viven en sus hijos
-          (el framework del TD los llama al quedar downed/dead/stunned/grabbed)
+    v7  : DataStorage (Modulo) — no se usa aqui
+    v8  : ShortcutsModule (abilities/shortcuts) — checkForCooldowns / setAbilityCooldowns
+    pos.10: NO se usa. El router pasa ahi su PROPIO script (abilityBasics), que no tiene
+          los hijos de Dante. quickSwing / wingbeat (y los cancelQuickSwing /
+          cancelWingbeat que el framework exige) se resuelven desde el `script` de
+          ESTE modulo — misma convencion que el resto de personajes (knuckles).
     v10 : CollectionService
 ]]
 
 local v0 = {}
 
-v0.setDanteVariables = function(v0hud, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10)
+-- [S54 · FIX 1] Los hijos quickSwing / wingbeat se resuelven desde ESTE ModuleScript
+-- (script.quickSwing / script.wingbeat), igual que el resto de personajes
+-- (knuckles: require(script.punch), setAbilityCooldowns(..., script, nil)).
+-- El router pasa su PROPIO script en la posicion 10 (abilityBasics, que NO tiene esos
+-- hijos): si se usaba ahi, require(nil) abortaba el cableado, las funciones nunca se
+-- registraban y cada pulsacion caia en "[Abilities] Nativa sin cablear: <nombre>"
+-- (diagnostico del dispatcher, abilities/init.luau) sin que nada respondiera.
+v0.setDanteVariables = function(v0hud, v1, v2, v3, v4, v5, v6, _, v8, _, v10)
         local l_abilitiesScreen_0 = v0hud.abilitiesScreen
         local l_regular_0 = l_abilitiesScreen_0.regular
         local l_mobile_0 = l_abilitiesScreen_0.mobile
@@ -57,14 +66,15 @@ v0.setDanteVariables = function(v0hud, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10)
                 wingbeatActive = false
         }
 
-        local quickSwing = require(v9.quickSwing)
-        local wingbeat = require(v9.wingbeat)
+        local quickSwing = require(script.quickSwing)
+        local wingbeat = require(script.wingbeat)
 
         quickSwing.setQuickSwing(buttons, shared, v8, cooldownsFolder, v6, v2, v3, v4, v5, v10)
         wingbeat.setWingbeat(buttons, shared, v8, cooldownsFolder, v6, v2, v3, v4, v5, v10)
 
-        -- iconos: cuenta atras + cancelado automatico (llama a los cancel de arriba)
-        v8.setAbilityCooldowns(playerDisplayFolder, cooldownsFolder, buttons, cooldownPairs, v9, nil)
+        -- iconos: cuenta atras + cancelado automatico (llama a los cancel de arriba:
+        -- require(script[<boton>])["cancel"..Nombre] — por eso `script` y no otro)
+        v8.setAbilityCooldowns(playerDisplayFolder, cooldownsFolder, buttons, cooldownPairs, script, nil)
 
         print("[DANTE-ABILITIES] Habilidades de Dante cableadas (quickSwing E + wingbeat Q) · S54")
 end

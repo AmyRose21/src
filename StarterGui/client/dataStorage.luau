@@ -1424,18 +1424,18 @@ local dataTable = {
                 },
 
                 dante = {
-                        idle = { 91492825273416, 91492825273416, 91492825273416 },
-                        walk = { 110160786959640, 110160786959640, 110160786959640 },
-                        run = { 91764629779829, 91764629779829, 91764629779829, 91764629779829 },
-                        jump = { 129999532164337 },
-                        fall = { 82434822065857 },
-                        land = { 123297577549073 }, -- generico del juego (la spec de Dante no trae land)
+                        idle = { 114242084724321, 114242084724321, 114242084724321 },
+                        walk = { 119704731157430, 119704731157430, 119704731157430 },
+                        run = { 73157125998404, 73157125998404, 73157125998404, 73157125998404 },
+                        jump = { 103691164485421 },
+                        fall = { 130153371373870 },
+                        land = { 0 }, -- generico del juego (la spec de Dante no trae land)
                         grabbed = { 104708347226899 }, -- generico del juego
                         downed = { 140045885855455, 71615767369070 }, -- downed + crawl (Dante arrastrandose)
-                        dead = { 135994046136925 },
-                        stunned = { 80350488309660 }, -- generico del juego
+                        dead = { 90560338106849 },
+                        stunned = { 114242084724321 }, -- generico del juego
                         hallucinating = { 75783412643676 } -- generico del juego
-                        -- NOTA: SprintJump (82626657604989) se usa desde el Animate del rig (salto corriendo)
+                        -- NOTA: SprintJump (130153371373870) se usa desde el Animate del rig (salto corriendo)
                 }
         },
 

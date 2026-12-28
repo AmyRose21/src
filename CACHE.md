@@ -854,3 +854,134 @@ FIXES SHIPPED (v2):
 
 VERDICT for the user: Dante's body was NEVER altered. 1.7 = physics avatar;
 2.2 = body (both now visible separately on the panel).
+---
+
+## 13. SESSION 42 (2026-12-28) — "no entra en estado de correr; camina lento"
+
+USER REPORT: Dante never enters run state when pressing Shift/the run
+button; walks AND runs slow with no difference; jump fine. Panel showed
+"Velocidad: 1.2 / Objetivo: 1.3 (walk)". Also confirmed: the RIG_STATE_
+HIJACK "salió de psi" warnings were just him jumping (normal).
+
+### 13.1 ROOT CAUSE (verified in code, not guessed)
+
+The game's client-side character wiring lives in
+StarterGui/client/animator/init.luau inside the "morphed" tag handler:
+
+    humanoid.WalkSpeed = stats:GetAttribute("walkingSpeed")   -- line ~65
+    ... playerSounds.setPlayerSounds(character, ...)          -- line ~161
+    movement.lockClimbingMovement / setRunningMechanic /      -- lines 172-175
+    setMovementAttributes / setSpeedAttributes
+
+playerSounds/init.luau lines 28-29 do `character:WaitForChild("leg1")`
+and `WaitForChild("leg2")` — **parts that only TD dummy morphs have**
+(the dummy rig brings leg_1/leg_2, morphs renames them to leg1/leg2 for
+amylegacy, and the normal morph flow parents dummy folders into the
+character). Dante is a proxy + nested R15 rig: NO leg1/leg2 exist →
+**WaitForChild yields FOREVER → the whole morphed handler hangs at line
+161 → sprint binding, movement-attribute listeners, speed attributes,
+running FOV, bobble and shortcuts NEVER run for Dante.**
+
+Why 1.3: PlayerGui "stats" ScreenGui survives respawns (that is why the
+server "fiscal" exists for inflated values). walkingSpeed was a stale
+leftover from previous rounds (slow chains: trap 0.82x, bleedout -5,
+plus partial math.lerp heals → decimals like 1.3). animator/init line 65
+applies stats.walkingSpeed to the proxy humanoid BEFORE anything else —
+for OTHER characters the hung-less flow + server sanitizer correct it
+within seconds (listeners re-apply); for DANTE the handler was hung
+AFTER line 65, so nobody ever corrected it → walked 1.3 forever. The
+server sanity loop DOES fix the attribute to 10 every 2s, but nothing
+applied the corrected attribute to the humanoid (that is the listeners'
+job — which never got wired). Sprint didn't work because the binding
+itself never ran (Shift/L2/run-button = movement.setRunningMechanic).
+
+### 13.2 FIX SHIPPED (3 files, all Dante-scoped; shared TD files untouched)
+
+1. Server/game/morphs.server.luau
+   - NEW helper `createDanteCompatLeg` (file scope, before the remote
+     handler): invisible non-collide massless 0.4³ Part "legN" welded
+     (WeldConstraint, DanteCompatLegWeld) to the proxy HRP at foot
+     height (offset Y = proxyHip + HRP.Y/2 − 0.2, X ±0.45), with the
+     TD shoe structure legN.shoe.effectN.fire + .sparks (Folders +
+     ParticleEmitters, Rate 0, disabled — consumed by
+     clientReplication.setHomingAttack/setShoeEffectsState and
+     playerSounds fire effects; Dante never triggers them, but the
+     structure keeps those paths error-free).
+   - [Dante block, step 0] BEFORE AddTag(dante)/AddTag(morphed):
+     normalize PlayerGui stats — walkingSpeed outside [10,16] → 16,
+     runningSpeed outside [20,30] → 30, canRun/canMove/canJump nil →
+     true. (Server-side attribute writes replicate; beats the race with
+     animator/init line 65 which reads stats as soon as "morphed"
+     replicates.) Only at morph time; in-round legit slows (trap 13,
+     bleedout 11) are inside the accepted ranges and untouched.
+   - [step 8] create leg1/leg2 once (guard: only if leg1 missing) AFTER
+     the proxy HipHeight calc (uses final value).
+   - [step 9] proxy WalkSpeed forced to 16 at spawn (was "only if <=0").
+   - Final print now mentions legs + stats normalization.
+2. StarterGui/client/DanteMovementDebug.client.luau v3
+   - GUARDIAN (always on, 10 Hz): after 2s of continuous
+     walkingSpeed<10 → set attribute 16 + proxy 16 (matches the game's
+     own <10-heal policy in movement.luau); nil → 16 immediately;
+     runningSpeed nil/<20 → 30; canRun/canMove/canJump nil → true.
+     Skips frozen states (downed/stunned/dead/grabbed/ragdolled).
+   - FALLBACK SPRINT: 3s after monitoring starts, if the game's own
+     wiring is absent (hud has no "run" button frame — created by
+     setRunningMechanic regardless of device — and/or leg1 missing),
+     bind "danteRunFallback" (LeftShift + ButtonL2) replicating the TD
+     logic: hold mode by default, toggle if displayStats.<player>.
+     settings.runToggle.Value; guards canRun/canMove/isDowned/isDead/
+     isStunned/Climbing; sets stats.isRunning + proxy WalkSpeed 30/16.
+     Mobile: ImageButton fallback (icon 9341634922, toggle like the TD
+     button). Idempotent with the game's own binding (same writes).
+     isRunning attribute changes are ALWAYS mirrored to the proxy
+     WalkSpeed (covers hung-flow case). Cleanup in stopMonitoring
+     (UnbindAction + destroy button).
+   - RIG_STATE_HIJACK: whitelist of normal puppet transitions
+     (Physics/Jumping/Freefall/Landed/Running/RunningNoPhysics/
+     StrafingNoPhysics/Climbing/GettingUp) — silent; only unexpected
+     states (Seated/Ragdoll/Dead/FallingDown/...) alert (2s anti-spam).
+   - Rig root: direct → recursive → PrimaryPart search + 10 Hz retry
+     (fixes "Rig offset: SIN RIG"/"root 0.00" display when the rig root
+     is not a direct child).
+   - Panel v3: + "Flujo TD" (OK (TD cableado) | legs OK, sin boton run
+     (respaldo) | sin leg1 (respaldo activo)) and "Stats" (w=/r=/corriendo=).
+     13 rows, panel 270x286.
+3. Server/game/misc/DanteDebug.server.luau v3
+   - Same RIG_STATE whitelist (jump = normal, per user confirmation).
+   - watchRigParts: alert if leg1/leg2 missing (flow will hang → update
+     morphs). guardian in the 1 Hz sampler (every 2nd tick, not frozen):
+     walkingSpeed<10 → 16, runningSpeed<20 → 30, canRun/canMove/canJump
+     nil → true, proxy WalkSpeed in (0,10) → 16.
+
+### 13.3 CONNECTIONS (who reads leg1/leg2 — all verified safe)
+
+- animator/playerSounds/init.luau 28-29: WaitForChild (THE hang — now
+  satisfied); 210-216 fire emitters (shadow tag only — never for Dante).
+- animator/playerSounds/shortcuts.luau 314: footsteps from
+  particlesStorage (not legs). setTargetSounds CREATES the walk/land/
+  crawl/jump/climb sounds in the HRP if missing → no further hang.
+- clientReplication/shortcuts.luau 550+/667+: setHomingAttack/
+  stopHomingAttack/setShoeEffectsState (event-driven; shoe structure
+  provided just in case).
+- Server mapMechanics/ChaosEmeralds: super-form recolor lists (sonic
+  only). Server misc+admin expressions.server.luau: leg1/leg2 read but
+  unused (dead decompiled vars). morphs friction loop: legs match "leg"
+  name → friction applied, irrelevant (CanCollide=false). RigConverter
+  R15_PARTS_TO_HIDE: "leg1"/"leg2" NOT in list → untouched.
+- Hud "run" button: created by setRunningMechanic via
+  mobileButtons.createMobileButton("run","run","runButton",false,hud,
+  true) — frame named "run" inside PlayerGui.gui.hud, exists on ALL
+  devices (visible only on touch) → used as the "is the TD flow wired?"
+  detector.
+
+### 13.4 WHAT THE USER WILL SEE AFTER S42
+
+- Console (server): "[MORPHS][DANTE] ... Legs TD creadas ... stats
+  normalizados (walk 16 / run 30)."
+- Panel: "Flujo TD: OK (TD cableado)" + "Stats: w=16 r=30 corriendo=false".
+- Shift/L2 (hold) or the setting's toggle: Dante runs at 30, walks 16;
+  run animation kicks (DanteAnimate reads stats.isRunning and the
+  speed threshold walkingSpeed+4).
+- If a morph pre-S42 is ever left installed: warning
+  "FLUJO TD COLGADO ... sprint de RESPALDO activo" and the fallback
+  keeps sprint working anyway.

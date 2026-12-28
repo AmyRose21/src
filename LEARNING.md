@@ -3,8 +3,9 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-28 (Session 41 — HipHeight 1.7/2.2 clarified,
-> debug rig-binding race fixed).
+> Last updated: 2026-12-28 (Session 42 — sprint/velocity root cause fixed:
+> TD morphed flow hangs at playerSounds WaitForChild("leg1"); S42 ships
+> compat legs + stats normalization + fallback sprint).
 
 ---
 
@@ -250,3 +251,55 @@
 - The Edit/MultiEdit tool EXPANDS TABS note stays current; also new: the
   Write tool preserves tabs fine, but any subsequent Edit on that file
   re-expands EVERYTHING — convert back immediately (each tab = 8 spaces).
+
+### Session 42 (2026-12-28) — "no entra en estado de correr; camina lento"
+
+- User report: Dante never enters run on Shift/button, walk AND run both
+  slow with no difference, jump fine. Panel: "Velocidad: 1.2 / Objetivo:
+  1.3 (walk)". He also confirmed the RIG_STATE_HIJACK "salió de psi"
+  warnings were just jumping (normal).
+- **Root cause (code-verified)**: the game's morphed wiring
+  (animator/init.luau) hangs FOREVER at playerSounds.setPlayerSounds ->
+  character:WaitForChild("leg1")/("leg2") — parts only TD dummy morphs
+  have. Everything after line 161 never ran for Dante: sprint binding
+  (setRunningMechanic), movement-attribute listeners, speed attributes,
+  run FOV, shortcuts. The 1.3 walk speed was a STALE PlayerGui stats
+  leftover (survives respawns; slow chains + partial math.lerp heals
+  produce decimals) applied by animator line 65 BEFORE the hang point;
+  other characters get corrected in seconds by the wired listeners +
+  server sanitizer, Dante never did because the handler was hung.
+- **Fixes (S42)**: morphs creates leg1/leg2 sentinel Parts (invisible,
+  welded to proxy HRP, with the legN.shoe.effectN.fire/.sparks TD
+  structure) + normalizes PlayerGui stats BEFORE AddTag (walk 16 / run
+  30 / canRun/canMove/canJump) + forces proxy WalkSpeed 16 at spawn;
+  client debug v3 adds an always-on stats guardian (walk<10 heals to 16
+  after 2s, mirrors the game's own policy), a fallback sprint (binds
+  LeftShift/L2 with the TD's hold/toggle logic ONLY if the game's own
+  wiring is absent — detector: hud "run" button frame), the
+  isRunning->proxy mirror, a jump-aware RIG_STATE whitelist (jump states
+  are silent now), a robust rig-root search (direct/recursive/
+  PrimaryPart + retry) and two new panel rows (Flujo TD, Stats); server
+  debug v3 mirrors the whitelist and adds the stats/WalkSpeed guardian
+  every 2s + a missing-legs alert.
+- **LESSONS**: (a) a character that does not use the game's dummy rig
+  must still provide EVERY part that shared client flows WaitForChild —
+  one missing part silently disables whole subsystems (sprint, ladders,
+  FOV) with NO error in the console: a hang looks like "the button does
+  nothing"; (b) PlayerGui stats SURVIVE respawns — normalize per-spec at
+  morph time, BEFORE the tags (tag replication is the client's starting
+  gun — animator/init reads stats on the very first line); (c) when
+  replicating game logic as a fallback, mirror the guards (canRun/
+  canMove/isDowned/isDead/isStunned/Climbing) and keep writes idempotent
+  so double-wiring with the real system is harmless; (d) "estado raro"
+  alerts need a whitelist of legitimate transitions (jumping!) or users
+  drown in false positives and stop trusting the tool; (e) lupa
+  (Python-Lua bridge) + Roblox mocks lets me RUN extracted functions
+  from the repo (createDanteCompatLeg executed with mock Instance/
+  CFrame/WeldConstraint) — 49-check test suite in scripts/test_s42.py;
+  (f) cross-bridge identity comparisons (Python table vs Lua table) fail
+  with == — compare inside Lua with a same(a,b) helper.
+- Files touched this session: Server/game/morphs.server.luau,
+  StarterGui/client/DanteMovementDebug.client.luau (v3),
+  Server/game/misc/DanteDebug.server.luau (v3). Shared TD files
+  (playerSounds, animator, movement) NOT touched on purpose — the fix
+  makes Dante structurally compatible instead of patching shared code.

@@ -1,16 +1,39 @@
 -- ============================================================================
--- [DANTE PARTE 1 - DEBUG DE MOVIMIENTO] DanteMovementDebug (CLIENTE) v2
+-- [DANTE PARTE 1 - DEBUG DE MOVIMIENTO] DanteMovementDebug (CLIENTE) v3
 -- ============================================================================
 -- Monitor ESPECIAL de todo tipo de movimiento de Dante para cazar DEFASES
 -- (desincronizaciones) y saber exactamente DONDE y CUANDO se genera el error.
 --
+-- v3 (S42) — fix del bug "no entra en estado de correr, camina lento":
+--   * CAUSA RAIZ: el flujo "morphed" del TD (animator/init.luau) se COLGABA
+--     en playerSounds.setPlayerSounds -> character:WaitForChild("leg1")
+--     (partes que solo tienen los dummy TD). Al colgarse, NUNCA se ejecutaba
+--     movement.setRunningMechanic (el cableado de LeftShift/L2/boton run)
+--     ni los listeners de stats -> Dante no corria y caminaba a la
+--     velocidad vieja de stats (1.3 heredado de slows de rondas pasadas).
+--     El morph S42 ahora crea leg1/leg2 centinela (morphs.server.luau [8]).
+--   * GUARDIAN de stats (siempre activo): autocura walkingSpeed/runningSpeed
+--     rotos (< 10 / nil) y canRun/canMove/canJump sin inicializar.
+--   * SPRINT DE RESPALDO: si tras 3s el flujo del TD sigue sin cablearse
+--     (no existe el boton "run" del hud), se enlaza un sprint propio con la
+--     MISMA logica del TD (hold o toggle segun runToggle; mismos guards de
+--     canRun/canMove/isDowned/isDead/isStunned/Climbing). Es inocuo si el
+--     flujo propio ya esta cableado (efectos idempotentes).
+--   * RIG_STATE_HIJACK refinado: salir de Physics al SALTAR es normal
+--     (Running/Jumping/Freefall/Landed/GettingUp/Climbing... = silencio);
+--     solo se alertan estados de verdad raros (Seated/Ragdoll/Dead/...).
+--   * Rig root robusto: busqueda profunda + PrimaryPart + reintento 10Hz
+--     (arregla el "SIN RIG"/"root 0.00" del panel con rigs de raiz anidada).
+--   * Panel: nuevas lineas "Flujo TD" (si el flujo del cliente esta cableado)
+--     y "Stats" (walk/run/isRunning vivos).
+--
 -- v2 (S41): arreglos tras el reporte "dice 1.7 y el cuerpo de Dante es 2.2":
 --   * El panel ahora muestra AMBOS valores por separado:
 --       - "Hip proxy (fisica)": HipHeight del avatar invisible que lleva la
---	 fisica (NUNCA es 2.2: se calcula para dejar los pies de Dante en el
---	 piso; con rig Hip 2.2 + root 1.0 -> pies 2.7 -> proxy R15 1.7).
+--       fisica (NUNCA es 2.2: se calcula para dejar los pies de Dante en el
+--       piso; con rig Hip 2.2 + root 1.0 -> pies 2.7 -> proxy R15 1.7).
 --       - "Cuerpo (rig)": HipHeight del Humanoid del rig R15 de Dante (el
---	 2.2 de la spec). Si alguien lo toca: alerta CUERPO ALTERADO.
+--       2.2 de la spec). Si alguien lo toca: alerta CUERPO ALTERADO.
 --       - "Pies": la formula completa (rig Hip + root/2) para verificar.
 --   * FIX RACE (bug real v1): el tag "dante" se añade ANTES de parentar el
 --     rig, asi que el monitor v1 leia DanteRig=nil y mostraba "SIN RIG" y
@@ -34,9 +57,12 @@
 --      input activo (cuna en pendientes) con material del suelo + pendiente,
 --      salto pedido sin velocidad vertical (JUMP_BLOCKED)
 --   5. Atributos de stats del TD (walkingSpeed/runningSpeed/jumpPower/...)
+--   6. [S42] Flujo TD (legs + boton run), guardián de stats y sprint de
+--      respaldo si el flujo del juego sigue colgado
 --
 -- Salida: consola con prefijo [DANTE-DEBUG] + panel HUD en pantalla (F8 lo
--- muestra/oculta). Apagar todo: workspace:SetAttribute("DanteDebug", false)
+-- muestra/oculta). Apagar logs/avisos: workspace:SetAttribute("DanteDebug", false)
+-- (el guardián de stats y el sprint de respaldo siguen funcionando: son el FIX).
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -44,6 +70,8 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
+local ContextActionService = game:GetService("ContextActionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
 local PREFIX = "[DANTE-DEBUG]"
@@ -53,591 +81,848 @@ local heartbeatConn = nil
 local monitoredCharacter = nil
 local panelVisible = true
 local latest = {
-	state = "-",
-	speed = "-",
-	target = "-",
-	ground = "-",
-	slope = "-",
-	hip = "-",
-	cuerpo = "-",
-	pies = "-",
-	rigOffset = "-",
-	anim = "-",
-	stuck = "-",
+        state = "-",
+        speed = "-",
+        target = "-",
+        ground = "-",
+        slope = "-",
+        hip = "-",
+        cuerpo = "-",
+        pies = "-",
+        rigOffset = "-",
+        anim = "-",
+        stuck = "-",
+        flujo = "-",
+        statsLine = "-",
 }
 
 local function isDebugEnabled()
-	return Workspace:GetAttribute("DanteDebug") ~= false
+        return Workspace:GetAttribute("DanteDebug") ~= false
 end
 
 local function log(message)
-	if isDebugEnabled() then
-		print(PREFIX .. " " .. message)
-	end
+        if isDebugEnabled() then
+                print(PREFIX .. " " .. message)
+        end
 end
 
 local function alert(message)
-	if isDebugEnabled() then
-		warn(PREFIX .. " ⚠ " .. message)
-	end
+        if isDebugEnabled() then
+                warn(PREFIX .. " ⚠ " .. message)
+        end
 end
 
 local function track(connection)
-	table.insert(connections, connection)
-	return connection
+        table.insert(connections, connection)
+        return connection
 end
 
 -- Clasificacion de pendiente para ATASCADO/JUMP_BLOCKED: separa bug real
 -- (cuna en suelo caminable) del comportamiento normal del engine en paredes
 -- casi verticales (>=60 grados NO se puede caminar ni saltar pegado a ellas).
 local function classifySlope(slope: number): (string, string)
-	if slope < 0 then
-		return "?", ""
-	end
-	if slope >= 60 then
-		return "PARED", " - PARED casi vertical: el engine BLOQUEA caminar/saltar aqui, NO es bug de Dante"
-	elseif slope >= 45 then
-		return "BORDE", " - limite caminable del engine (~45-60 grados)"
-	end
-	return "SUELO", " - SUELO CAMINABLE: BUG REAL (cuna), revisar"
+        if slope < 0 then
+                return "?", ""
+        end
+        if slope >= 60 then
+                return "PARED", " - PARED casi vertical: el engine BLOQUEA caminar/saltar aqui, NO es bug de Dante"
+        elseif slope >= 45 then
+                return "BORDE", " - limite caminable del engine (~45-60 grados)"
+        end
+        return "SUELO", " - SUELO CAMINABLE: BUG REAL (cuna), revisar"
 end
 
 -- ------------------------------------------------------------- panel HUD ---
 local panelGui = nil
 local panelLabels = {}
+local fallbackGui = nil -- [S42] boton run de respaldo (movil) si el flujo TD colgado
+local fallbackActionBound = false -- [S42] si el sprint de respaldo quedo enlazado
 
 local function buildPanel()
-	if panelGui then
-		return
-	end
-	local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-	if not playerGui then
-		return
-	end
+        if panelGui then
+                return
+        end
+        local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+        if not playerGui then
+                return
+        end
 
-	panelGui = Instance.new("ScreenGui")
-	panelGui.Name = "DanteDebugPanel"
-	panelGui.ResetOnSpawn = false
-	panelGui.IgnoreGuiInset = false
-	panelGui.DisplayOrder = 50
+        panelGui = Instance.new("ScreenGui")
+        panelGui.Name = "DanteDebugPanel"
+        panelGui.ResetOnSpawn = false
+        panelGui.IgnoreGuiInset = false
+        panelGui.DisplayOrder = 50
 
-	local frame = Instance.new("Frame")
-	frame.Name = "Panel"
-	frame.Size = UDim2.new(0, 270, 0, 244)
-	frame.Position = UDim2.new(0, 10, 0, 120)
-	frame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-	frame.BackgroundTransparency = 0.25
-	frame.BorderSizePixel = 0
-	frame.Active = true
-	frame.Draggable = true
-	frame.Parent = panelGui
+        local frame = Instance.new("Frame")
+        frame.Name = "Panel"
+        frame.Size = UDim2.new(0, 270, 0, 286)
+        frame.Position = UDim2.new(0, 10, 0, 120)
+        frame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+        frame.BackgroundTransparency = 0.25
+        frame.BorderSizePixel = 0
+        frame.Active = true
+        frame.Draggable = true
+        frame.Parent = panelGui
 
-	local header = Instance.new("TextLabel")
-	header.Name = "Header"
-	header.Size = UDim2.new(1, 0, 0, 22)
-	header.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-	header.BorderSizePixel = 0
-	header.Text = "DANTE · DEBUG MOVIMIENTO (F8)"
-	header.TextColor3 = Color3.fromRGB(120, 220, 255)
-	header.Font = Enum.Font.Code
-	header.TextSize = 13
-	header.Parent = frame
+        local header = Instance.new("TextLabel")
+        header.Name = "Header"
+        header.Size = UDim2.new(1, 0, 0, 22)
+        header.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+        header.BorderSizePixel = 0
+        header.Text = "DANTE · DEBUG MOVIMIENTO (F8)"
+        header.TextColor3 = Color3.fromRGB(120, 220, 255)
+        header.Font = Enum.Font.Code
+        header.TextSize = 13
+        header.Parent = frame
 
-	local keys = { "state", "speed", "target", "ground", "slope", "hip", "cuerpo", "pies", "rigOffset", "anim", "stuck" }
-	local titles = {
-		state = "Estado",
-		speed = "Velocidad",
-		target = "Objetivo",
-		ground = "Suelo",
-		slope = "Pendiente",
-		hip = "Hip proxy",
-		cuerpo = "Cuerpo (rig)",
-		pies = "Pies",
-		rigOffset = "Rig offset",
-		anim = "Anim",
-		stuck = "Atasco",
-	}
-	for i, key in ipairs(keys) do
-		local label = Instance.new("TextLabel")
-		label.Name = key
-		label.Size = UDim2.new(1, -8, 0, 18)
-		label.Position = UDim2.new(0, 6, 0, 22 + (i - 1) * 19)
-		label.BackgroundTransparency = 1
-		label.Text = titles[key] .. ": -"
-		label.TextColor3 = Color3.fromRGB(230, 230, 230)
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.Font = Enum.Font.Code
-		label.TextSize = 12
-		label.Parent = frame
-		panelLabels[key] = label
-	end
+        local keys = { "state", "speed", "target", "ground", "slope", "hip", "cuerpo", "pies", "rigOffset", "anim", "stuck", "flujo", "statsLine" }
+        local titles = {
+                state = "Estado",
+                speed = "Velocidad",
+                target = "Objetivo",
+                ground = "Suelo",
+                slope = "Pendiente",
+                hip = "Hip proxy",
+                cuerpo = "Cuerpo (rig)",
+                pies = "Pies",
+                rigOffset = "Rig offset",
+                anim = "Anim",
+                stuck = "Atasco",
+                flujo = "Flujo TD",
+                statsLine = "Stats",
+        }
+        for i, key in ipairs(keys) do
+                local label = Instance.new("TextLabel")
+                label.Name = key
+                label.Size = UDim2.new(1, -8, 0, 18)
+                label.Position = UDim2.new(0, 6, 0, 22 + (i - 1) * 19)
+                label.BackgroundTransparency = 1
+                label.Text = titles[key] .. ": -"
+                label.TextColor3 = Color3.fromRGB(230, 230, 230)
+                label.TextXAlignment = Enum.TextXAlignment.Left
+                label.Font = Enum.Font.Code
+                label.TextSize = 12
+                label.Parent = frame
+                panelLabels[key] = label
+        end
 
-	panelGui.Parent = playerGui
+        panelGui.Parent = playerGui
 end
 
 local function destroyPanel()
-	if panelGui then
-		panelGui:Destroy()
-		panelGui = nil
-	end
-	panelLabels = {}
+        if panelGui then
+                panelGui:Destroy()
+                panelGui = nil
+        end
+        panelLabels = {}
 end
 
 local function refreshPanel()
-	if not panelGui then
-		return
-	end
-	local mapping = {
-		state = "Estado",
-		speed = "Velocidad",
-		target = "Objetivo",
-		ground = "Suelo",
-		slope = "Pendiente",
-		hip = "Hip proxy",
-		cuerpo = "Cuerpo (rig)",
-		pies = "Pies",
-		rigOffset = "Rig offset",
-		anim = "Anim",
-		stuck = "Atasco",
-	}
-	for key, label in pairs(panelLabels) do
-		label.Text = mapping[key] .. ": " .. tostring(latest[key])
-	end
+        if not panelGui then
+                return
+        end
+        local mapping = {
+                state = "Estado",
+                speed = "Velocidad",
+                target = "Objetivo",
+                ground = "Suelo",
+                slope = "Pendiente",
+                hip = "Hip proxy",
+                cuerpo = "Cuerpo (rig)",
+                pies = "Pies",
+                rigOffset = "Rig offset",
+                anim = "Anim",
+                stuck = "Atasco",
+                flujo = "Flujo TD",
+                statsLine = "Stats",
+        }
+        for key, label in pairs(panelLabels) do
+                label.Text = mapping[key] .. ": " .. tostring(latest[key])
+        end
 end
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-	if input.KeyCode == Enum.KeyCode.F8 then
-		panelVisible = not panelVisible
-		if panelGui then
-			panelGui.Enabled = panelVisible
-		end
-		log("Panel " .. (panelVisible and "visible" or "oculto"))
-	end
+        if gameProcessed then
+                return
+        end
+        if input.KeyCode == Enum.KeyCode.F8 then
+                panelVisible = not panelVisible
+                if panelGui then
+                        panelGui.Enabled = panelVisible
+                end
+                log("Panel " .. (panelVisible and "visible" or "oculto"))
+        end
 end)
 
 -- ---------------------------------------------------------- monitoreo ------
 local function stopMonitoring()
-	for _, connection in ipairs(connections) do
-		pcall(function()
-			connection:Disconnect()
-		end)
-	end
-	connections = {}
-	if heartbeatConn then
-		pcall(function()
-			heartbeatConn:Disconnect()
-		end)
-		heartbeatConn = nil
-	end
-	monitoredCharacter = nil
-	destroyPanel()
+        for _, connection in ipairs(connections) do
+                pcall(function()
+                        connection:Disconnect()
+                end)
+        end
+        connections = {}
+        if heartbeatConn then
+                pcall(function()
+                        heartbeatConn:Disconnect()
+                end)
+                heartbeatConn = nil
+        end
+        -- [S42] limpieza del sprint de respaldo (si estaba activo)
+        if fallbackActionBound then
+                pcall(function()
+                        ContextActionService:UnbindAction("danteRunFallback")
+                end)
+                fallbackActionBound = false
+        end
+        if fallbackGui then
+                pcall(function()
+                        fallbackGui:Destroy()
+                end)
+                fallbackGui = nil
+        end
+        monitoredCharacter = nil
+        destroyPanel()
 end
 
 local function startMonitoring(character)
-	stopMonitoring()
-	monitoredCharacter = character
+        stopMonitoring()
+        monitoredCharacter = character
 
-	local humanoid = character:WaitForChild("Humanoid", 5)
-	local hrp = character:WaitForChild("HumanoidRootPart", 5)
-	if not humanoid or not hrp or not character.Parent then
-		return
-	end
+        local humanoid = character:WaitForChild("Humanoid", 5)
+        local hrp = character:WaitForChild("HumanoidRootPart", 5)
+        if not humanoid or not hrp or not character.Parent then
+                return
+        end
 
-	local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-	local stats = playerGui and playerGui:FindFirstChild("stats")
+        local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+        local stats = playerGui and playerGui:FindFirstChild("stats")
 
-	-- [v2] baseline: el morph escribe DanteBaselineHip AL FINAL del attach
-	-- (despues del tag). Como este monitor se activa CON el tag, el atributo
-	-- aun no existe: se espera de forma asincrona y se actualiza al aparecer.
-	local baselineHip = character:GetAttribute("DanteBaselineHip") or humanoid.HipHeight
-	track(character:GetAttributeChangedSignal("DanteBaselineHip"):Connect(function()
-		local attr = character:GetAttribute("DanteBaselineHip")
-		if attr then
-			baselineHip = attr
-			log("Baseline Hip del proxy = " .. string.format("%.3f", baselineHip) .. " (valor calculado por el morph)")
-		end
-	end))
+        -- [v2] baseline: el morph escribe DanteBaselineHip AL FINAL del attach
+        -- (despues del tag). Como este monitor se activa CON el tag, el atributo
+        -- aun no existe: se espera de forma asincrona y se actualiza al aparecer.
+        local baselineHip = character:GetAttribute("DanteBaselineHip") or humanoid.HipHeight
+        track(character:GetAttributeChangedSignal("DanteBaselineHip"):Connect(function()
+                local attr = character:GetAttribute("DanteBaselineHip")
+                if attr then
+                        baselineHip = attr
+                        log("Baseline Hip del proxy = " .. string.format("%.3f", baselineHip) .. " (valor calculado por el morph)")
+                end
+        end))
 
-	buildPanel()
-	log("Monitor activo (baseline Hip proxy=" .. string.format("%.3f", baselineHip) .. ", estado inicial " .. tostring(humanoid:GetState()) .. ")")
+        buildPanel()
+        log("Monitor activo (baseline Hip proxy=" .. string.format("%.3f", baselineHip) .. ", estado inicial " .. tostring(humanoid:GetState()) .. ")")
 
-	-- 1) estados del humanoid del proxy: TODO movimiento que haga Dante
-	track(humanoid.StateChanged:Connect(function(oldState, newState)
-		log("estado: " .. tostring(oldState) .. " -> " .. tostring(newState))
-	end))
+        -- 1) estados del humanoid del proxy: TODO movimiento que haga Dante
+        track(humanoid.StateChanged:Connect(function(oldState, newState)
+                log("estado: " .. tostring(oldState) .. " -> " .. tostring(newState))
+        end))
 
-	-- 2) WalkSpeed: si cae a 0 sin causa legitima, algo lo bloquea
-	track(humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
-		local isFrozen =
-			character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
-			or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
-		if humanoid.WalkSpeed == 0 and not isFrozen then
-			alert("WalkSpeed=0 SIN stun/downed/grab/dead (movimiento bloqueado por algo mas)")
-		end
-	end))
+        -- 2) WalkSpeed: si cae a 0 sin causa legitima, algo lo bloquea
+        track(humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+                local isFrozen =
+                        character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
+                        or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
+                if humanoid.WalkSpeed == 0 and not isFrozen then
+                        alert("WalkSpeed=0 SIN stun/downed/grab/dead (movimiento bloqueado por algo mas)")
+                end
+        end))
 
-	-- JumpPower: el clasico "camina pero no salta"
-	track(humanoid:GetPropertyChangedSignal("JumpPower"):Connect(function()
-		local isFrozen =
-			character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
-			or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
-		if humanoid.JumpPower <= 0 and not isFrozen then
-			alert("JumpPower=" .. tostring(humanoid.JumpPower) .. " SIN stun/downed/grab/dead (bug de salto)")
-		end
-	end))
+        -- JumpPower: el clasico "camina pero no salta"
+        track(humanoid:GetPropertyChangedSignal("JumpPower"):Connect(function()
+                local isFrozen =
+                        character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
+                        or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
+                if humanoid.JumpPower <= 0 and not isFrozen then
+                        alert("JumpPower=" .. tostring(humanoid.JumpPower) .. " SIN stun/downed/grab/dead (bug de salto)")
+                end
+        end))
 
-	-- [v2] HipHeight del PROXY (fisica invisible): desviaciones respecto al
-	-- baseline calculado por el morph. Este NUNCA tiene que ser 2.2: es la
-	-- altura del avatar invisible para que los PIES de Dante toquen el piso.
-	track(humanoid:GetPropertyChangedSignal("HipHeight"):Connect(function()
-		-- releer baseline: el morph escribe Hip y atributo en el mismo frame
-		-- del servidor; si la propiedad llega antes que el atributo al
-		-- cliente, sin esto habria una alerta falsa.
-		local attr = character:GetAttribute("DanteBaselineHip")
-		if attr then
-			baselineHip = attr
-		end
-		local hip = humanoid.HipHeight
-		if math.abs(hip - baselineHip) > 0.05 then
-			alert(string.format(
-				"HIP PROXY DESVIADO: %.3f (baseline %.3f) - la fisica del avatar se movio; el cuerpo visible no cambia",
-				hip,
-				baselineHip
-			))
-		end
-	end))
+        -- [v2] HipHeight del PROXY (fisica invisible): desviaciones respecto al
+        -- baseline calculado por el morph. Este NUNCA tiene que ser 2.2: es la
+        -- altura del avatar invisible para que los PIES de Dante toquen el piso.
+        track(humanoid:GetPropertyChangedSignal("HipHeight"):Connect(function()
+                -- releer baseline: el morph escribe Hip y atributo en el mismo frame
+                -- del servidor; si la propiedad llega antes que el atributo al
+                -- cliente, sin esto habria una alerta falsa.
+                local attr = character:GetAttribute("DanteBaselineHip")
+                if attr then
+                        baselineHip = attr
+                end
+                local hip = humanoid.HipHeight
+                if math.abs(hip - baselineHip) > 0.05 then
+                        alert(string.format(
+                                "HIP PROXY DESVIADO: %.3f (baseline %.3f) - la fisica del avatar se movio; el cuerpo visible no cambia",
+                                hip,
+                                baselineHip
+                        ))
+                end
+        end))
 
-	-- PlatformStand / Sit atascados
-	track(humanoid:GetPropertyChangedSignal("PlatformStand"):Connect(function()
-		if humanoid.PlatformStand and humanoid.Health > 0 and not character:HasTag("dead") then
-			log("PlatformStand=true (si dura mucho sin causa, es un congelamiento)")
-		end
-	end))
+        -- PlatformStand / Sit atascados
+        track(humanoid:GetPropertyChangedSignal("PlatformStand"):Connect(function()
+                if humanoid.PlatformStand and humanoid.Health > 0 and not character:HasTag("dead") then
+                        log("PlatformStand=true (si dura mucho sin causa, es un congelamiento)")
+                end
+        end))
 
-	-- 3) EL RIG: soldadura, colisiones, tamaño, RigBuffer, estado Physics
-	-- [v2] FIX RACE: el tag "dante" se añade ANTES de parentar el rig, asi
-	-- que aqui todavia NO existe. Se espera de forma asincrona (hasta 20s)
-	-- y todos los watchers del rig se enganchan al aparecer el modelo.
-	local rigRef, rigRootRef, rigHumanoidRef = nil, nil, nil
-	local rigSpecHip = nil
+        -- 3) EL RIG: soldadura, colisiones, tamaño, RigBuffer, estado Physics
+        -- [v2] FIX RACE: el tag "dante" se añade ANTES de parentar el rig, asi
+        -- que aqui todavia NO existe. Se espera de forma asincrona (hasta 20s)
+        -- y todos los watchers del rig se enganchan al aparecer el modelo.
+        local rigRef, rigRootRef, rigHumanoidRef = nil, nil, nil
+        local rigSpecHip = nil
 
-	local function bindRig(rig)
-		rigRef = rig
-		rigRootRef = rig:FindFirstChild("HumanoidRootPart")
-		rigHumanoidRef = rig:FindFirstChildOfClass("Humanoid")
-		local proxyRoot = character:FindFirstChild("HumanoidRootPart")
+        local function bindRig(rig)
+                rigRef = rig
+                -- [S42] raiz robusta: hijo directo -> busqueda profunda -> PrimaryPart
+                -- (arregla el "SIN RIG"/"root 0.00" del panel en rigs de raiz anidada;
+                -- el Heartbeat reintenta cada 0.1s si aun no aparece)
+                rigRootRef = rig:FindFirstChild("HumanoidRootPart") or rig:FindFirstChild("HumanoidRootPart", true) or rig.PrimaryPart
+                rigHumanoidRef = rig:FindFirstChildOfClass("Humanoid")
+                local proxyRoot = character:FindFirstChild("HumanoidRootPart")
 
-		-- [v2] Hip del CUERPO de Dante (el 2.2 de la spec). El morph guarda
-		-- el valor original en el atributo DanteRigHipSpec; si falta, se toma
-		-- el del momento del enlace.
-		rigSpecHip = character:GetAttribute("DanteRigHipSpec") or (rigHumanoidRef and rigHumanoidRef.HipHeight) or nil
+                -- [v2] Hip del CUERPO de Dante (el 2.2 de la spec). El morph guarda
+                -- el valor original en el atributo DanteRigHipSpec; si falta, se toma
+                -- el del momento del enlace.
+                rigSpecHip = character:GetAttribute("DanteRigHipSpec") or (rigHumanoidRef and rigHumanoidRef.HipHeight) or nil
 
-		if rigHumanoidRef then
-			track(rigHumanoidRef.StateChanged:Connect(function(_, newState)
-				if newState ~= Enum.HumanoidStateType.Physics then
-					alert("RIG_STATE_HIJACK: el Humanoid del rig salio de Physics -> " .. tostring(newState))
-				end
-			end))
+                if rigHumanoidRef then
+                        -- [S42] whitelist de estados NORMALES del titere R15: al
+                        -- saltar el rig pasa por Jumping/Freefall/Landed (el dueno
+                        -- confirmo: "donde dice que sali de psi es porque saltaba").
+                        -- Solo se alertan los estados realmente raros.
+                        local RIG_STATES_NORMALES = {
+                                [Enum.HumanoidStateType.Physics] = true,
+                                [Enum.HumanoidStateType.Jumping] = true,
+                                [Enum.HumanoidStateType.Freefall] = true,
+                                [Enum.HumanoidStateType.Landed] = true,
+                                [Enum.HumanoidStateType.Running] = true,
+                                [Enum.HumanoidStateType.RunningNoPhysics] = true,
+                                [Enum.HumanoidStateType.StrafingNoPhysics] = true,
+                                [Enum.HumanoidStateType.Climbing] = true,
+                                [Enum.HumanoidStateType.GettingUp] = true,
+                        }
+                        local lastHijackAlert = 0
+                        track(rigHumanoidRef.StateChanged:Connect(function(_, newState)
+                                if not RIG_STATES_NORMALES[newState] then
+                                        if os.clock() - lastHijackAlert > 2 then
+                                                lastHijackAlert = os.clock()
+                                                alert("RIG_STATE_HIJACK: estado inesperado del rig (no es salto/suelo): " .. tostring(newState))
+                                        end
+                                end
+                        end))
 
-			-- [v2] EL guardián del cuerpo: si algo toca el HipHeight del rig
-			-- (el 2.2), alerta inmediata. Esto es lo que el dueño pregunta
-			-- cuando ve "1.7" en el panel y sabe que el cuerpo es 2.2.
-			track(rigHumanoidRef:GetPropertyChangedSignal("HipHeight"):Connect(function()
-				local h = rigHumanoidRef.HipHeight
-				if rigSpecHip and math.abs(h - rigSpecHip) > 0.05 then
-					alert(string.format(
-						"CUERPO ALTERADO: el Hip del rig de Dante ahora es %.3f (deberia ser %.3f) - algo modifico el cuerpo visible",
-						h,
-						rigSpecHip
-					))
-				end
-			end))
-		end
+                        -- [v2] EL guardián del cuerpo: si algo toca el HipHeight del rig
+                        -- (el 2.2), alerta inmediata. Esto es lo que el dueño pregunta
+                        -- cuando ve "1.7" en el panel y sabe que el cuerpo es 2.2.
+                        track(rigHumanoidRef:GetPropertyChangedSignal("HipHeight"):Connect(function()
+                                local h = rigHumanoidRef.HipHeight
+                                if rigSpecHip and math.abs(h - rigSpecHip) > 0.05 then
+                                        alert(string.format(
+                                                "CUERPO ALTERADO: el Hip del rig de Dante ahora es %.3f (deberia ser %.3f) - algo modifico el cuerpo visible",
+                                                h,
+                                                rigSpecHip
+                                        ))
+                                end
+                        end))
+                end
 
-		for _, part in ipairs(rig:GetDescendants()) do
-			if part:IsA("BasePart") then
-				track(part:GetPropertyChangedSignal("CanCollide"):Connect(function()
-					if part.CanCollide and part.Parent then
-						alert("COLISION ON en parte del rig '" .. part.Name .. "' (cuna potencial en pendientes)")
-					end
-				end))
-				track(part:GetPropertyChangedSignal("Transparency"):Connect(function()
-					if part.Transparency >= 0.5 and part.Name ~= "Hurtbox" then
-						log("parte del rig '" .. part.Name .. "' ahora transparencia " .. tostring(part.Transparency))
-					end
-				end))
-				track(part:GetPropertyChangedSignal("Size"):Connect(function()
-					if part.Size.Magnitude < 0.35 then
-						alert("SIZE SHRINK en parte del rig '" .. part.Name .. "' -> " .. tostring(part.Size) .. " (firma del parche anti-R15)")
-					end
-				end))
-			end
-		end
-		track(rig.AncestryChanged:Connect(function()
-			local rigBuffer = character:FindFirstChild("RigBuffer")
-			if rigBuffer and rig:IsDescendantOf(rigBuffer) then
-				alert("RIGBUFFER ABDUCTION: el rig fue movido a RigBuffer (parche anti-R15 golpeando)")
-			end
-		end))
+                for _, part in ipairs(rig:GetDescendants()) do
+                        if part:IsA("BasePart") then
+                                track(part:GetPropertyChangedSignal("CanCollide"):Connect(function()
+                                        if part.CanCollide and part.Parent then
+                                                alert("COLISION ON en parte del rig '" .. part.Name .. "' (cuna potencial en pendientes)")
+                                        end
+                                end))
+                                track(part:GetPropertyChangedSignal("Transparency"):Connect(function()
+                                        if part.Transparency >= 0.5 and part.Name ~= "Hurtbox" then
+                                                log("parte del rig '" .. part.Name .. "' ahora transparencia " .. tostring(part.Transparency))
+                                        end
+                                end))
+                                track(part:GetPropertyChangedSignal("Size"):Connect(function()
+                                        if part.Size.Magnitude < 0.35 then
+                                                alert("SIZE SHRINK en parte del rig '" .. part.Name .. "' -> " .. tostring(part.Size) .. " (firma del parche anti-R15)")
+                                        end
+                                end))
+                        end
+                end
+                track(rig.AncestryChanged:Connect(function()
+                        local rigBuffer = character:FindFirstChild("RigBuffer")
+                        if rigBuffer and rig:IsDescendantOf(rigBuffer) then
+                                alert("RIGBUFFER ABDUCTION: el rig fue movido a RigBuffer (parche anti-R15 golpeando)")
+                        end
+                end))
 
-		-- [v2] LOG DE LA FORMULA COMPLETA (una sola vez, al enlazar):
-		-- explica el 1.7 del proxy vs el 2.2 del cuerpo de Dante.
-		if rigHumanoidRef and rigRootRef and rigRootRef:IsA("BasePart") and proxyRoot then
-			local rigHip = rigHumanoidRef.HipHeight
-			local rigRootY = rigRootRef.Size.Y
-			local feetOffset = rigHip + rigRootY * 0.5
-			local proxyRootY = proxyRoot.Size.Y
-			local expectedProxyHip
-			if humanoid.RigType == Enum.HumanoidRigType.R15 then
-				expectedProxyHip = feetOffset - proxyRootY * 0.5
-			else
-				expectedProxyHip = feetOffset - 1.0
-			end
-			local ok = math.abs(humanoid.HipHeight - expectedProxyHip) <= 0.05
-			log(string.format(
-				"FORMULA: cuerpo rig Hip %.3f + root %.2f/2 = PIES %.3f | proxy %s root %.2f -> Hip %.3f (esperado %.3f) -> %s. El %.3f del panel es el proxy INVISIBLE (fisica); el CUERPO de Dante sigue en %.3f.",
-				rigHip,
-				rigRootY,
-				feetOffset,
-				tostring(humanoid.RigType),
-				proxyRootY,
-				humanoid.HipHeight,
-				expectedProxyHip,
-				ok and "CORRECTO (pies al piso)" or "DEFASE: el proxy no coincide con los pies del rig",
-				humanoid.HipHeight,
-				rigHip
-			))
-			if not ok then
-				alert(string.format(
-					"DEFASE GROUNDING: proxy Hip %.3f pero los pies del rig piden %.3f (Dante flota o se hunde)",
-					humanoid.HipHeight,
-					expectedProxyHip
-				))
-			end
-		end
-		log("Rig de Dante enlazado al monitor (" .. tostring(rigHumanoidRef and "con Humanoid" or "SIN Humanoid") .. ").")
-	end
+                -- [v2] LOG DE LA FORMULA COMPLETA (una sola vez, al enlazar):
+                -- explica el 1.7 del proxy vs el 2.2 del cuerpo de Dante.
+                if rigHumanoidRef and rigRootRef and rigRootRef:IsA("BasePart") and proxyRoot then
+                        local rigHip = rigHumanoidRef.HipHeight
+                        local rigRootY = rigRootRef.Size.Y
+                        local feetOffset = rigHip + rigRootY * 0.5
+                        local proxyRootY = proxyRoot.Size.Y
+                        local expectedProxyHip
+                        if humanoid.RigType == Enum.HumanoidRigType.R15 then
+                                expectedProxyHip = feetOffset - proxyRootY * 0.5
+                        else
+                                expectedProxyHip = feetOffset - 1.0
+                        end
+                        local ok = math.abs(humanoid.HipHeight - expectedProxyHip) <= 0.05
+                        log(string.format(
+                                "FORMULA: cuerpo rig Hip %.3f + root %.2f/2 = PIES %.3f | proxy %s root %.2f -> Hip %.3f (esperado %.3f) -> %s. El %.3f del panel es el proxy INVISIBLE (fisica); el CUERPO de Dante sigue en %.3f.",
+                                rigHip,
+                                rigRootY,
+                                feetOffset,
+                                tostring(humanoid.RigType),
+                                proxyRootY,
+                                humanoid.HipHeight,
+                                expectedProxyHip,
+                                ok and "CORRECTO (pies al piso)" or "DEFASE: el proxy no coincide con los pies del rig",
+                                humanoid.HipHeight,
+                                rigHip
+                        ))
+                        if not ok then
+                                alert(string.format(
+                                        "DEFASE GROUNDING: proxy Hip %.3f pero los pies del rig piden %.3f (Dante flota o se hunde)",
+                                        humanoid.HipHeight,
+                                        expectedProxyHip
+                                ))
+                        end
+                end
+                log("Rig de Dante enlazado al monitor (" .. tostring(rigHumanoidRef and "con Humanoid" or "SIN Humanoid") .. ").")
+        end
 
-	task.spawn(function()
-		local waited = 0
-		while character.Parent do
-			local rig = character:FindFirstChild("DanteRig")
-			if rig then
-				bindRig(rig)
-				return
-			end
-			if waited >= 20 then
-				alert("SIN RIG tras 20s: el personaje tiene tag dante pero NO tiene hijo 'DanteRig' (el morph no adjunto el cuerpo de Dante)")
-				return
-			end
-			task.wait(0.25)
-			waited += 0.25
-		end
-	end)
+        task.spawn(function()
+                local waited = 0
+                while character.Parent do
+                        local rig = character:FindFirstChild("DanteRig")
+                        if rig then
+                                bindRig(rig)
+                                return
+                        end
+                        if waited >= 20 then
+                                alert("SIN RIG tras 20s: el personaje tiene tag dante pero NO tiene hijo 'DanteRig' (el morph no adjunto el cuerpo de Dante)")
+                                return
+                        end
+                        task.wait(0.25)
+                        waited += 0.25
+                end
+        end)
 
-	-- 4) integridad del salto: pedido sin velocidad vertical = cuna en pendiente
-	-- un salto legitimo con JumpPower 60 mantiene velY ~30 a los 0.15s
-	-- (60 - 196.2*0.15); un salto bloqueado se queda en ~0.
-	track(humanoid.Jumping:Connect(function(active)
-		if active then
-			task.delay(0.15, function()
-				if hrp.Parent and humanoid.Parent and character.Parent then
-					local velY = hrp.AssemblyLinearVelocity.Y
-					if velY < 15 and humanoid:GetState() ~= Enum.HumanoidStateType.Freefall then
-						local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
-						local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
-						local _, extra = classifySlope(slope)
-						alert(string.format(
-							"JUMP_BLOCKED: salto pedido pero velY=%.1f (estado %s, suelo %s, pendiente %.1f%s)",
-							velY,
-							tostring(humanoid:GetState()),
-							tostring(humanoid.FloorMaterial),
-							slope,
-							extra
-						))
-					end
-				end
-			end)
-		end
-	end))
+        -- 4) integridad del salto: pedido sin velocidad vertical = cuna en pendiente
+        -- un salto legitimo con JumpPower 60 mantiene velY ~30 a los 0.15s
+        -- (60 - 196.2*0.15); un salto bloqueado se queda en ~0.
+        track(humanoid.Jumping:Connect(function(active)
+                if active then
+                        task.delay(0.15, function()
+                                if hrp.Parent and humanoid.Parent and character.Parent then
+                                        local velY = hrp.AssemblyLinearVelocity.Y
+                                        if velY < 15 and humanoid:GetState() ~= Enum.HumanoidStateType.Freefall then
+                                                local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
+                                                local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
+                                                local _, extra = classifySlope(slope)
+                                                alert(string.format(
+                                                        "JUMP_BLOCKED: salto pedido pero velY=%.1f (estado %s, suelo %s, pendiente %.1f%s)",
+                                                        velY,
+                                                        tostring(humanoid:GetState()),
+                                                        tostring(humanoid.FloorMaterial),
+                                                        slope,
+                                                        extra
+                                                ))
+                                        end
+                                end
+                        end)
+                end
+        end))
 
-	-- 5) atributos de stats del TD
-	if stats then
-		local statNames = {
-			"walkingSpeed", "runningSpeed", "jumpPower", "isRunning", "isDowned",
-			"isStunned", "canMove", "canRun", "canJump", "currentSpeed",
-		}
-		for _, statName in ipairs(statNames) do
-			track(stats:GetAttributeChangedSignal(statName):Connect(function()
-				log("stat " .. statName .. " = " .. tostring(stats:GetAttribute(statName)))
-			end))
-		end
-	end
+        -- 5) atributos de stats del TD
+        if stats then
+                local statNames = {
+                        "walkingSpeed", "runningSpeed", "jumpPower", "isRunning", "isDowned",
+                        "isStunned", "canMove", "canRun", "canJump", "currentSpeed",
+                }
+                for _, statName in ipairs(statNames) do
+                        track(stats:GetAttributeChangedSignal(statName):Connect(function()
+                                log("stat " .. statName .. " = " .. tostring(stats:GetAttribute(statName)))
+                        end))
+                end
+        end
 
-	-- 6) bucle 10 Hz: defases, atascos y panel
-	local stuckAccumulator = 0
-	local lastDefaseAlert = 0
-	local panelAccumulator = 0
-	heartbeatConn = RunService.Heartbeat:Connect(function(deltaTime)
-		if not character.Parent or not humanoid.Parent or not hrp.Parent then
-			return
-		end
+        -- 5-bis) [S42] FLUJO TD: DETECCION + SPRINT DE RESPALDO
+        -- El flujo "morphed" del TD (animator/init.luau) se colgaba en
+        -- playerSounds.setPlayerSounds -> character:WaitForChild("leg1")
+        -- (partes que solo tienen los dummy TD), y con el flujo colgado el
+        -- sprint (movement.setRunningMechanic: LeftShift/L2/boton run) y los
+        -- listeners de stats JAMAS se cableaban. El morph S42 crea leg1/leg2
+        -- centinela, pero si por cualquier motivo el flujo sigue colgado
+        -- (morph viejo sin actualizar, etc.), aqui se detecta y se activa un
+        -- respaldo con la MISMA logica del TD (hold o toggle segun runToggle,
+        -- mismos guards). Es inocuo si el flujo propio ya esta cableado.
+        local function isGameSprintWired(): boolean
+                local playerGuiRef = LocalPlayer:FindFirstChild("PlayerGui")
+                local guiScreen = playerGuiRef and playerGuiRef:FindFirstChild("gui")
+                local hud = guiScreen and guiScreen:FindFirstChild("hud")
+                return hud ~= nil and hud:FindFirstChild("run") ~= nil
+        end
 
-		panelAccumulator += deltaTime
-		if panelAccumulator < 0.1 then
-			return
-		end
-		panelAccumulator = 0
+        local function canDanteRunNow(): boolean
+                return stats ~= nil
+                        and stats:GetAttribute("canRun") == true
+                        and stats:GetAttribute("canMove") == true
+                        and stats:GetAttribute("isDowned") ~= true
+                        and stats:GetAttribute("isDead") ~= true
+                        and stats:GetAttribute("isStunned") ~= true
+                        and humanoid:GetState() ~= Enum.HumanoidStateType.Climbing
+        end
 
-		local moving = humanoid.MoveDirection.Magnitude > 0.1
-		local vel = hrp.AssemblyLinearVelocity
-		local hSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
-		local isFrozen =
-			character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
-			or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
+        local function fallbackRunSpeed()
+                if stats then
+                        stats:SetAttribute("isRunning", true)
+                end
+                if canDanteRunNow() then
+                        local runSpeed = stats and stats:GetAttribute("runningSpeed")
+                        humanoid.WalkSpeed = (typeof(runSpeed) == "number" and runSpeed > 0) and runSpeed or 30
+                end
+        end
 
-		-- panel: valores vivos
-		latest.state = tostring(humanoid:GetState())
-		latest.speed = string.format("%.1f", hSpeed)
-		local target = 0
-		local running = false
-		if stats then
-			running = stats:GetAttribute("isRunning") == true
-			target = running and stats:GetAttribute("runningSpeed") or stats:GetAttribute("walkingSpeed")
-		end
-		latest.target = moving and (tostring(target) .. (running and " (run)" or " (walk)")) or "-"
+        local function fallbackWalkSpeed()
+                if stats then
+                        stats:SetAttribute("isRunning", false)
+                end
+                if canDanteRunNow() then
+                        local walkSpeed = stats and stats:GetAttribute("walkingSpeed")
+                        humanoid.WalkSpeed = (typeof(walkSpeed) == "number" and walkSpeed > 0) and walkSpeed or 16
+                end
+        end
 
-		latest.ground = tostring(humanoid.FloorMaterial)
+        -- [S42] isRunning (venga del TD o del respaldo) siempre se refleja en el
+        -- proxy: cubre el caso de flujo colgado sin listeners del juego.
+        if stats then
+                track(stats:GetAttributeChangedSignal("isRunning"):Connect(function()
+                        if stats:GetAttribute("isRunning") == true then
+                                if canDanteRunNow() then
+                                        local runSpeed = stats:GetAttribute("runningSpeed")
+                                        humanoid.WalkSpeed = (typeof(runSpeed) == "number" and runSpeed > 0) and runSpeed or 30
+                                end
+                        else
+                                if canDanteRunNow() then
+                                        local walkSpeed = stats:GetAttribute("walkingSpeed")
+                                        humanoid.WalkSpeed = (typeof(walkSpeed) == "number" and walkSpeed > 0) and walkSpeed or 16
+                                end
+                        end
+                end))
+        end
 
-		local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
-		local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
-		latest.slope = string.format("%.1f", slope)
+        task.delay(3, function()
+                if not character.Parent or not stats or monitoredCharacter ~= character then
+                        return
+                end
+                local hasLegs = character:FindFirstChild("leg1") ~= nil
+                if isGameSprintWired() and hasLegs then
+                        log("Flujo TD cableado OK (boton run + leg1 presentes): sprint del juego activo.")
+                        return
+                end
+                -- El flujo del TD sigue colgado: activar el sprint de respaldo.
+                if not fallbackActionBound then
+                        fallbackActionBound = true
+                        local useToggle = false
+                        pcall(function()
+                                local displayStatsFolder = ReplicatedStorage:FindFirstChild("displayStats")
+                                local myDisplay = displayStatsFolder and displayStatsFolder:FindFirstChild(LocalPlayer.Name)
+                                local settingsFolder = myDisplay and myDisplay:FindFirstChild("settings")
+                                local runToggle = settingsFolder and settingsFolder:FindFirstChild("runToggle")
+                                useToggle = runToggle ~= nil and runToggle.Value == true
+                        end)
+                        local toggleState = false
+                        ContextActionService:BindAction("danteRunFallback", function(_, inputState)
+                                if inputState == Enum.UserInputState.Begin then
+                                        if useToggle then
+                                                toggleState = not toggleState
+                                                if toggleState then
+                                                        fallbackRunSpeed()
+                                                else
+                                                        fallbackWalkSpeed()
+                                                end
+                                        else
+                                                fallbackRunSpeed()
+                                        end
+                                elseif inputState == Enum.UserInputState.End then
+                                        if not useToggle then
+                                                fallbackWalkSpeed()
+                                        end
+                                end
+                        end, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL2)
+                        -- boton movil de respaldo (mismo icono runButton del TD; el
+                        -- boton del juego siempre alterna, este igual)
+                        if UserInputService.TouchEnabled then
+                                local playerGuiRef = LocalPlayer:FindFirstChild("PlayerGui")
+                                if playerGuiRef and not fallbackGui then
+                                        local btnGui = Instance.new("ScreenGui")
+                                        btnGui.Name = "DanteRunFallback"
+                                        btnGui.ResetOnSpawn = false
+                                        btnGui.DisplayOrder = 5
+                                        local btn = Instance.new("ImageButton")
+                                        btn.Name = "runButton"
+                                        btn.Size = UDim2.new(0, 72, 0, 72)
+                                        btn.Position = UDim2.new(1, -95, 1, -170)
+                                        btn.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+                                        btn.BackgroundTransparency = 0.35
+                                        btn.Image = "rbxassetid://9341634922"
+                                        btn.ScaleType = Enum.ScaleType.Fit
+                                        btn.Parent = btnGui
+                                        btnGui.Parent = playerGuiRef
+                                        btn.MouseButton1Click:Connect(function()
+                                                toggleState = not toggleState
+                                                if toggleState then
+                                                        fallbackRunSpeed()
+                                                else
+                                                        fallbackWalkSpeed()
+                                                end
+                                        end)
+                                        fallbackGui = btnGui
+                                end
+                        end
+                        warn(PREFIX .. " ⚠ FLUJO TD COLGADO (sin boton run/leg1 tras 3s): playerSounds se quedo esperando las legs del dummy. Sprint de RESPALDO activo (LeftShift/L2/boton). Con el morph S42 no deberia pasar: revisar version de morphs.server.luau.")
+                end
+        end)
 
-		-- [v2] Hip del PROXY + baseline (fisica invisible del avatar)
-		local attrHip = character:GetAttribute("DanteBaselineHip")
-		if attrHip then
-			baselineHip = attrHip
-		end
-		if math.abs(humanoid.HipHeight - baselineHip) > 0.05 then
-			latest.hip = string.format("%.3f !! base %.3f", humanoid.HipHeight, baselineHip)
-		else
-			latest.hip = string.format("%.3f (base %.3f)", humanoid.HipHeight, baselineHip)
-		end
+        -- 6) bucle 10 Hz: defases, atascos y panel
+        local stuckAccumulator = 0
+        local lowWalkTicks = 0
+        local lastDefaseAlert = 0
+        local panelAccumulator = 0
+        heartbeatConn = RunService.Heartbeat:Connect(function(deltaTime)
+                if not character.Parent or not humanoid.Parent or not hrp.Parent then
+                        return
+                end
 
-		-- [v2] CUERPO de Dante: el HipHeight del rig R15 (el 2.2 de la spec)
-		if rigHumanoidRef and rigHumanoidRef.Parent then
-			local h = rigHumanoidRef.HipHeight
-			if rigSpecHip and math.abs(h - rigSpecHip) > 0.05 then
-				latest.cuerpo = string.format("%.3f ALTERADO (debe %.3f)", h, rigSpecHip)
-			else
-				latest.cuerpo = string.format("%.3f OK (root %.2f)", h, rigRootRef and rigRootRef.Size.Y or 0)
-			end
-		else
-			latest.cuerpo = "SIN RIG"
-		end
+                panelAccumulator += deltaTime
+                if panelAccumulator < 0.1 then
+                        return
+                end
+                panelAccumulator = 0
 
-		-- [v2] PIES: la formula completa HRP del rig -> suelo
-		if rigHumanoidRef and rigRootRef and rigRootRef.Parent then
-			latest.pies = string.format(
-				"%.3f (=%.2f+%.2f/2)",
-				rigHumanoidRef.HipHeight + rigRootRef.Size.Y * 0.5,
-				rigHumanoidRef.HipHeight,
-				rigRootRef.Size.Y
-			)
-		else
-			latest.pies = "-"
-		end
+                local moving = humanoid.MoveDirection.Magnitude > 0.1
+                local vel = hrp.AssemblyLinearVelocity
+                local hSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+                local isFrozen =
+                        character:HasTag("downed") or character:HasTag("stunned") or character:HasTag("dead")
+                        or character:HasTag("grabbed") or character:HasTag("ragdolled") or humanoid.Health <= 0
 
-		if rigRootRef and rigRootRef.Parent then
-			local offset = (rigRootRef.Position - hrp.Position).Magnitude
-			latest.rigOffset = string.format("%.3f", offset)
-			if offset > 0.2 and os.clock() - lastDefaseAlert > 3 then
-				lastDefaseAlert = os.clock()
-				alert(string.format("DEFASE soldadura: el rig esta a %.3f studs del HRP del proxy", offset))
-			end
-		else
-			latest.rigOffset = "SIN RIG"
-		end
+                -- [S42] GUARDIAN de stats: si el flujo del TD esta colgado, nadie
+                -- corrige valores rotos (p.ej. el walkingSpeed 1.3 heredado de
+                -- slows de rondas anteriores). Autocura tras 2s continuos para
+                -- no pisar slows legitimos (trap 0.82 -> 13, bleedout -> 11).
+                if stats and not isFrozen then
+                        local w = stats:GetAttribute("walkingSpeed")
+                        if typeof(w) == "number" and w > 0 and w < 10 then
+                                lowWalkTicks += 1
+                                if lowWalkTicks >= 20 then
+                                        stats:SetAttribute("walkingSpeed", 16)
+                                        if humanoid.WalkSpeed < 10 then
+                                                humanoid.WalkSpeed = 16
+                                        end
+                                        warn(PREFIX .. " ⚠ STATS ROTO autocurado: walkingSpeed " .. string.format("%.2f", w) .. " -> 16 (resto de la ronda anterior; el flujo del TD debio colgarse).")
+                                        lowWalkTicks = 0
+                                end
+                        else
+                                lowWalkTicks = 0
+                                if typeof(w) ~= "number" then
+                                        stats:SetAttribute("walkingSpeed", 16)
+                                        if humanoid.WalkSpeed < 10 then
+                                                humanoid.WalkSpeed = 16
+                                        end
+                                end
+                        end
+                        local r = stats:GetAttribute("runningSpeed")
+                        if typeof(r) ~= "number" then
+                                stats:SetAttribute("runningSpeed", 30)
+                        elseif r > 0 and r < 20 then
+                                stats:SetAttribute("runningSpeed", 30)
+                        end
+                        if stats:GetAttribute("canRun") == nil then
+                                stats:SetAttribute("canRun", true)
+                        end
+                        if stats:GetAttribute("canMove") == nil then
+                                stats:SetAttribute("canMove", true)
+                        end
+                        if stats:GetAttribute("canJump") == nil then
+                                stats:SetAttribute("canJump", true)
+                        end
+                end
 
-		local animState = rigRef and rigRef:GetAttribute("DanteAnimState")
-		latest.anim = animState or "-"
-		if animState then
-			local mismatch = nil
-			if moving and hSpeed > 5 and animState == "idle" then
-				mismatch = "moviendose a " .. string.format("%.1f", hSpeed) .. " con anim idle"
-			elseif not moving and hSpeed < 1 and (animState == "walk" or animState == "run") then
-				mismatch = "parado con anim " .. animState
-			end
-			if mismatch and os.clock() - lastDefaseAlert > 3 then
-				lastDefaseAlert = os.clock()
-				log("DEFASE animacion: " .. mismatch)
-			end
-		end
+                -- [S42] rig root robusto: reintentar la busqueda profunda si
+                -- bindRig no lo encontro (arregla "Rig offset: SIN RIG")
+                if rigRef and (not rigRootRef or not rigRootRef.Parent) then
+                        local root = rigRef:FindFirstChild("HumanoidRootPart", true) or rigRef.PrimaryPart
+                        if root and root:IsA("BasePart") and root.Parent then
+                                rigRootRef = root
+                                log("Rig root encontrado (busqueda profunda): " .. root:GetFullName())
+                        end
+                end
 
-		-- atasco: input activo pero velocidad ~0 (la cuna de pendientes)
-		if moving and hSpeed < 1 and not isFrozen then
-			stuckAccumulator += 0.1
-			latest.stuck = string.format("%.1fs", stuckAccumulator)
-			if stuckAccumulator > 1.5 then
-				local clase, extra = classifySlope(slope)
-				alert(string.format(
-					"ATASCADO/%s: input moviendo, velocidad %.2f, suelo %s, pendiente %.1f, estado %s%s",
-					clase,
-					hSpeed,
-					tostring(humanoid.FloorMaterial),
-					slope,
-					tostring(humanoid:GetState()),
-					extra
-				))
-				stuckAccumulator = 0
-			end
-		else
-			stuckAccumulator = 0
-			latest.stuck = "-"
-		end
+                -- panel: valores vivos
+                latest.state = tostring(humanoid:GetState())
+                latest.speed = string.format("%.1f", hSpeed)
+                local target = 0
+                local running = false
+                if stats then
+                        running = stats:GetAttribute("isRunning") == true
+                        target = running and stats:GetAttribute("runningSpeed") or stats:GetAttribute("walkingSpeed")
+                end
+                latest.target = moving and (tostring(target) .. (running and " (run)" or " (walk)")) or "-"
 
-		refreshPanel()
-	end)
+                -- [S42] panel: estado del flujo TD y stats vivos
+                local hasLeg1 = character:FindFirstChild("leg1") ~= nil
+                local wired = isGameSprintWired()
+                if wired and hasLeg1 then
+                        latest.flujo = "OK (TD cableado)"
+                elseif hasLeg1 then
+                        latest.flujo = "legs OK, sin boton run (respaldo)"
+                else
+                        latest.flujo = "sin leg1 (respaldo activo)"
+                end
+                if stats then
+                        local wLine = stats:GetAttribute("walkingSpeed")
+                        local rLine = stats:GetAttribute("runningSpeed")
+                        latest.statsLine = string.format(
+                                "w=%s r=%s corriendo=%s",
+                                typeof(wLine) == "number" and string.format("%.0f", wLine) or "nil",
+                                typeof(rLine) == "number" and string.format("%.0f", rLine) or "nil",
+                                tostring(stats:GetAttribute("isRunning") == true)
+                        )
+                else
+                        latest.statsLine = "sin stats"
+                end
+
+                latest.ground = tostring(humanoid.FloorMaterial)
+
+                local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0))
+                local slope = ray and math.deg(math.acos(math.clamp(ray.Normal.Y, -1, 1))) or -1
+                latest.slope = string.format("%.1f", slope)
+
+                -- [v2] Hip del PROXY + baseline (fisica invisible del avatar)
+                local attrHip = character:GetAttribute("DanteBaselineHip")
+                if attrHip then
+                        baselineHip = attrHip
+                end
+                if math.abs(humanoid.HipHeight - baselineHip) > 0.05 then
+                        latest.hip = string.format("%.3f !! base %.3f", humanoid.HipHeight, baselineHip)
+                else
+                        latest.hip = string.format("%.3f (base %.3f)", humanoid.HipHeight, baselineHip)
+                end
+
+                -- [v2] CUERPO de Dante: el HipHeight del rig R15 (el 2.2 de la spec)
+                if rigHumanoidRef and rigHumanoidRef.Parent then
+                        local h = rigHumanoidRef.HipHeight
+                        if rigSpecHip and math.abs(h - rigSpecHip) > 0.05 then
+                                latest.cuerpo = string.format("%.3f ALTERADO (debe %.3f)", h, rigSpecHip)
+                        else
+                                latest.cuerpo = string.format("%.3f OK (root %.2f)", h, rigRootRef and rigRootRef.Size.Y or 0)
+                        end
+                else
+                        latest.cuerpo = "SIN RIG"
+                end
+
+                -- [v2] PIES: la formula completa HRP del rig -> suelo
+                if rigHumanoidRef and rigRootRef and rigRootRef.Parent then
+                        latest.pies = string.format(
+                                "%.3f (=%.2f+%.2f/2)",
+                                rigHumanoidRef.HipHeight + rigRootRef.Size.Y * 0.5,
+                                rigHumanoidRef.HipHeight,
+                                rigRootRef.Size.Y
+                        )
+                else
+                        latest.pies = "-"
+                end
+
+                if rigRootRef and rigRootRef.Parent then
+                        local offset = (rigRootRef.Position - hrp.Position).Magnitude
+                        latest.rigOffset = string.format("%.3f", offset)
+                        if offset > 0.2 and os.clock() - lastDefaseAlert > 3 then
+                                lastDefaseAlert = os.clock()
+                                alert(string.format("DEFASE soldadura: el rig esta a %.3f studs del HRP del proxy", offset))
+                        end
+                else
+                        latest.rigOffset = "SIN RIG"
+                end
+
+                local animState = rigRef and rigRef:GetAttribute("DanteAnimState")
+                latest.anim = animState or "-"
+                if animState then
+                        local mismatch = nil
+                        if moving and hSpeed > 5 and animState == "idle" then
+                                mismatch = "moviendose a " .. string.format("%.1f", hSpeed) .. " con anim idle"
+                        elseif not moving and hSpeed < 1 and (animState == "walk" or animState == "run") then
+                                mismatch = "parado con anim " .. animState
+                        end
+                        if mismatch and os.clock() - lastDefaseAlert > 3 then
+                                lastDefaseAlert = os.clock()
+                                log("DEFASE animacion: " .. mismatch)
+                        end
+                end
+
+                -- atasco: input activo pero velocidad ~0 (la cuna de pendientes)
+                if moving and hSpeed < 1 and not isFrozen then
+                        stuckAccumulator += 0.1
+                        latest.stuck = string.format("%.1fs", stuckAccumulator)
+                        if stuckAccumulator > 1.5 then
+                                local clase, extra = classifySlope(slope)
+                                alert(string.format(
+                                        "ATASCADO/%s: input moviendo, velocidad %.2f, suelo %s, pendiente %.1f, estado %s%s",
+                                        clase,
+                                        hSpeed,
+                                        tostring(humanoid.FloorMaterial),
+                                        slope,
+                                        tostring(humanoid:GetState()),
+                                        extra
+                                ))
+                                stuckAccumulator = 0
+                        end
+                else
+                        stuckAccumulator = 0
+                        latest.stuck = "-"
+                end
+
+                refreshPanel()
+        end)
 end
 
 -- --------------------------------------------------------- activacion ------
 local pendingTagConnection = nil
 
 local function watchCharacter(character)
-	if character:HasTag("dante") then
-		startMonitoring(character)
-		return
-	end
-	if pendingTagConnection then
-		pcall(function()
-			pendingTagConnection:Disconnect()
-		end)
-		pendingTagConnection = nil
-	end
-	pendingTagConnection = CollectionService:GetInstanceAddedSignal("dante"):Connect(function(tagged)
-		if tagged == character then
-			if pendingTagConnection then
-				pendingTagConnection:Disconnect()
-				pendingTagConnection = nil
-			end
-			startMonitoring(character)
-		end
-	end)
+        if character:HasTag("dante") then
+                startMonitoring(character)
+                return
+        end
+        if pendingTagConnection then
+                pcall(function()
+                        pendingTagConnection:Disconnect()
+                end)
+                pendingTagConnection = nil
+        end
+        pendingTagConnection = CollectionService:GetInstanceAddedSignal("dante"):Connect(function(tagged)
+                if tagged == character then
+                        if pendingTagConnection then
+                                pendingTagConnection:Disconnect()
+                                pendingTagConnection = nil
+                        end
+                        startMonitoring(character)
+                end
+        end)
 end
 
 LocalPlayer.CharacterAdded:Connect(function(character)
-	watchCharacter(character)
+        watchCharacter(character)
 end)
 
 LocalPlayer.CharacterRemoving:Connect(function()
-	stopMonitoring()
+        stopMonitoring()
 end)
 
 if LocalPlayer.Character then
-	watchCharacter(LocalPlayer.Character)
+        watchCharacter(LocalPlayer.Character)
 end
 
-print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v2 cargado. Panel: F8. Apagar: workspace:SetAttribute('DanteDebug', false)")
+print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v3 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). El GUARDIAN de stats y el SPRINT DE RESPALDO siguen activos aunque el debug este apagado (son el fix S42).")

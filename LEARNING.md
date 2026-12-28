@@ -700,3 +700,35 @@
 - Files: DanteAnimator (S50), DanteMovementDebug (S50),
   GUIA_INSTALACION_S50.md, EXPLICACION_ANIMACION_DANTE.md, CACHE.md §21,
   LEARNING.md. Verification: scripts/test_s50.py 113/113.
+
+## Session 52 — S51: still OM camera for PursuitCore characters
+
+- **REPORT**: on OM maps the OM camera follows the character's head; with
+  Dante it jitters up/down (motion sickness). Owner's decision: Dante (and
+  every future PursuitCore character) gets a STILL camera — no head-follow.
+- **ROOT CAUSE (code)**: `Client/Camara de OM.client.luau` line ~538 —
+  cameraOrigin = head.Position; Dante has no "head" folder so getActualHead
+  falls back to `char.Head` = the INVISIBLE PROXY's head, which the TD game
+  animator animates with the dante ids (animator/init morphed handler) →
+  the camera inherits the head bob. TD characters orbit from their cosmetic
+  "head" part (fine for them).
+- **FIX**: STILL_CAMERA_TAGS {dante} + PCStillCamera attribute; those
+  characters return nil from getActualHead → orbit = root + (0,1.8,0) fixed.
+  CRITICAL SUBTLETY: the still-check must NOT use the per-character head
+  cache — the morph swaps tags on the SAME instance; a cached head would
+  resurrect the previous character's head after a re-morph. Check runs
+  before the cache every call (HasTag is cheap).
+- **KUDOS TO THE USER's DESIGN**: her rule "Dante + future PursuitCore = still
+  camera" is now a first-class mechanism (tag list + attribute) so future PC
+  characters get it with zero extra camera edits — document this in every
+  future PC integration.
+- **DELIVERY NOTE**: this file installs in StarterPlayer >
+  StarterPlayerScripts, NOT StarterGui > client — the guide flags it loudly
+  (the user's proven install path is StarterGui > client; this is the
+  exception she already knows from prior v2-v4 camera deliveries).
+- **OPS**: /tmp (and the luau tools in it) is wiped between turns —
+  re-download luau-ubuntu.zip (0.680 asset URL) before compile checks.
+- Files: Client/Camara de OM.client.luau (v5 · S51), GUIA_INSTALACION_S51.md,
+  CACHE.md (header + §22), LEARNING.md. Verification: scripts/test_s51.py
+  30/30 (anchors, markers, +39/-0 diff shape, real compiles) and
+  scripts/test_s50.py 113/113 (S50 untouched).

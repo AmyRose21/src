@@ -3,7 +3,14 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 51 — S50: ALL JUMPS USE "jump".
+> Last updated: 2026-12-29 (Session 52 — S51: STILL OM CAMERA FOR
+> PURSUITCORE. The OM camera orbited from the character's HEAD; with Dante
+> that head is the invisible proxy's head, animated by the game animator →
+> up/down camera jitter. Dante (tag in STILL_CAMERA_TAGS or attribute
+> PCStillCamera) no longer exposes a head: the orbit comes from a FIXED
+> point above the root. TD characters keep the head-follow camera. File:
+> Client/Camara de OM.client.luau (v5, +39 lines). Previous: Session 51 —
+> S50: ALL JUMPS USE "jump".
 > The owner's video proved the S49 design wrong for her: a running jump showed
 > "fall" from takeoff; she wants EVERY jump to show the jump animation, with
 > "fall" reserved for real falls — springs/ledge drops and the tail end of a
@@ -1889,3 +1896,75 @@ WORKED: ffmpeg contact sheet (fps=2, 5x13 tile, timestamps drawn) → single
 image via --image. The sheet reading confirmed the owner's report (deliberate
 jump poses on idle/walk takeoffs, limp/fall stretches after running jumps).
 ffmpeg is available in the sandbox; /tmp is wiped between sessions.
+
+---
+
+## 22. SESSION 52 (2026-12-29) — S51: STILL OM CAMERA FOR PURSUITCORE CHARACTERS
+
+User report: on OM maps the OM camera follows the character's head ("al menos
+los de TD") but with Dante it TREMBLES (up/down repeatedly) — motion-sickening.
+Decision from the owner: from now on Dante (and future PursuitCore
+characters) gets a STILL camera: no head-following.
+
+### 22.1 Root cause (verified in code)
+
+`Client/Camara de OM.client.luau` (StarterPlayerScripts, 614→653 lines) —
+the OM camera's orbit origin:
+- line 538: `cameraOrigin = (head and not isUnstableAction) and
+  head.Position or (root.Position + Vector3.new(0, 1.8, 0))`
+- `getActualHead(char)` (now line 251): the TD morph "head" folder's part
+  "head", else the fallback `char.Head` — the avatar's head.
+Dante's character has NO "head" folder → the fallback `char.Head` = the
+INVISIBLE PROXY's head. The TD game animator (animator/init.luau morphed
+handler) plays the DANTE animation ids on the PROXY's Animator, so the proxy
+head bobs with every idle/walk/run — the camera inherits that bob = the
+up/down jitter. TD characters orbit from their welded cosmetic "head" part
+(stable for them) — unchanged by this fix.
+
+### 22.2 The S51 fix — 1 file, pure additions (+39 lines, 0 removed)
+
+`Client/Camara de OM.client.luau` → "v5 · S51":
+- `STILL_CAMERA_TAGS = { dante = true }` + `isStillCameraCharacter(char)`
+  (line 232/236): true if attribute `PCStillCamera` or any listed tag.
+- `getActualHead` (line 251): the still-camera check runs FIRST, WITHOUT the
+  per-character cache (the morph swaps tags on the SAME character instance —
+  a cached head would serve the previous character's head after a re-morph).
+  Still-camera characters return nil → line 538 falls to the fixed origin
+  `root.Position + (0, 1.8, 0)` (the existing stable fallback) → the camera
+  stays still (moves only with the root).
+- Future PursuitCore characters: add their tag to STILL_CAMERA_TAGS or set
+  the `PCStillCamera` attribute from their morph — no further edits needed.
+- Load-time print `[OM-CAM] Camara de OM v5 (S51) cargada...` (line 653) for
+  install verification in F9 (the file previously had no build marker).
+- TD characters: byte-for-byte the same behaviour as before (head-follow).
+
+### 22.3 Verification performed (scripts/test_s51.py — 30/30 green)
+
+- Real `luau-compile` on the camera file (exit 0). `luau-analyze
+  --mode=nonstrict`: only the PRE-EXISTING LocalShadow warning
+  ('abilities', original code) — no new diagnostics.
+- Line anchors for every addition + the untouched original head logic
+  (cachedHead scan, fallback Head, cameraOrigin line).
+- Diff shape: `git diff origin/main -- "Client/Camara de OM.client.luau"`
+  = +39 / -0 (pure additions; nothing original removed or altered).
+- scripts/test_s50.py still 113/113 (DanteAnimator/DanteMovementDebug
+  untouched this session — S50 stands).
+- NOT verifiable here: the in-game feel. Guide check: morph Dante on an OM
+  map and walk — camera stable; TD character unchanged.
+
+### 22.4 S51 delivery (zip — only modified/created files)
+
+- Client/Camara de OM.client.luau (v5 · S51) — installs into
+  StarterPlayer > StarterPlayerScripts (DIFFERENT folder from the Dante
+  scripts' StarterGui > client; the guide flags this).
+- GUIA_INSTALACION_S51.md (NEW) + CACHE.md + LEARNING.md (docs).
+- NOT in the zip (already delivered in S50): DanteAnimator.client.luau,
+  DanteMovementDebug.client.luau.
+
+### 22.5 Repo state note
+
+The owner pushed commit `2c3b441` = my S49 delivery scripts + model-card-era
+docs (verified: nothing of her own in it). The local working tree still
+carries the S50 versions of DanteAnimator/DanteMovementDebug (installed by
+her from the S50 zip) — those stay ahead of origin/main until she pushes
+them together with S51.

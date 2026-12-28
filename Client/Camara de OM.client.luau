@@ -50,6 +50,18 @@
 --        llamadas a deactivateShiftLock() en 14 scripts de habilidad, sin
 --        tocarlos) y (b) deteccion del flanco en el render loop. Bloquear
 --        Y desbloquear JAMAS mueven la camara.
+--   [F7] (v5 · S51) PURSUITCORE: CAMARA QUIETA PARA DANTE (y los siguientes
+--        de PursuitCore). El origen de la orbita era la CABEZA del
+--        personaje; con Dante esa cabeza es la del avatar invisible, que el
+--        animator del juego anima con las animaciones de Dante -> la camara
+--        subia y bajaba con cada movimiento de cabeza (temblor arriba/
+--        abajo). Los TD no lo sufren (usan su pieza "head" propia). Ahora
+--        los personajes de STILL_CAMERA_TAGS (dante; futuros de PursuitCore)
+--        o con atributo PCStillCamera=true no exponen cabeza: la orbita
+--        sale de un punto FIJO sobre la raiz (el mismo respaldo estable que
+--        ya usaba el original al girar/saltar). Comprobado SIN cache: el
+--        morph cambia los tags del MISMO personaje y una cache por
+--        personaje devolveria la cabeza vieja tras des-morfar.
 --==============================================================================
 
 local Players = game:GetService("Players")
@@ -213,10 +225,35 @@ end
 -- ============================================================
 -- CACHÉ DE HEAD
 -- ============================================================
+-- [F7 · S51] Personajes PursuitCore con CAMARA QUIETA: no exponen cabeza
+-- (la orbita sale de la raiz, sin seguir ningun hueso animado). Para
+-- anadir a un futuro personaje de PursuitCore: pon su tag en
+-- STILL_CAMERA_TAGS, o marca el atributo PCStillCamera=true en su morph.
+local STILL_CAMERA_TAGS = {
+	dante = true, -- [PURSUITCORE] Dante: camara quieta (no sigue la cabeza)
+}
+
+local function isStillCameraCharacter(char: Model): boolean
+	if char:GetAttribute("PCStillCamera") == true then
+		return true
+	end
+	for tag in pairs(STILL_CAMERA_TAGS) do
+		if char:HasTag(tag) then
+			return true
+		end
+	end
+	return false
+end
+
 local lastCharacter = nil
 local cachedHead = nil
 
 local function getActualHead(char: Model): BasePart?
+	-- [F7 · S51] Comprobacion SIN cache (el morph cambia los tags del MISMO
+	-- personaje: una cache devolveria la cabeza del personaje anterior).
+	if isStillCameraCharacter(char) then
+		return nil
+	end
 	if char == lastCharacter and cachedHead then
 		return cachedHead
 	end
@@ -612,3 +649,5 @@ player.CharacterAdded:Connect(function()
 		isLocked = false
 	end
 end)
+
+print("[OM-CAM] Camara de OM v5 (S51) cargada: PursuitCore (dante) = camara QUIETA, sin seguir la cabeza. TD: igual que siempre (siguen su pieza head).")

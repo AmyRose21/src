@@ -1435,7 +1435,10 @@ local dataTable = {
                         dead = { 90560338106849 },
                         stunned = { 114242084724321 }, -- generico del juego
                         hallucinating = { 75783412643676 } -- generico del juego
-                        -- NOTA: SprintJump (130153371373870) se usa desde el Animate del rig (salto corriendo)
+                        -- [S46] SprintJump: al saltar corriendo, el DanteAnimate del rig usa
+                        -- la animacion "jump" de esta misma entrada. Si subes una
+                        -- animacion propia de salto-corriendo, añade aqui la clave:
+                        -- sprintJump = { ID }, (el rig la toma solo, sin tocar mas nada).
                 }
         },
 

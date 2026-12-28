@@ -1180,3 +1180,138 @@ closed a real secondary hole (stuns leaving JumpPower 0 forever).
 - Verification: scripts/apply_s45.py (12 S45 markers + 7 S44 no-regression
   markers, all green) + check_luau.py balance OK on the 3 files + region
   re-reads of every edit.
+
+## 16. SESSION 46 (2026-12-28) — S46: DANTE ANIMATIONS — the T-pose root cause & fix
+
+### 16.1 User report & repo update
+
+"Puedes arreglar las animaciones de dante? Les coloque las animaciones a su
+datastorage y aun sigue en pose T todavia. (son las animaciones correctas yo
+las subi." — user pushed commit 53ef24c "Update dataStorage.luau" (their
+first-ever own code edit): replaced the dante animation entry in
+`dataTable.animations.dante` (StarterGui/client/dataStorage.luau) with
+THEIR OWN re-uploaded animation ids: idle 114242084724321 (×3), walk
+119704731157430 (×3), run 73157125998404 (×4), jump 103691164485421, fall
+130153371373870, land 0, dead 90560338106849, stunned 114242084724321
+(their idle); downed/crawl/grabbed/hallucinating left as before. Also
+pushed S41–S45 sessions to GitHub (their origin/main = their live game,
+including a restructure: the old `Workspace/characters/dante` stub folder
+became `ReplicatedStorage/dummies/selection/dante dummy`, and
+`Workspace/characters/Dante/DanteAnimate.client.luau` (the S40 file) was
+deleted from the repo — in Studio the rig + DanteAnimate live in
+**ServerStorage.characters.Dante**, which Rojo does not export, so the
+repo cannot see the rig).
+
+### 16.2 Root cause of the eternal T-pose (definitive)
+
+The visible Dante body (DanteRig, nested in the invisible proxy) is
+animated ONLY by the LocalScript `DanteAnimate` inside the rig — the
+game's own animator (StarterGui/client/animator/init.luau) builds tracks
+on the PROXY humanoid's Animator (invisible for Dante). DanteAnimate v1
+(S40) sourced ids from: (1) the rig's Animate_Drawers (the PursuitCore
+dump Animate = FOREIGN ids), (2) drawers under the script, (3) hardcoded
+DEFAULT_IDS — all PursuitCore originals. Roblox only plays animations
+owned by the game owner (or shared by them) → every candidate id belongs
+to the PursuitCore owner → LoadAnimation "succeeds" but the track stays
+at Length 0 forever → nothing ever plays → T-pose since day one. The
+user's dataStorage edit was the right idea but NO code path read
+`animations.dante` for the rig (the animator reads it for the invisible
+proxy only).
+
+### 16.3 Fix (4 files — physics/jump systems untouched, verified identical to origin/main)
+
+1. `Workspace/characters/Dante/DanteAnimate.client.luau` — FULL REWRITE
+   (v2 · S46; delivered as the paste-into-rig file, same as S40 flow):
+   - ID SOURCES per state, priority order: (1) client dataStorage
+     `animations.dante` (reads via PlayerGui.client.dataStorage module,
+     pcall-protected, retry up to 15 s in the 10 Hz loop for late
+     discovery, full candidate rebuild when found); (2) drawers
+     (Animate_Drawers / Animate / script children, incl. SprintJump/dead
+     aliases); (3) DEFAULT_IDS — now the USER'S OWN uploaded ids
+     (idle 114242084724321, walk 119704731157430, run 73157125998404,
+     jump 103691164485421, fall 130153371373870, die 90560338106849,
+     stunned=idle, grabbed 104708347226899 game-generic; downed 140045885855455
+     + crawl 71615767369070 still PursuitCore-old, documented).
+   - KEY MAPPING from dataStorage: idle/walk/run/jump/fall[1] → same
+     states; downed[1] → downed, downed[2] → crawl; dead[1] → die;
+     stunned[1] → stunned, grabbed[1] → grabbed (NEW states, were idle);
+     OPTIONAL key `sprintJump = { ID }` (else jump plays for sprint-jump;
+     the user's old NOTE wrongly suggested reusing the fall id —
+     documented instead as the optional key).
+   - DEAD-ID VALIDATION: LoadAnimation on a foreign id returns a track
+     stuck at Length 0. At t≈2.5 s and t≈6 s (and after any rebuild) each
+     state's track is re-checked: Length 0 → hot-swap to the first
+     candidate with Length > 0 (warns with the dead id and the
+     replacement); if NO candidate is alive → the state falls back to a
+     live sibling (FALLBACK_STATE chain: sprintJump→jump, crawl→downed→
+     idle, run→walk, ... — NEVER T-pose) and the console says exactly
+     which animation to re-upload and where to put the new id.
+   - Startup print `[DANTE-ANIMATE] S46 activo. <state>:<source>, ...`
+     (source = dataStorage | cajon | default); rig attributes:
+     `DanteAnimateBuild="S46"` (install check) + `DanteAnimState`
+     (existing, panel reads it). Loose mode (selection dummy) unchanged:
+     idle only. Cleanup on Destroying unchanged.
+2. `StarterGui/client/animator/animationTables.luau` — SHARED file, 2-line
+   guard (the ONLY shared-game edit this session, pattern copied from the
+   file's own SUPER_IDS convention): mainAnimations.land and
+   carryAnimations.land now use
+   `(subAnimationsAssets.land[1] ~= 0 and subAnimationsAssets.land[1]) or 123297577549073`
+   — the user's `land = { 0 }` would otherwise produce a dead/id-0 land
+   track that everything touching mainAnimations.land (stopAllLandingAnimations,
+   whenLanded) could trip over. 0 → game-generic land. No effect on any
+   other character (their land[1] ≠ 0).
+3. `StarterGui/client/dataStorage.luau` — base = the USER'S version from
+   origin/main (their animation ids intact, byte-verified); only the
+   SprintJump NOTE comment replaced with accurate docs for the optional
+   `sprintJump = { ID }` key.
+4. `StarterGui/client/DanteMovementDebug.client.luau` → v7 · S46:
+   SCRIPT_BUILD="S46"; panel "Anim" row now shows
+   `<state> · <DanteAnimateBuild>`; alerts "SIN ANIMADOR" (no DanteAnimate
+   child inside the rig) and "DanteAnimate VIEJO (S40...)" (running but no
+   build attribute); build cross-check is now TOLERANT: morphs /
+   debug-servidor are valid from S45 up (S46 changes no physics — an
+   S46-only client with S45 server files is a CORRECT install; only
+   <S45 or nil alerts).
+
+### 16.4 State of the pending jump_blocked bug
+
+Not forgotten, NOT touched: S45's conclusion (fix never installed) plus
+the user's push proves S45 IS now installed (S45 files in origin/main).
+The user's current report is about animations only; jump rescue/UseJumpPower/
+rig-neutralization code verified intact by test_s46.py no-regression
+markers. If jump_blocked still reproduces on S45, its RESCATE INSUFICIENTE
+follow-up output (S44) is the next diagnostic.
+
+### 16.5 Verification performed (scripts/test_s46.py — 61/61 green)
+
+- check_luau balance (blocks/parens/strings) on all 4 files.
+- DanteAnimate v2: BUILD S46, attribute published, reads
+  dataStorage.animations.dante, pcall require, Length>0 validation,
+  FALLBACK_STATE, stunned/grabbed states, 2.5s/6s revalidation, 15 s
+  dataStorage retry, DanteAnimState kept, drawers kept, user's ids as
+  defaults, exactly 2 "[VIEJA PursuitCore]" marks, touches NO physics
+  (no JumpPower/WalkSpeed/SetStateEnabled writes).
+- animationTables: guard present exactly 2×, SUPER_IDS pattern intact.
+- dataStorage: all 10 of the user's edited ids byte-verified present;
+  land = { 0 } preserved; S41-v3 marker + auto-report preserved.
+- DanteMovementDebug: S46 build, animator checks, tolerant cross-check,
+  all S42–S45 jump/mobility markers intact.
+- morphs.server.luau / DanteDebug.server.luau / animator/init.luau
+  verified BYTE-IDENTICAL to origin/main (physics untouched).
+
+### 16.6 S46 delivery (zip — only modified/created files)
+
+- Workspace/characters/Dante/DanteAnimate.client.luau (v2 · S46 — paste
+  into the rig in ServerStorage.characters.Dante; optional: also into
+  the "dante dummy" for the selection preview)
+- StarterGui/client/animator/animationTables.luau (land=0 guard)
+- StarterGui/client/dataStorage.luau (user's ids + fixed sprintJump note)
+- StarterGui/client/DanteMovementDebug.client.luau (v7 · S46)
+- GUIA_INSTALACION_S46.md + CACHE.md + LEARNING.md (docs, always included)
+
+USER INSTALL CHECK: morph to Dante → console MUST print
+"[DANTE-ANIMATE] S46 activo. idle:dataStorage, ..." and the panel "Anim"
+row MUST show "· S46". "SIN ANIMADOR" in the panel = the script was not
+pasted INSIDE the rig. "MUERTA(...)" lines name the ids to re-upload
+(known: downed 140045885855455 / crawl 71615767369070 are still
+PursuitCore's; Dante uses a sibling animation meanwhile — never T-pose).

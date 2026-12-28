@@ -94,7 +94,11 @@ local PREFIX = "[DANTE-DEBUG]"
 -- dice otra cosa que "S45", el script instalado en Studio es una version
 -- VIEJA y el fix del salto NO esta corriendo (S43 y S44 se reportaron
 -- rotos mientras el script nuevo nunca llego a ejecutarse).
-local SCRIPT_BUILD = "S45"
+-- [S46] ANIMACIONES: este debug sube a S46 pero morphs y debug-servidor
+-- siguen siendo validos desde S45 (no cambio nada de salto/movilidad).
+-- La fila "Anim" ahora muestra el build del DanteAnimate del rig y avisa
+-- si falta (pose T) o si es la version vieja S40 (no lee el dataStorage).
+local SCRIPT_BUILD = "S46"
 
 local connections = {}
 local heartbeatConn = nil
@@ -347,10 +351,18 @@ local function startMonitoring(character)
         -- viejos y los guardianes correspondientes NO estan corriendo.
         local morphsBuild = Workspace:GetAttribute("DanteMorphsBuild")
         local svDebugBuild = Workspace:GetAttribute("DanteDebugSvBuild")
-        log("BUILD " .. SCRIPT_BUILD .. " ACTIVO (cliente). Si esta linea no aparece al morfar a Dante, el DanteMovementDebug instalado es una version VIEJA: reemplazalo por el del zip S45.")
-        if morphsBuild ~= SCRIPT_BUILD or svDebugBuild ~= SCRIPT_BUILD then
+        log("BUILD " .. SCRIPT_BUILD .. " ACTIVO (cliente). Si esta linea no aparece al morfar a Dante, el DanteMovementDebug instalado es una version VIEJA: reemplazalo por el del zip S46.")
+        -- [S46] S46 solo cambia ANIMACIONES (DanteAnimate + animator del juego);
+        -- los fixes de salto/movilidad viven en morphs y debug-servidor desde
+        -- S45: se alerta solo si son MAS VIEJOS que S45 o no reportan build.
+        local function buildNumber(value)
+                return tonumber(string.match(tostring(value or ""), "S(%d+)"))
+        end
+        local morphsNum = buildNumber(morphsBuild)
+        local svDebugNum = buildNumber(svDebugBuild)
+        if morphsNum == nil or morphsNum < 45 or svDebugNum == nil or svDebugNum < 45 then
                 alert(string.format(
-                        "INSTALACION INCOMPLETA: cliente %s, morphs %s, debug-servidor %s (nil = archivo viejo sin reemplazar). Reemplaza LOS 3 scripts del zip S45 en sus rutas; con archivos mezclados hay fixes (S43/S44) que no estan corriendo.",
+                        "INSTALACION INCOMPLETA: cliente %s, morphs %s, debug-servidor %s (nil = archivo viejo sin reemplazar). Los fixes de salto/movilidad (S43-S45) NO estan corriendo: reemplaza los scripts del zip en sus rutas (morphs y debug-servidor minimo S45).",
                         SCRIPT_BUILD,
                         tostring(morphsBuild),
                         tostring(svDebugBuild)
@@ -830,6 +842,7 @@ local function startMonitoring(character)
         local stuckAccumulator = 0
         local lowWalkTicks = 0
         local lastDefaseAlert = 0
+        local lastAnimatorAlert = 0
         local panelAccumulator = 0
         heartbeatConn = RunService.Heartbeat:Connect(function(deltaTime)
                 if not character.Parent or not humanoid.Parent or not hrp.Parent then
@@ -1022,8 +1035,27 @@ local function startMonitoring(character)
                         latest.rigOffset = "SIN RIG"
                 end
 
+                -- [S46] fila Anim: estado + build del DanteAnimate del rig. Si el
+                -- rig no trae el script dentro (ServerStorage.characters.Dante),
+                -- el cuerpo visible queda en pose T para siempre.
+                local animatorChild = rigRef and rigRef:FindFirstChild("DanteAnimate")
+                local animBuild = rigRef and rigRef:GetAttribute("DanteAnimateBuild")
                 local animState = rigRef and rigRef:GetAttribute("DanteAnimState")
-                latest.anim = animState or "-"
+                if rigRef and not animatorChild then
+                        latest.anim = "SIN ANIMADOR"
+                        if os.clock() - lastAnimatorAlert > 10 then
+                                lastAnimatorAlert = os.clock()
+                                alert("SIN ANIMADOR: el rig de Dante no tiene el script 'DanteAnimate' dentro (pegarlo como hijo del rig en ServerStorage.characters.Dante, zip S46) -> cuerpo en pose T.")
+                        end
+                elseif animState then
+                        latest.anim = animState .. " · " .. tostring(animBuild or "S40 viejo")
+                        if animBuild == nil and os.clock() - lastAnimatorAlert > 10 then
+                                lastAnimatorAlert = os.clock()
+                                alert("DanteAnimate VIEJO (S40, no lee el dataStorage): reemplazalo por el del zip S46 o Dante seguira en pose T.")
+                        end
+                else
+                        latest.anim = "-"
+                end
                 if animState then
                         local mismatch = nil
                         if moving and hSpeed > 5 and animState == "idle" then

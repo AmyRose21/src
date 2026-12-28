@@ -461,3 +461,48 @@
   banner), StarterGui/client/DanteMovementDebug.client.luau (v6: SCRIPT_BUILD
   + header + banner + crosscheck + rescue build). S44 jump-fix code paths
   verified intact by marker asserts. Shared TD files still untouched.
+
+## Session 46 — S46: Dante animations (T-pose)
+
+- **BUG**: "Les coloque las animaciones a su datastorage y aun sigue en
+  pose T" — the user's FIRST own code edit (commit 53ef24c) put their
+  re-uploaded animation ids into `dataTable.animations.dante` of
+  StarterGui/client/dataStorage.luau, correctly. Dante still T-posed.
+- **ROOT CAUSE**: animation ASSET OWNERSHIP. Roblox only plays animations
+  owned by the game's owner; the PursuitCore originals (dump drawers +
+  S40 DEFAULT_IDS) belong to ANOTHER owner → LoadAnimation returns a
+  track stuck at Length 0 → the rig never animates → T-pose since S40.
+  The user's dataStorage edit was right, but DanteAnimate v1 never read
+  that table (and the game's animator plays on the invisible proxy).
+- **FIX**: DanteAnimate v2 (S46) reads `animations.dante` from the client
+  dataStorage module (pcall + 15 s retry + rebuild), priority
+  dataStorage > drawers > defaults; per-state candidate lists;
+  async Length-0 validation at 2.5 s/6 s with hot-swap to the next live
+  candidate; sibling-state fallback chain (never T-pose); new stunned/
+  grabbed states; optional `sprintJump = { ID }` key. Defaults replaced
+  with the user's own ids. Panel row "Anim" shows the animator build and
+  alerts on missing/old (S40) DanteAnimate.
+- **LESSONS**: (a) animation ids are OWNER-LOCKED — any ported character
+  set will T-pose unless every id is re-uploaded by the game owner;
+  (b) `LoadAnimation` on a foreign id does NOT error synchronously — it
+  returns a Length-0 track, so "loaded" ≠ "will play": always validate
+  `track.Length > 0` after a delay; (c) when the user edits code/data
+  themselves (their commit!), FETCH FIRST — origin/main is their live
+  game and may contain their intent + my past deliveries (this session:
+  adopted their dataStorage and the S41–S45 pushes as the base); (d) the
+  S45 tolerant cross-check (files valid from S45 up) keeps stale-file
+  detection while allowing per-feature version skew; (e) one-line shared
+  guards that copy a file's OWN existing convention (SUPER_IDS `~= 0 and
+  X or Y`) are the safest way to protect user data edits (`land = 0`)
+  without touching shared behavior.
+- **KNOWN LEFTOVERS (by design)**: downed 140045885855455 / crawl
+  71615767369070 are still PursuitCore-owned → will be reported MUERTA by
+  the validator and replaced by sibling animations until the user
+  re-uploads them (documented in GUIA_S46 + console warns). Jump/mobility
+  systems untouched and verified byte-identical to origin/main.
+- Files touched: Workspace/characters/Dante/DanteAnimate.client.luau
+  (full rewrite v2 · S46), StarterGui/client/animator/animationTables.luau
+  (land=0 guard ×2), StarterGui/client/dataStorage.luau (user's base +
+  note fix), StarterGui/client/DanteMovementDebug.client.luau (v7 · S46).
+  Verification: scripts/test_s46.py — 61/61 green (balance + content +
+  no-regression vs origin/main).

@@ -339,16 +339,45 @@ local function buildSessionCandidates(session)
 end
 
 -- ---------------------------------------------------------------- tracks ----
--- [S54] Prioridad y bucle de la pista de un estado. Los estados de habilidad
--- sostenidos (punteria/salto) van en bucle aunque el asset no lo diga; el
--- resto conserva el bucle de su asset (parada/caminar/correr en bucle,
--- salto/impacto de un solo pase).
+local ABILITY_STATE_SET = {}
+for _, name in ipairs(ABILITY_STATES) do
+        ABILITY_STATE_SET[name] = true
+end
+
+-- Prioridad de un estado NORMAL (desde S47). Los estados de habilidad NO se
+-- tocan aqui: se configuran en refreshAbilityTracks, cuando ya se sabe si la
+-- pista es exclusiva del estado o una compartida.
 local function applyTrackSettings(session, state: string, track)
+        if ABILITY_STATE_SET[state] then
+                return
+        end
         track.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
-        for _, name in ipairs(ABILITY_STATES) do
-                if name == state then
-                        track.Looped = (ABILITY_LOOPED[state] == true)
-                        return
+end
+
+-- [S54 · FIX 2 · POSE T] Una pista puede estar COMPARTIDA: la misma id en dos
+-- estados, o un estado de habilidad sin id viva al que validateTracks le presta
+-- la de un hermano (idle / jump). Las pistas de habilidad solo reciben su
+-- prioridad y su bucle cuando son EXCLUSIVAS del estado; una compartida nunca
+-- se toca. Antes el hermano "idle" recibia Looped=false (por un override
+-- resuelto a hermano, o por un tajo superpuesto) y, al terminar su ciclo de
+-- parada, el cuerpo quedaba en pose T para siempre.
+local function refreshAbilityTracks(session)
+        local owners = {} -- [track] = cuantos estados la usan
+        for _, state in ipairs(STATE_KEYS) do
+                local t = session.tracks[state]
+                if t then
+                        owners[t] = (owners[t] or 0) + 1
+                end
+        end
+        session.exclusive = {}
+        for _, state in ipairs(ABILITY_STATES) do
+                local t = session.tracks[state]
+                local exclusive = t ~= nil and owners[t] == 1
+                session.exclusive[state] = exclusive
+                if t and exclusive then
+                        t.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+                        -- sostenidos (punteria / salto) en bucle aunque el asset no lo diga
+                        t.Looped = (ABILITY_LOOPED[state] == true)
                 end
         end
 end
@@ -389,6 +418,7 @@ local function pickTracks(session)
                         end
                 end
         end
+        refreshAbilityTracks(session) -- [S54] tras el reparto: ¿exclusiva o compartida?
 end
 
 local function stateHasLiveTrack(session, state: string): boolean
@@ -467,6 +497,7 @@ local function validateTracks(session): boolean
                         end
                 end
         end
+        refreshAbilityTracks(session) -- [S54] tras prestar hermanos: exclusividad actualizada
 
         return next(changed) ~= nil
 end
@@ -824,15 +855,18 @@ end
 local function playOverlay(session, name: string)
         session.rig:SetAttribute("DanteAnimOverlay", nil) -- re-armar: el proximo disparo vuelve a saltar
         local t = session.tracks[name]
-        if not t or t.Length == 0 then
+        -- [S54 · FIX 2] sin id propia viva, o con la pista prestada de un hermano
+        -- (compartida): nada que superponer; la locomocion sigue y la pista del
+        -- hermano NO se toca (era la causa de la pose T al terminar el idle)
+        if not t or t.Length == 0 or not session.exclusive[name] then
                 return -- sin id publicada: el golpe sale sin animacion propia
         end
         if t == session.currentTrack then
-                return -- es la misma pista que ya suena (hermano): nada que superponer
+                return -- es la misma pista que ya suena: nada que superponer
         end
         stopOverlay(session)
         t.Priority = Enum.AnimationPriority.Action4
-        t.Looped = false
+        t.Looped = false -- un solo pase (pista exclusiva del estado)
         session.overlayTrack = t
         t:Play(0.1, 1)
         session.overlayConn = t.Stopped:Connect(function()
@@ -849,9 +883,10 @@ end
 -- rig.DanteAnimOverride = estado de habilidad | nil
 local function onOverrideAttribute(session, name: any)
         if name == nil or name == "" then
-                if session.overrideRequested and ABILITY_LOOPED[session.overrideRequested] and session.currentTrack then
-                        session.currentTrack.Looped = false
-                end
+                -- [S54 · FIX 2] NO se restaura ningun Looped aqui: la pista que sonaba
+                -- puede ser un hermano prestado (idle/jump) y tocarla rompia su bucle
+                -- natural (pose T al terminar el idle). Las exclusivas de habilidad
+                -- conservan el bucle que les puso refreshAbilityTracks.
                 session.override = nil
                 session.overrideRequested = nil
                 session.currentState = nil -- fuerza la re-evaluacion en el proximo tick
@@ -942,6 +977,7 @@ local function startSession(rig: Model, label: string)
                 jumpKind = nil, -- [S50] siempre "jump" mientras ese salto dure
                 override = nil, -- [S54] estado de habilidad que manda (resolved)
                 overrideRequested = nil, -- [S54] nombre pedido por la habilidad
+                exclusive = {}, -- [S54] estado de habilidad -> su pista no la usa ningun otro estado
                 overlayTrack = nil, -- [S54] capa swing1/swing2
                 overlayConn = nil,
                 attrConns = {}, -- [S54] listeners de atributos del rig

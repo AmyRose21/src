@@ -9,8 +9,17 @@
 > StarterGui/client/abilities/abilityBasics/dante/{init,quickSwing,wingbeat};
 > the rig's "Hurtbox" becomes TD's "collision" at morph time (morphs
 > validatePursuitCoreHurtbox) so every TD hit detector can hit Dante.
-> Behaviour bench on the real sources: 321/321 green. See §24. Studio
-> TODOs for the owner: publish 5 animations + 2 icons (ids in dataStorage).
+> Behaviour bench on the real sources: 369/369 green (incl. the REAL router +
+> shortcuts wiring, group H; PROVEN to fail on the previous code). FIX 1 after
+> the owner's screenshot: the first zip carried a DEAD wiring ("[Abilities]
+> Nativa sin cablear" on every press) — dante/init resolves its children from
+> its own `script` (§24.9-7). FIX 2 + FIX 3 after her second report: (a) pose T
+> once the idle cycle ended — S54 wrote `Looped=false` on a SHARED track (the
+> idle sibling); (b) Wingbeat died in ~0.07 s — the dump waits 0.1 s after the
+> launch before the flight loop (not ported). NOTE: the owner committed the
+> FIRST zip to the repo (origin/main `28c8a9a`) and published the 5 animation
+> ids in dataStorage (NEVER overwrite that file). See §24. Remaining Studio
+> TODO: icons only.
 > Previous: Session 53 — PART 2 ARCHITECTURE DECISION
 > (analysis only, no code): native slots via setupAbilitySlot + logic in NEW
 > files; Dante's skills do NOT ride the thief/loadout pool. See §23. Previous:
@@ -2133,7 +2142,8 @@ changes while working).
   confirm = MouseButton1 / R2 / mobile tap after a 0.5 s grace; ends on
   health drop or StunTime > 0 → `MightAswellJump:FireServer(false,"Cancel")`
   (cd 10). Confirmed: WingbeatLeap anim (stopped at 5 s), BodyVelocity =
-  Direction*80 + (0,20,0), MaxForce 50000, AutoRotate off, `FireServer(true)`;
+  Direction*80 + (0,20,0), MaxForce 50000, AutoRotate off, `FireServer(true)`,
+  **`task.wait(0.1)`** (the body rises ~2 studs with the +20 intact), THEN the
   flight loop (0.05 s): velocity Y -= 15; ends when the ground ray
   (-(1+HipHeight), excludes characters) hits or FloorMaterial ≠ Air for 15
   frames (sticky flag, exactly as in the dump); 0.5 s grace after a hit;
@@ -2156,9 +2166,9 @@ changes while working).
 | file | type | lines | role |
 |---|---|---|---|
 | `Server/game/abilities/dante.luau` | [m] | 513 | server: cooldowns, validation of client hits, stuns via `stunning.ApplyStun`, iframes, flight watchdog, server→client messages |
-| `StarterGui/client/abilities/abilityBasics/dante/init.luau` | [m] | 72 | `setDanteVariables(hud, displayPlayers, character, stats, humanoid, hrp, remote, dataStorage, shortcuts, script, collectionService)`: buttons, `cooldownPairs`, `shared.wingbeatActive`, requires the two children, `setAbilityCooldowns` |
+| `StarterGui/client/abilities/abilityBasics/dante/init.luau` | [m] | 82 | `setDanteVariables(hud, displayPlayers, character, stats, humanoid, hrp, _, shortcuts, _, collectionService)`: buttons, `cooldownPairs`, `shared.wingbeatActive`, `require(script.quickSwing)` / `require(script.wingbeat)`, `setAbilityCooldowns(..., script, nil)` — children resolve from the module's OWN `script` (FIX 1, 24.9-7); position 10 is ignored |
 | `.../dante/quickSwing.luau` | [m] | 118 | E press → `danteQuickSwing`(n) + 15-frame box scan → `danteQuickSwingHit`(target); `cancelQuickSwing` |
-| `.../dante/wingbeat.luau` | [m] | 396 | Q press → aim loop → `danteWingbeatJump` → BodyVelocity flight + box reports → `danteWingbeatLand`; listens `danteWingbeatHit`/`danteWingbeatEnd`; `cancelWingbeat`, `getPhase` |
+| `.../dante/wingbeat.luau` | [m] | 411 | Q press → aim loop → `danteWingbeatJump` → BodyVelocity flight + box reports → `danteWingbeatLand`; listens `danteWingbeatHit`/`danteWingbeatEnd`; `cancelWingbeat`, `getPhase` |
 
 ### 24.4 Shared files modified (minimal edits; 9 tracked files, +395/−29)
 
@@ -2177,12 +2187,13 @@ changes while working).
   `setupAbilitySlot("dante","Slot1","quickSwing","E","ButtonX","danteQuickSwing")`
   / `("dante","Slot2","wingbeat","Q","ButtonB","danteWingbeat")` (keys of the
   original; the L panel can personalise on top, §23).
-- `StarterGui/client/abilities/abilityBasics/init.luau`: 39-44 router branch
+- `StarterGui/client/abilities/abilityBasics/init.luau`: 39-47 router branch
   `if v4 == "dante"` → `shortcuts.setShortcuts(..., nil torso, ...)` (its 6th
   and 12th params are `_`, torso unused) + `require(script.dante).
-  setDanteVariables(v25, v1, v6, v2, v7, v8, v24, v10, shortcuts, script, v20)`
-  then `return` — BEFORE `v9.torso:WaitForChild("torso")` (nil → error on
-  Dante). Arguments verified against the real chain
+  setDanteVariables(v25, v1, v6, v2, v7, v8, v24, v10, shortcuts, script.dante,
+  v20)` then `return` — BEFORE `v9.torso:WaitForChild("torso")` (nil → error
+  on Dante). Position 10 is now `script.dante` (the module ignores it and uses
+  its own `script`; FIX 1). Arguments verified against the real chain
   `init.client.luau → setAbilities(v1..v42) → setAbilityBasics(...)`:
   HUD / displayPlayers / character / stats / Humanoid / HRP / abilities remote /
   dataStorage / shortcuts / script / CollectionService.
@@ -2193,7 +2204,7 @@ changes while working).
   "sin-hitbox")` + `[MORPHS][DANTE] [S54] …` print/warn; 779 attach log text.
 - `Server/game/misc/DanteDebug.server.luau`: `SCRIPT_BUILD = "S54"`, tolerant
   cross-check (`morphsNum == nil or < 45` → alert; S45+ accepted), banner text.
-- `StarterGui/client/DanteAnimator.client.luau` (S50 → S54, 1149 lines): see 24.7.
+- `StarterGui/client/DanteAnimator.client.luau` (S50 → S54, 1185 lines): see 24.7.
 - `StarterGui/client/healthbars/shortcuts.luau`: `dante = {"danteQuickSwing",
   "danteWingbeat", nil, UDim2.new(-0.03,0,0,0)}` (67).
 - `StarterGui/client/CharacterLoadoutGUI.client.luau`: 360
@@ -2247,7 +2258,21 @@ Ability modules never touch tracks. They write rig attributes:
 - `rig.DanteAnimOverride = "wingbeatPrepare" | "wingbeatLeap" | "wingbeatHit"` (full body; nil = release). Death/downed/stun/grab still win over it.
 - `rig.DanteAnimOverlay = "swing1" | "swing2"` (one-shot layer, priority Action4; the animator resets the attribute to nil to re-arm).
 - Ids: `dataStorage.animations.dante` with the SAME key names (dataStorage.luau 1448-1452, all `{0}` until the owner publishes). No live id → live sibling: wingbeatLeap → `jump`, the others → `idle` (never T-pose). An id that loads but is dead (Length 0) → sibling too (validateTracks).
-- Animator line index: 88 BUILD "S54"; 125-132 `ABILITY_STATES`/`ABILITY_LOOPED` (prepare + leap looped); 346 `applyTrackSettings` (priority, loop); 523 `stopOverlay`; 535 `setCurrentState` (override guard + overlay cut on die/downed/crawl/stunned/grabbed); 798 heartbeat re-plays looped override tracks; 807 `resolveAbilityState`; 824 `playOverlay`; 850 `onOverrideAttribute`; 1028/1034 attribute listeners (cleaned in `stopSession` via `attrConns`).
+- Animator rules (after FIX 2): ability tracks get priority + loop ONLY when they
+  are EXCLUSIVE to their state (`session.exclusive[state]`, computed by
+  `refreshAbilityTracks` after every `pickTracks`/`validateTracks`); a track that
+  any other state also uses (same id, or a state whose dead/missing id makes
+  `validateTracks` lend a sibling) is never touched, never overlaid; no loop
+  flag is ever reset. S50 never touched `Looped` at all — keep it that way
+  for normal states.
+- Animator line index: 88 BUILD "S54"; 125-132 `ABILITY_STATES`/`ABILITY_LOOPED`
+  (prepare + leap looped); 342 `ABILITY_STATE_SET`; 350 `applyTrackSettings`
+  (priority, NORMAL states only); 364 `refreshAbilityTracks`; 407 `pickTracks`;
+  443 `validateTracks`; 566 `setCurrentState` (override guard + overlay cut on
+  die/downed/crawl/stunned/grabbed); 829 heartbeat re-plays looped override
+  tracks; 855 `playOverlay` (exclusive tracks only); 884 `onOverrideAttribute`
+  (no Looped reset); 980 session field `exclusive`; 1064/1070 attribute
+  listeners (cleaned in `stopSession` via `attrConns`).
 
 ### 24.8 Hurtbox → TD hitbox (`validatePursuitCoreHurtbox`, morphs 243-281)
 
@@ -2282,13 +2307,66 @@ Ability modules never touch tracks. They write rig attributes:
    does NOT animate Dante — §5.5, §9 flight note, §12.6 corrected).
 6. Unused locals/constants removed; `luau-analyze` clean apart from Roblox
    type noise (no Roblox definitions in the CLI).
+7. **DEAD WIRING SHIPPED IN THE FIRST S54 ZIP (found by the owner's Output
+   screenshot: `[Abilities] Nativa sin cablear: quickSwing / wingbeat` on every
+   press and nothing answered)**. Cause: `dante/init.luau` resolved its
+   children from its 10th argument, but the router passes ITS OWN `script`
+   there (`abilityBasics`, which has no `quickSwing`/`wingbeat` children) →
+   `require(nil)` raised at morph time (red "Unable to cast value to
+   Object") → `setQuickSwing`/`setWingbeat` never ran → the activation
+   functions were never registered → the dispatcher's diagnostic
+   (`abilities/init.luau` 297-307: `require(module)[ability]` is not a
+   function) fired on every key press. Why the bench missed it: groups A–F
+   executed the LEAF modules with hand-written arguments and group G only
+   checked strings — the WIRING module was never executed with the real router
+   contract. Fix: `require(script.quickSwing)`, `require(script.wingbeat)` and
+   `setAbilityCooldowns(..., script, nil)` — the module's OWN `script`, the
+   convention every other character uses (knuckles: `require(script.punch)`);
+   the router now passes `script.dante` in position 10 (ignored, explicit).
+   New group H executes the REAL router + REAL shortcuts (`setShortcuts`,
+   `setAbilityCooldowns`) + REAL dante/init + REAL leaves, the dispatcher's
+   press path, the framework cancel on stun/disable and the cooldown icon
+   flow; it also proves the fix works with the OLD router argument.
+8. **POSE T ONCE THE IDLE CYCLE ENDED (owner's second report).** Cause: S54
+   had added three `Looped` writes to DanteAnimator (S50 had none). When an
+   ability state has no live id (unpublished, still loading at tick 25/60, or
+   dead) `validateTracks` lends a live sibling (`swing1 → idle`,
+   `wingbeatPrepare → idle`, `wingbeatLeap → jump`); the override release and
+   the swing overlay then set `Looped = false` on whatever track was sounding
+   — the IDLE track → the idle played once and the body stayed in T-pose
+   forever. Fix (24.7 rules): `refreshAbilityTracks` = exclusivity gate; only
+   exclusive ability tracks are configured; shared ones are never touched or
+   overlaid; loop flags are never reset. Regressions: bench F16–F18 (fail on
+   the old animator).
+9. **WINGBEAT DIED IN ~0.07 s (owner: "acaba muy rápido").** Cause: the dump
+   waits `task.wait(0.1)` between `MightAswellJump:FireServer(true)` and the
+   flight loop; the port started the loop at once → the first `-15` cut
+   (20 → 5) happened while still on the ground → the body never rose → the
+   ground ray / FloorMaterial ended the flight in its first iterations. With
+   the hold the body rises ~2 studs in 0.1 s (apex ~2.3) and stays airborne
+   ~0.27 s (~22 studs) from flat ground — the original physics (longer from a
+   height; +100 bounce and 0.5 s grace after a hit). Fix: `LAUNCH_HOLD = 0.1`
+   (wingbeat.luau 53/279, session re-checked after it) and `hitScanStart`
+   measured from the jump message (original server 0.2 s). Why the bench
+   missed it: the mock workspace had NO ground (`Raycast` → nil), so the
+   flight never "landed"; D1 now integrates the logged velocities and
+   asserts apex/air time. Server side was already right: while the flight is
+   open the iframes loop + Quick Swing pin run until Land/Hit (the dump's
+   `WingbeatJump == true` until ground or hit).
+10. **Owner's upstream commit `28c8a9a`** = the FIRST zip verbatim + her
+    published animation ids (byte-compared file by file before integrating
+    with `git reset --mixed origin/main`; her `dataStorage.luau` kept). The
+    movement anticheat was checked for the flight: limits 160 horizontal /
+    150 ascent / 100 studs per sample — Wingbeat (80 / +20 / +100) never trips
+    it, even before the `flying` tag replicates.
 
 ### 24.10 Verification performed (rule 6)
 
 - **Behaviour bench on the REAL sources** (`scripts/run_s54_tests.py` in the
   session workspace; bundles harness `scripts/tests/s54_harness.luau` + the
   repo files + `scripts/tests/s54_tests.luau` because the Luau CLI has no
-  `io`): **321 checks, 0 failed, 0 runtime errors**. Groups: A server Quick
+  `io`): **369 checks, 0 failed, 0 runtime errors** (321 before FIX 1 + group H
+  = 30 + FIX 2/3 regressions = 18). Groups: H REAL wiring (see 24.9-7), A server Quick
   Swing (cooldowns, gates, hit validation, solo/support, iframes ownership),
   B server Wingbeat (start/cancel/flight/hit/land/interrupt/aim watchdog/
   flight limit/leave), C client quickSwing (scan box 4x5x6 @(0,0,−2), 15
@@ -2298,7 +2376,18 @@ Ability modules never touch tracks. They write rig attributes:
   ray, framework cancel, server end, 666-frame timeout), E Hurtbox validator
   (rename, weld, flags, idempotent, no-duplicate weld, nil cases), F
   DanteAnimator (override/siblings/looped re-play/death priority/overlay/
-  dead ids/no dataStorage), G static integration markers.
+  dead ids/no dataStorage), G static integration markers, H real wiring.
+  Harness additions for H: children indexed by name (`inst.ChildName`),
+  `ChildAdded`/`ChildRemoved`/`AttributeChanged` signals, engine defaults of
+  the Value classes (a NumberValue is 0 before parenting), `UDim2`, more
+  `Enum` groups; modules get `script` through `H.loadModule(path, { script =
+  <ModuleScript mock> })` and `require` returns the child's `stubValue`.
+- **The bench is PROVEN against the previous code** (`S54_REPO=<tree>
+  python3 scripts/run_s54_tests.py`): on `origin/main` (28c8a9a) it crashes in
+  group H at the dead wiring (`require(nil)`, like the game); with the FIX 1
+  wiring but the old wingbeat/animator, 8 checks fail at the exact sites
+  (D1 "first cut at +0.000 s / body clears 0.00 studs", F16–F18 "the idle track
+  KEEPS its loop").
 - Mocks mirror the real TD APIs that were read this session: `cooldowns`
   (10 Hz, existing → value update), `stunning.ApplyStun(target, dur, source,
   kb, key)` → `true` / `false[, "iframe"]`, `gui.changePlayerStats(player,
@@ -2311,10 +2400,12 @@ Ability modules never touch tracks. They write rig attributes:
 
 ### 24.11 Studio TODOs for the owner / open items
 
-1. Publish the 5 KeyframeSequences of `RBX_ANIMSAVES.dante` (swing1, swing2,
-   wingbeatprepare, wingbeatleap, wingbeathit) and put the ids in
-   `dataStorage.animations.dante` (same keys). Until then: sibling
-   animations (idle/jump) — everything works, no T-pose.
+1. ~~Publish the 5 animations~~ DONE by the owner (upstream `28c8a9a`,
+   `dataStorage.animations.dante`: swing1 125614243837947, swing2
+   102831718121320, wingbeatPrepare 82676677816660, wingbeatLeap 73677989351581,
+   wingbeatHit 83182412049801). That file is HERS now: never ship it again.
+   If an id does not load, the animator lends a sibling and says so in Output
+   (never T-pose since FIX 2).
 2. Icons `93128054651045` / `13456497554` are PursuitCore's own: if they do
    not render (private assets) upload your own and change them.
 3. `ALLOWED_SKILLS_PER_CHARACTER.dante = {"punch","block","speedBoost"}` is a
@@ -2324,7 +2415,10 @@ Ability modules never touch tracks. They write rig attributes:
    BodyVelocity flight vs the TD movement scripts, sounds of the rig
    (Swing1/Swing2/Hit/shriek/Indicator/Leap must exist in the rig — they do
    in the Studio dump card §20).
-5. Console lines to expect: `[DANTE-ABILITIES-SV] S54 …` (server),
+5. If the Output shows `[Abilities] Nativa sin cablear: quickSwing|wingbeat`
+   on every press, the OLD `abilityBasics/dante/init` is installed (FIX 1):
+   re-paste `dante/init.luau` and `abilityBasics/init.luau`.
+6. Console lines to expect: `[DANTE-ABILITIES-SV] S54 …` (server),
    `[DANTE-ABILITIES] … S54` (client), `[MORPHS][DANTE] [S54] Hurtbox …
    validada …` (server, each morph), `[DANTE-ANIMATOR] S54 externo activo`.
 
@@ -2337,11 +2431,17 @@ Ability modules never touch tracks. They write rig attributes:
   `finishWingbeat`; 311 `endWingbeatFromServer`; 323 `quickSwing`; 344
   `quickSwingHit`; 381 `wingbeatStart`; 412 `wingbeatJump`; 467 `wingbeatHit`;
   497 `wingbeatLand`; 504 `PlayerRemoving`; 512 boot print.
-- `abilityBasics/dante/wingbeat.luau`: 64 `setWingbeat`; 86 `restoreControls`;
-  95 `cleanup`; 117 `onHitConfirm`; 141 `reportHits`; 160 `runWingbeat`
-  (162 remote listener, 183 InputBegan, 204 aim loop, 257 BodyVelocity,
-  281-285 flight loop); 347 `v0.wingbeat`; 355 `callWingbeat`; 376 `cancelWingbeat`;
-  391 `getPhase`.
+- `abilityBasics/dante/init.luau` (82 lines): 36 `setDanteVariables` (signature
+  ignores positions 7, 9 and 10); 42-51 buttons; 54-57 `cooldownPairs`; 60-61
+  display folder + cooldowns; 69 `require(script.quickSwing)`; 70
+  `require(script.wingbeat)`; 72-73 leaf setup; 77 `setAbilityCooldowns(...,
+  script, nil)`; 79 wiring print.
+- `abilityBasics/dante/wingbeat.luau` (411 lines): 53 `LAUNCH_HOLD`; 66
+  `setWingbeat`; 88 `restoreControls`; 97 `cleanup`; 119 `onHitConfirm`; 143
+  `reportHits`; 162 `runWingbeat` (164 remote listener, 185 InputBegan, 206 aim
+  loop, 251 `hitScanStart`, 262 BodyVelocity, 279 launch hold, 297-303 flight
+  loop); 362 `v0.wingbeat`; 370 `callWingbeat`; 391 `cancelWingbeat`; 406
+  `getPhase`.
 - `abilityBasics/dante/quickSwing.luau`: 38 `setQuickSwing`; 51
   `findTargetInBox`; 70 `scan`; 87 `v0.quickSwing`; 102 `callQuickSwing`; 112
   `cancelQuickSwing`.

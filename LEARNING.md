@@ -6,7 +6,10 @@
 > Last updated: 2026-12-29 (Session 54 — DANTE PART 2 shipped: both
 > PursuitCore skills ported onto TD systems + Hurtbox → TD `collision`;
 > 321-check behaviour bench on the real sources; new lessons on mocks,
-> idempotent validators and engine fallbacks. Previous: Session 45 — 3rd
+> idempotent validators and engine fallbacks. FIX 1 the same day: the first
+> zip shipped a DEAD wiring (found by the owner's screenshot) — lessons below.
+> FIX 2 + FIX 3 after her second report (idle → pose T; Wingbeat dead in
+> 0.07 s) — more lessons below. Previous: Session 45 — 3rd
 > jump report was a FALSE ALARM: screenshots ran v4/S43, the S44 zip was
 > never installed; S45 = same fix + visible builds + cross install
 > validation).
@@ -832,6 +835,60 @@
   edits (anchor stays after the insert) got applied twice by a
   "skip if new and old" guard; the only safe guard is "skip if new present",
   and ALWAYS restore the files (`git checkout`) before re-applying.
-- **VERIFICATION**: 321/321 bench, luau-compile on the 13 shipped files,
+- **ERROR (SHIPPED — the worst kind: I reported it as verified)**: the first
+  S54 zip carried a dead wiring. `dante/init.luau` resolved `require(...)` of
+  its children from its 10th argument; the router passes ITS OWN `script`
+  (`abilityBasics`) there → `require(nil)` at morph time → the activation
+  functions were never registered → `[Abilities] Nativa sin cablear` on every
+  press and NO ability answered. The owner's screenshot exposed it. I had
+  even "verified the router argument mapping" that same session and still
+  misread what `script` referred to inside the router.
+- **WHY THE BENCH MISSED IT (the real lesson)**: groups A–F ran the LEAF
+  modules with arguments I wrote myself; group G only grepped strings. The
+  WIRING module (`<char>/init.luau`) was never executed. Rule from now on:
+  **every layer boundary needs one test that executes the REAL caller** —
+  router → wiring module → leaf → dispatcher press. Group H now loads the real
+  `abilityBasics/init.luau`, the real `shortcuts.luau` (setShortcuts /
+  setAbilityCooldowns), the real `dante/init.luau` and leaves, presses the
+  way `abilities/init.luau` does, and cancels the way the framework does.
+  30 checks; it fails on the old code and passes on the fix (also with the
+  old router argument).
+- **CONVENTION (now verified in code, not assumed)**: each character module
+  uses its OWN `script` for its children (knuckles: `require(script.punch)`,
+  `setAbilityCooldowns(..., script, nil)` — the framework calls
+  `require(script[button])["cancel"..Name]()`). Never resolve children from
+  a value another layer hands you unless you have executed that call.
+- **SYMPTOM TABLE**: `[Abilities] Nativa sin cablear: <name>` = the native
+  module loads but `module[name]` is not a function = the wiring never ran
+  (look for a red error at morph time just above); key presses that do
+  nothing at all + this line = check the character's init module first.
+- **ERROR (SHIPPED, 2nd report): the Wingbeat flight died in ~0.07 s.** The dump
+  waits `task.wait(0.1)` between `MightAswellJump:FireServer(true)` and the
+  flight loop; I ported the loop without the wait → the first `-15` cut
+  (20 → 5) happened on the ground, the body never rose, the ground ray ended
+  the flight at once. Lesson: **port EVERY wait of a timing chain** (a loop
+  preceded by a wait is not "the same loop"), and **give mocks a physical
+  world**: my mock `Raycast` returned nil (no ground), so the flight never
+  "landed" and the bug was invisible — D1 now integrates the logged
+  velocities (apex / air time) and would fail without the hold.
+- **ERROR (SHIPPED, 2nd report): pose T once the idle cycle ended.** S50's
+  animator never touched `Looped` (idle loops by itself). S54 added three
+  `Looped` writes that could land on a SHARED track: when an ability state has
+  no live id, `validateTracks` lends a sibling (idle/jump) and the override
+  release / swing overlay then wrote `Looped=false` on the IDLE track → plays
+  once, T-pose forever. Lesson: **never mutate properties of objects that can
+  be shared by aliasing** (track cache, sibling fallback); gate every mutation
+  on exclusivity (`refreshAbilityTracks`), and add a regression per mutation.
+- **THE OWNER COMMITS MY ZIPS INTO THE REPO**: `origin/main` moved to my first
+  zip verbatim (+ her published animation ids in dataStorage). Lesson: after
+  every fetch, byte-compare each file of the new commit against my tree before
+  integrating (`git reset --mixed origin/main`, then `git checkout -- <her
+  file>`), keep HER edits, and never ship that file again.
+- **PROVE NEW TESTS AGAINST THE OLD CODE**: `S54_REPO=<tree>` runs the bench on
+  another tree — it crashed at the dead wiring on `origin/main` and failed 8
+  checks at the exact sites with the old wingbeat/animator. A regression test
+  you have not seen fail proves nothing.
+- **VERIFICATION**: 369/369 bench (incl. real wiring + FIX 2/3 regressions),
+  luau-compile on the 13 shipped files,
   luau-analyze clean (Roblox-type noise only), `git diff -w` shows only the
   intentional re-indent, tabs preserved, `origin/main` = HEAD `6d45371`.

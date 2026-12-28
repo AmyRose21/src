@@ -15,7 +15,8 @@
       2. Cancelado -> "danteWingbeatJump"(false, "Cancel") (cd 10 en servidor).
          Confirmado -> "danteWingbeatJump"(true): animacion WingbeatLeap (max
          5 s), BodyVelocity = Direccion*80 + (0,20,0), MaxForce 50000,
-         AutoRotate off y mirando a la direccion.
+         AutoRotate off y mirando a la direccion, y 0.1 s de espera ANTES del
+         bucle (el cuerpo despega con el +20 intacto).
       3. VUELO: cada 0.05 s la velocidad baja 15 en Y; termina si el rayo al
          suelo (1 + HipHeight, sin contar personajes) toca, o si el suelo del
          Humanoid se mantiene 15 vueltas; tras un golpe hay 0.5 s de gracia
@@ -49,6 +50,7 @@ local CONFIRM_GRACE = 0.5         -- original: v5 (0.5 s sin aceptar clic)
 local LEAP_SPEED = 80
 local LEAP_UP = 20
 local LEAP_ANIM_MAX = 5           -- original: el salto se corta a los 5 s
+local LAUNCH_HOLD = 0.1           -- original: task.wait(0.1) entre el salto y el bucle de vuelo
 local HIT_DELAY = 0.2             -- original: el servidor espera 0.2 s antes de los hitbox
 local HITBOX_SIZE = Vector3.new(7.5, 7, 7.5)
 local HITBOX_OFFSET = CFrame.new(0, -0.5, 0)
@@ -244,6 +246,9 @@ v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRe
 
                 task.wait()
                 abilityRemote:FireServer("danteWingbeatJump", true, nil)
+                -- [original] el servidor espera 0.2 s desde el mensaje del salto
+                -- antes de activar los hitbox
+                local hitScanStart = os.clock() + HIT_DELAY
                 session.phase = "leap"
                 setOverride("wingbeatLeap")
                 task.delay(LEAP_ANIM_MAX, function()
@@ -265,6 +270,17 @@ v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRe
                         hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flat)
                 end
 
+                -- [original] task.wait(0.1) justo despues de MightAswellJump:FireServer(true):
+                -- el bucle de vuelo (velocidad -15 por vuelta + rayo al suelo) no
+                -- empieza hasta 0.1 s despues del salto. Es lo que deja al cuerpo
+                -- subir ~2 studs con el +20 inicial ANTES del primer recorte.
+                -- [S54 · FIX 3] sin esta espera el primer -15 ocurre todavia en el
+                -- suelo y el vuelo entero muere en ~0.07 s ("acaba muy rapido").
+                task.wait(LAUNCH_HOLD)
+                if active ~= session or not session.alive then
+                        return -- cancelado por el framework o cortado mientras arrancaba
+                end
+
                 -- [original] raycast al suelo que ignora a los personajes
                 local rayParams = RaycastParams.new()
                 rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -281,7 +297,6 @@ v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRe
                 local lastFloor = false
                 local rayHit = false
                 local floorCount = 0
-                local hitScanStart = os.clock() + HIT_DELAY
                 while true do
                         if active ~= session or not session.alive then
                                 return

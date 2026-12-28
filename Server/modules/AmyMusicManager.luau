@@ -34,7 +34,7 @@ local MUSIC_CONFIG = {
 		{ id = "rbxassetid://138538770875614", duration = 360, volume = 4.5, speed = 1 },
 		{ id = "rbxassetid://117549975509619", duration = 360, volume = 4.5, speed = 1 }
 	},
-	["sonic_duo"] = { { id = "rbxassetid://113675931825069", duration = 250, volume = 2, speed = 1 } },
+	["dante"] = { { id = "rbxassetid://110875410244716", duration = 250, volume = 2, speed = 1 } },
 	["vanilla"] = { { id = "rbxassetid://114559209162778", duration = 218, volume = 2, speed = 1 } },
 	["fiona"] = { { id = "rbxassetid://114559209162778", duration = 218, volume = 2, speed = 1 } },
 	["whisper"] = { { id = "rbxassetid://124914914179446", duration = 233, volume = 2, speed = 1 } }, -- Usa música de Blaze (placeholder)

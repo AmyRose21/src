@@ -97,6 +97,13 @@ v0.setDownedSystem = function(v1, _, v3, v4, v5, v6, v7, _, v9, v10, v11, v12) -
             local v34 = nil
             local function v35() --[[ Line: 163 ]] --[[ Name: checkStats ]]
                 -- upvalues: l_health_0 (copy), l_blood_0 (copy), v5 (ref), v6 (ref), v13 (ref)
+                -- [S62 · KC "nota falsa"] Si este marcador esta en ILUSION (King
+                -- Crimson de Amy), la vida a 0 NO la derriba a ella: es el clon el
+                -- que cae. La marca la pone el servidor (StandPowers) en la carpeta
+                -- del marcador de esta jugadora (el padre de la vida).
+                if l_health_0.Parent ~= nil and l_health_0.Parent:GetAttribute("KCPhantom") == true then
+                    return
+                end
                 if l_health_0.Value <= 0 and l_blood_0.Value > 0 and v5:GetAttribute("isDowned") == false then
                     v5:SetAttribute("isDowned", true)
                     v5:SetAttribute("isDead", false)

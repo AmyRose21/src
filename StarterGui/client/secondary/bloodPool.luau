@@ -98,7 +98,11 @@ function module.setBloodPoolSystem()
                     renderSteppedConnection = nil
                 end
 
-            elseif healthValue.Value <= 0 and bloodValue.Value > 0 and not isBleeding then
+            -- [S62 · KC "nota falsa"] Si este marcador es una ILUSION de King
+            -- Crimson, no se pinta charco: revelaria donde esta la jugadora real
+            -- (invisible). La sangre de la ilusion la lleva el clon.
+            elseif healthValue.Value <= 0 and bloodValue.Value > 0 and not isBleeding
+                and playerState:GetAttribute("KCPhantom") ~= true then
                 isBleeding = true
 
                 task.delay(2, function()

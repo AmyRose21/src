@@ -716,8 +716,17 @@ function StandPowers.startPhantom(player: Player, decoy: Model, delaySeconds: nu
 	local display = displayPlayers:FindFirstChild(player.Name)
 	local health = display and display:FindFirstChild("health")
 	health = health and health:IsA("NumberValue") and health or nil
-	local data = { decoy = decoy, health = health, fake = 0, fallen = false, last = {}, mirror = nil }
+	local data = { decoy = decoy, health = health, fake = 0, fallen = false, last = {}, mirror = nil, display = display }
 	phantoms[player] = data
+	-- [S62 · FIX CRITICO] La marca tambien va en la CARPETA del marcador
+	-- (displayPlayers.<jugadora>): el sistema de derribo del CLIENTE
+	-- (downed.luau) lee esa vida y al llegar a 0 pone a la jugadora en estado
+	-- downed EN SU PROPIA PANTALLA — por eso "cayó" aunque el servidor no la
+	-- hubiera derribado. Con esta marca el cliente sabe que esa barra es una
+	-- ILUSION de King Crimson y no derriba a nadie.
+	if display then
+		display:SetAttribute("KCPhantom", true)
+	end
 	data.mirror = startGhostMirror(char, decoy, delaySeconds or 1.5, function()
 		return data.fallen
 	end)
@@ -735,7 +744,12 @@ function StandPowers.stopPhantom(player: Player)
 	if data.mirror then data.mirror.stop() end
 	local char = player.Character
 	if char then char:RemoveTag("KCPhantom") end
-	-- la barra vuelve a su valor real (solo se deshace lo fantaseado)
+	-- [S62] primero se quita la marca de la ilusion y DESPUES se restaura la
+	-- barra: el cambio de valor llega a los clientes ya sin la marca y todo
+	-- vuelve a su normalidad de una vez (si estuviera downed, se recupera).
+	if data.display then
+		data.display:SetAttribute("KCPhantom", nil)
+	end
 	local hp = data.health
 	if hp and hp.Parent and data.fake > 0 then
 		hp.Value = math.max(0, hp.Value + data.fake)

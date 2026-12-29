@@ -3,7 +3,13 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 61 — S61: stand fixes after the owner
+> Last updated: 2026-12-30 (Session 62 — S62: the fake bar downs Amy on her
+> OWN screen — the client-side downed system listens to her scoreboard health
+> and downs her locally; the phantom now marks the scoreboard folder and both
+> client listeners honour it; three server entry points guarded; flag cleared
+> before the bar restore). New lesson: enumerate the readers of a shared
+> value on BOTH sides of the network before trusting a guard — the killer was
+> in the client tree. 196 checks. Previous (Session 61 — S61: stand fixes after the owner
 > tested S60: believable phantom (the TD's own blood FX + the rig's hurt
 > sound + a 4 s hit-iframe + a death cue at fake 0, Amy never really dies),
 > the laggy clone replaced by a server-driven 30 Hz delta mirror, and the GER
@@ -1603,3 +1609,34 @@
   `StandShareSystem.server.luau`, `KingCrimsonServer.server.luau`,
   `downed.server.luau`, `StarterGui/client/AmyStandManagerGUI.client.luau`,
   `GUIA_INSTALACION_S61.md` (NEW), `CACHE.md` (header, §31), this file.
+
+## Session 62 — S62: the illusion downs Amy on her own screen (client side)
+
+- **RESULT**: 4 code files (CACHE §32). The phantom marks the scoreboard
+  folder (`displayPlayers.<p>.KCPhantom`), the client downed system and the
+  client blood pool honour it, the third server downed entry point is
+  guarded, and the mark is cleared before the bar restore.
+- **THE LESSON OF THE SESSION — A GUARD IS ONLY AS GOOD AS ITS MAP OF
+  LISTENERS**: S61 guarded every SERVER entry point and the owner still saw
+  Amy fall. The killer was on the CLIENT: her own `downed.luau` listens to
+  her scoreboard health and downs her locally. LESSON: when a shared
+  replicated value drives something harmful, enumerate its readers on BOTH
+  sides of the network before trusting a fix — grep the client tree too, not
+  only the server, and especially the local player's OWN reactions (they
+  never touch the server).
+- **ILLUSION DATA NEEDS AN ILLUSION FLAG**: writing fake values into the
+  shared scoreboard is safe only if every reader can tell fake from real.
+  One replicated attribute on the same folder (`KCPhantom`) is enough for
+  minified client code to check — cheaper and safer than expecting every
+  listener to know the game state.
+- **ORDER MATTERS WHEN UNDOING AN ILLUSION**: clear the flag FIRST, then
+  restore the real value — so the value-change event reaches clients as a
+  normal change, not an illusion change (a listener that fires on the restore
+  would otherwise still see the illusion state).
+- **BONUS BUG CAUGHT BY READING THE CODE**: the client blood pool at
+  health-0 paints under the player's REAL character — for an invisible
+  phantom that is a visual glitch AND a position leak. Same guard fixes both.
+- Files touched: `Server/game/misc/StandPowers.luau`,
+  `StarterGui/client/downed.luau`, `StarterGui/client/secondary/bloodPool.luau`,
+  `Server/game/misc/downed.server.luau`, `GUIA_INSTALACION_S62.md` (NEW),
+  `CACHE.md` (header, §32), this file.

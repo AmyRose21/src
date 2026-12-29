@@ -3,7 +3,19 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 61 — S61: STAND FIXES after the owner
+> Last updated: 2026-12-30 (Session 62 — S62: the fake bar downs Amy on HER
+> OWN screen — client side. The S61 install was complete, but the CLIENT
+> downed system (StarterGui/client/downed.luau) listens to her own
+> displayPlayers health and at 0 puts HER in the downed state (crawl, camera,
+> HUD) no matter what the server says. FIX: the phantom now marks the
+> SCOREBOARD folder (displayPlayers.<p>.KCPhantom = true, replicated), the
+> client downed system and the client blood pool both honour the mark (no
+> downed state, no blood pool under the invisible Amy — it would also leak
+> her real position), the third server entry point (handlePlayerDowned) is
+> guarded too, and stopPhantom clears the mark BEFORE restoring the bar so
+> the change arrives clean. The round cannot end from the illusion (the
+> round-end check needs health ≤ 0 AND blood ≤ 0; the illusion never touches
+> blood). 196 checks. See §32. Previous (Session 61 — S61: STAND FIXES after the owner
 > tested S60: (1) the King Crimson ghost is now believable — the TD's own blood
 > FX (`bloodyHitParticles`) + the rig's `hit` sound on every phantom hit, a
 > hit-iframe window like a real hit survivor (4 s, a bit shorter than the real
@@ -4093,3 +4105,58 @@ sounds, no particles, no timer; the shared path did not even set
   introduced (documented in §30.5).
 - Still not testable here: the real look of the blood on each client, the
   ghost's smoothness in a live server, the death-cue volume.
+
+## 32. SESSION 62 (2026-12-30) — S62: THE ILLUSION DOWNS AMY ON HER OWN SCREEN (client side)
+
+### 32.1 The owner's report and the real cause
+
+"Amy (last survivor standing) enters the DOWNED state when the fake bar
+reaches 0. It killed a CLONE, not the real Amy — her life should be safe."
+
+The S61 install was complete and correct (her commit `85b0530` = my S61
+byte-identical), so the server-side guards were in place — and the round did
+not end and she did not die. What happened is the **CLIENT-side downed
+system**: `StarterGui/client/downed.luau` listens to the LOCAL player's
+`displayPlayers.<me>.health` and, at 0, sets `isDowned` on her own stats
+folder — her own client puts her in the downed state (crawl, camera, HUD) no
+matter what the server says. Server guards can never stop that.
+
+### 32.2 The fix — the illusion mark travels with the scoreboard
+
+- `StandPowers.startPhantom` now ALSO sets
+  `displayPlayers.<player>:SetAttribute("KCPhantom", true)` — an attribute on
+  the displayer folder, replicated to every client, so any listener of that
+  scoreboard can tell an illusion from a real value.
+- `StarterGui/client/downed.luau` (minified, one guard added at the top of its
+  `checkStats`): if `health.Parent:GetAttribute("KCPhantom") == true` → return:
+  **her own client never downs her while the illusion runs**. When the erase
+  ends, `stopPhantom` clears the mark BEFORE restoring the bar, so the value
+  change arrives as a clean normal change (and any real downed state
+  recovers).
+- `StarterGui/client/secondary/bloodPool.luau`: at health 0 + blood > 0 the
+  client paints a blood pool under the player's REAL character — for a
+  phantom that both looks wrong AND leaks where the invisible Amy really is.
+  The same mark now skips the pool (the ghost already bleeds via the S61 FX).
+- `Server/game/misc/downed.server.luau`: the third entry point
+  (`handlePlayerDowned`) is now guarded too — all three are
+  (onHealthChanged, handlePlayerDowned, handlePlayerDeath).
+- Why the round never ended (verified): `rounds.luau` 334–343 marks a player
+  dead only at health ≤ 0 AND blood ≤ 0; the illusion never touches blood,
+  so the last-survivor check keeps her alive.
+
+### 32.3 Files (S62) and verification
+
+- `Server/game/misc/StandPowers.luau` (+ mark in startPhantom, order in
+  stopPhantom), `StarterGui/client/downed.luau` (+guard),
+  `StarterGui/client/secondary/bloodPool.luau` (+guard),
+  `Server/game/misc/downed.server.luau` (+3rd guard).
+- `tests_s60.luau` section J (196 checks total): the mark appears on the
+  marker folder, the illusion at 0 leaves Amy without downed/dead tags and
+  without isDowned/isDead on the displayer, the mark is cleared BEFORE the
+  restored value reaches the clients, and the three static guards (both
+  minified clients + the server) are in place. Regressions: S59 89/89,
+  S58 193/193, speed 22/22.
+- Not testable here: the minified clients do not run in the mock (their
+  guards are static checks + careful compile); the real proof is in Studio —
+  being the last survivor, take the fake bar to 0 with King Crimson: Amy must
+  stay standing, the ghost fallen.

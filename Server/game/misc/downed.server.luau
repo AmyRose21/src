@@ -385,6 +385,10 @@ local function bleedOutCoroutine(player: Player)
 end
 
 local function handlePlayerDowned(player: Player)
+	-- [S62 · KC "nota falsa"] Guardia tambien aqui (tercer punto de entrada del
+	-- derribo): una barra ilusoria JAMAS derriba a la jugadora.
+	local kcDownedChar = player.Character
+	if kcDownedChar and kcDownedChar:HasTag("KCPhantom") then return end
 	if not setPlayerState(player, PlayerState.DOWNED) then
 		return
 	end

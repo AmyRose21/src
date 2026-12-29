@@ -3,7 +3,22 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 58 — S58: Dante buff — animation
+> Last updated: 2026-12-30 (Session 59 — S59: EXE iframe V3 + EXE stun cry.
+> One code file (`Server/game/stunning.luau`): the EXE 'stunned' cry played
+> only without knockback (almost every ability pushes → silent EXE) → now on
+> every new EXE stun; the iframe split in two layers — REAL iframes = tags
+> `iframes`/`invincibility` (nothing enters, RED Highlight, priority, API
+> `GrantExeIframes`) and ANTI-STUN = the kneeling window + 4 s standing
+> (damage in, stun out, GOLD Highlight); one self-updating Highlight per
+> EXE driven by attribute/tag/death signals. New lessons: a feedback cue
+> gated on one call shape goes silent when the common shape differs; split a
+> "blocks everything" gate into layers and place each one before/after the
+> damage block on purpose; check the test WORLD (mode rules, alive count,
+> timeline) before "fixing" code for a failing integration test; rewrite the
+> old vocabulary of a system when its semantics change; decide explicitly
+> whether documented owner carve-outs (admins always pass) extend to a new
+> layer. 304 checks on the real sources, proven against the old code.
+> Previous (Session 58 — S58: Dante buff — animation
 > TAGS on the rig (preparar / lanzar / hit held while the tag exists), the
 > Wingbeat bounce predicted on the client (the server round trip could not
 > fit a 0.27 s flight), the wall push cut so Dante falls, damage 13..35 /
@@ -1345,3 +1360,94 @@
   `StarterGui/client/abilities/abilityBasics/dante/init.luau` (print),
   `GUIA_INSTALACION_S58.md` (NEW), `CACHE.md` (header, §5.4, §24.6, §25.3,
   §27.6, §28), this file.
+
+
+## Session 59 — S59: EXE iframe V3 (anti-stun lets damage in · real iframes) + EXE stun cry
+
+- **RESULT**: 1 code file, `Server/game/stunning.luau` (CACHE §29). (1) The
+  EXE 'stunned' cry plays on every NEW stun of a real EXE, with or without
+  knockback. (2) Two iframe layers: REAL iframes = tags `iframes` +
+  `invincibility` on a real EXE (nothing enters: stun, knockback, ragdoll,
+  dictionary damage, pure damage; public gate `ExeIframeBlocks` true; RED
+  Highlight; API `stun.GrantExeIframes(target, seconds)` with ownership of
+  the tags it puts); ANTI-STUN = `ExeIframeState` `kneeling` (while the stun
+  lives) + `standing` 4 s after the recovery (blocks the new stun, its
+  knockback and the ragdoll; DAMAGE ENTERS; GOLD Highlight). Real iframes
+  are checked first (priority) and repaint the Highlight red; when they
+  expire the window paints gold again. Survivors unchanged (no Highlight,
+  no window). Exceptions of the anti-stun unchanged (ShadowHoming, Prime /
+  Specter hammer, any Amy's spin, Frontier / Specter standing); system
+  stuns (panel) and `AdminChaos` pass both layers.
+- **ROOT CAUSE OF "THE EXE DOES NOT CRY WHEN STUNNED"**: `ApplyStun` played
+  the cry inside `if not knockbackInfo then … end`. Dante (and almost every
+  TD ability) stuns WITH a knockback, so the branch never ran. Lesson:
+  **a feedback cue gated on one call shape goes silent when the common call
+  shape differs** — before gating a cue on a parameter, grep how the callers
+  actually call (82 `ApplyStun` calls; the no-knockback shape is the rare
+  one). The fix is engine-wide: every ability now produces the cry.
+- **ROOT CAUSE OF "THE IFRAME BLOCKS DAMAGE AND NOTHING SHOWS IT"**: one
+  gate (`exeIframeBlocksStun`) consulted before the damage block, returning
+  `false, "iframe"` with no damage and no visual. Lesson: **split a "blocks
+  everything" gate into layers and place each one deliberately** — the
+  total-immunity layer goes BEFORE the damage block (nothing must enter),
+  the anti-stun layer is computed before but ACTS after the damage block
+  (`damageLanded` flag: damage in → `true` with no stun; nothing landed →
+  `false, "antistun"` + whiff cue). One attribute (`ExeIframeState`) +
+  the two universal tags drive one `Highlight` through three signals
+  (attribute changed, tag added/removed, `Died`), so any script that adds
+  the tags gets the red Highlight for free.
+- **ERROR (mine, caught by the integration section, NOT a code bug)**:
+  "Dante dealt 40 / 48 instead of 13..35 / 21..47 and the Wingbeat did not
+  stun". The test world had ONE `alive` survivor, so the module's backup
+  rule (`soloSurvivor()` → LMS tables) applied, and the earlier LMS stun
+  (2.5 s) + 4 s window outlived my `H.step(5)`. Lesson: **before "fixing"
+  code for a failing integration test, check whether the test WORLD
+  satisfies the module's preconditions** — count the alive players, read
+  the mode rules (`DisableLMS`), and compute the timeline of every window
+  the test itself opened. Fixed the world (`DisableLMS`, `step(7)`,
+  assert the window is over) and kept the LMS numbers as an extra check.
+- **ERROR (mine, caught by re-reading the file)**: after the V3 patch the
+  V2 header still said "ni daño, ni stun … 2 s tras recuperarse" — two
+  truths in one file. Lesson: **when the semantics of a system change, grep
+  its old vocabulary** (`anti-toque`, `V2`, `2 s`, `atraviesa iframes`) and
+  rewrite every comment that describes behaviour, not only the code.
+- **DESIGN DECISION (mine, tell the owner)**: the owner's V2 correction
+  "admins must be able to test and punish even with the iframe active"
+  lived inside the only gate. The new real-iframe layer is a second gate, so
+  I had to decide whether the carve-out (system stuns + `AdminChaos`)
+  extends to it. I extended it (`systemOrAdmin`, tested) because the
+  owner's words about real iframes were about ABILITIES ("ninguna habilidad
+  puede entrar"), not about admin tools. Lesson: **when adding a layer to a
+  system with documented owner carve-outs, decide the carve-out explicitly
+  and test it**, do not inherit or drop it by accident.
+- **ERROR (mine, caught by `luau-compile`)**: the patch left a missing `end`
+  (an anchor with one tab less than the real line). The compile step right
+  after the patch caught it. Lesson kept: **patch → compile → bench, every
+  time**, never a batch of edits followed by one check at the end.
+- **TOOLING**: (a) `/tmp/luau` was wiped again between turns — re-download
+  0.680 at the start of a turn that compiles. (b) Tabs inside heredoc
+  anchors can be lost on the way to the shell: when an exact-match anchor
+  with tabs fails, insert by LINE POSITION after asserting the neighbours.
+  (c) Mock additions this session: `Enum.ForceLimitMode.PerAxis`,
+  `Enum.OrientationAlignmentMode.OneAttachment`, `Attachment.Orientation`,
+  `AlignOrientation.CFrame` / `MaxAngularVelocity`, `StringValue` values.
+  (d) To test Dante's real module against the real engine, register the
+  already-loaded engine for `require`: `module("stunning", stun)` (a second
+  `runScript` would load a second copy with separate state).
+  (e) The old-code proof stops at the first missing API
+  (`GrantExeIframes`) — the FAIL lines printed before the crash are the
+  proof; do not "fix" the old tree.
+- **ANALYZER NOTE**: `luau-analyze` without Roblox defs reports "Unknown
+  global" for every Roblox name; compare the NORMALISED message sets
+  (path and line numbers stripped) old vs new. It found a real pre-existing
+  bug: the committed `ApplyDamage` used `sourceChar`, a global that does
+  not exist (its parameters are `targetEntity, damageKeyOrValue,
+  knockbackInfo`) → always nil → the old gate always ran the "no attacker"
+  branch. Removed with the rewrite.
+- **NOT TESTABLE HERE**: the real look of the Highlight, the real sound,
+  the replication of tags/attributes to clients, the client hitboxes
+  skipping `stunned` targets during the stun itself (left as is — the
+  damage-in behaviour is visible in the 4 s standing window and through
+  server-side damage sources).
+- Files touched: `Server/game/stunning.luau`,
+  `GUIA_INSTALACION_S59.md` (NEW), `CACHE.md` (header, §29), this file.

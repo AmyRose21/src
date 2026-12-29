@@ -52,7 +52,7 @@ stun.DAMAGE_VALUES = {
 	MetalSonicSelfDestruct = 120, -- El sacrificio definitivo de Metal Sonic
 	MetalSonicPush = 8,          -- Empuje de Metal Sonic
 	DarkFlash = 40,              -- Técnica prohibida de Sonic (Frontier / Dark)
-	AdminChaos = 10              -- [EXE-IFRAME V2] arma admin Sticky Chaos (atraviesa iframes)
+	AdminChaos = 10              -- arma admin Sticky Chaos (atraviesa las 2 capas del iframe del EXE)
 }
 
 -- [NUEVO] Filtro para evitar emitir destellos físicos en ataques elementales, de energía o explosivos
@@ -97,23 +97,42 @@ local PHYSICS_TO_DESTROY = {
 	"linearVelocity"            -- Genérico
 }
 
--- [EXE-IFRAME V2] ============================================================
--- Sistema de Iframe ANTI-TOQUE para EXEs (corrección de la dueña sobre la
--- V1): al ser aturdido, el EXE gana DOS ventanas donde las habilidades NO
--- LO TOCAN — ni daño, ni stun, ni knockback, ni sonidos de impacto; los
--- golpes pasan de largo (solo suena el "miss" del cue, como la evasión):
---   1) DE RODILLAS: mientras dure el stun actual. Casi nada lo toca,
---      SALVO: el homing attack de Shadow, y el martillo de Amy Prime o
---      Specter (golpe / lanzamiento / giro). Cualquier OTRA Amy solo lo
---      atraviesa con el GIRO de martillo.
---   2) DE PIE: 2 s tras recuperarse. Nada lo toca SALVO ataques que
---      vengan de Amy Frontier o de Specter.
+-- [EXE-IFRAME] ================================================================
+-- Sistema de iframe de EXE (correccion de la duena; V3 en S59). Al ser
+-- aturdido, el EXE gana la ventana de ANTI-ATURDIMIENTO (de rodillas
+-- mientras dura el stun y de pie los 4 s tras recuperarse): ahi los golpes
+-- ya NO LO VUELVEN A ATURDIR (ni knockback ni derribo), pero el DANO ENTRA
+-- IGUAL. Lo que si lo vuelve a aturdir: de rodillas, el homing attack de
+-- Shadow y el martillo de Amy Prime o Specter (golpe / lanzamiento / giro;
+-- cualquier OTRA Amy solo con el GIRO); de pie, los ataques de Amy Frontier
+-- o de Specter. Por encima de todo, los I-FRAMES REALES (tags "iframes" /
+-- "invincibility" puestos por una habilidad o funcion especifica): NADA
+-- entra (ni dano, ni stun, ni knockback, ni sonido de impacto; solo suena el
+-- "miss" del cue, como en la evasion) y el highlight se pone ROJO.
 -- Notas: el espejo del señuelo (decoy) SIGUE funcionando (por el clon se
 -- puede sangrar la barra del dueño: contrajuego al iframe); el arma admin
--- ("AdminChaos") y los stuns de sistema (panel) siempre atraviesan.
+-- ("AdminChaos") y los stuns de sistema (panel, sin atacante ni clave)
+-- siempre atraviesan las DOS capas (los admins tienen que poder probar y
+-- punir aunque haya proteccion).
 -- ===========================================================================
+-- [EXE-IFRAME V3 · S59 · pedido de la duena] DOS CAPAS, con su color:
+--   1) I-FRAMES REALES ("los de toda la vida"): tags "iframes" /
+--      "invincibility" sobre el EXE, puestos por una habilidad o funcion
+--      especifica (o por stun.GrantExeIframes). NADA entra: ni dano, ni
+--      stun, ni knockback, ni sonido de impacto. Highlight ROJO. Mandan
+--      sobre el anti-aturdimiento: si el EXE gana i-frames reales
+--      mientras estaba en anti-aturdimiento, los reemplazan.
+--   2) ANTI-ATURDIMIENTO (la ventana de siempre, ahora mas larga): de
+--      rodillas mientras dura el stun y de pie los 4 s tras recuperarse.
+--      Solo bloquea el STUN (y el derribo): el DANO ENTRA igual. Las
+--      excepciones siguen igual (homing de Shadow, martillo de Prime /
+--      Specter, Frontier / Specter de pie). Highlight DORADO.
+--   Los i-frames de SUPERVIVIENTES no cambian (todo esto es solo para
+--   EXEs de verdad: tag "exe" sin "minion"/"decoy").
+--   El cue de "miss" suena cuando no entro nada (i-frames reales, o
+--   anti-aturdimiento sin dano).
 local EXE_IFRAME_STATE_ATTRIBUTE = "ExeIframeState" -- "kneeling" | "standing"
-local EXE_STANDING_IFRAME_SECONDS = 2 -- ventana de gracia al ponerse de pie
+local EXE_STANDING_IFRAME_SECONDS = 4 -- [V3] anti-aturdimiento al recuperarse: 4 s (antes 2)
 
 -- ¿Es un EXE de verdad (no minion/señuelo) vivo y presente?
 local function isExeWithIframe(character: Model?): boolean
@@ -127,6 +146,130 @@ local function isExeWithIframe(character: Model?): boolean
 		return false
 	end
 	return true
+end
+
+-- [EXE-IFRAME V3] ¿El EXE tiene i-frames REALES? (tags universales del TD;
+-- nada que ver con la ventana anti-aturdimiento del atributo)
+local function exeHasRealIframes(character: Model?): boolean
+	return isExeWithIframe(character)
+		and (character:HasTag("iframes") or character:HasTag("invincibility"))
+end
+
+-- [EXE-IFRAME V3] HIGHLIGHT DEL EXE ======================================
+-- Un solo Highlight por personaje: DORADO mientras dura el
+-- anti-aturdimiento (de rodillas o de pie), ROJO si tiene i-frames
+-- reales (estos mandan: "reemplazan a los del anti-aturdimiento"),
+-- ninguno cuando no tiene proteccion. Se actualiza solo: al cambiar el
+-- atributo de la ventana, al ganar/perder los tags de i-frames y al morir.
+local EXE_HIGHLIGHT_NAME = "ExeIframeHighlight"
+local EXE_HIGHLIGHT_GOLD = Color3.fromRGB(255, 200, 40)
+local EXE_HIGHLIGHT_RED = Color3.fromRGB(255, 40, 40)
+local EXE_HIGHLIGHT_FILL_TRANSPARENCY = 0.6
+local exeHighlightWatched = setmetatable({}, { __mode = "k" }) -- [Model] = true
+
+local function refreshExeIframeHighlight(character: Model?)
+	if not character or not character.Parent then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local alive = humanoid ~= nil and humanoid.Health > 0
+	local window = character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE)
+	local antiStun = alive and (window == "kneeling" or window == "standing")
+	local real = alive and exeHasRealIframes(character)
+	local highlight = character:FindFirstChild(EXE_HIGHLIGHT_NAME)
+	if not antiStun and not real then
+		if highlight then
+			highlight:Destroy()
+		end
+		return
+	end
+	if not highlight or not highlight:IsA("Highlight") then
+		highlight = Instance.new("Highlight")
+		highlight.Name = EXE_HIGHLIGHT_NAME
+		highlight.FillTransparency = EXE_HIGHLIGHT_FILL_TRANSPARENCY
+		highlight.OutlineTransparency = 0
+		highlight.Parent = character
+	end
+	local color = real and EXE_HIGHLIGHT_RED or EXE_HIGHLIGHT_GOLD
+	highlight.FillColor = color
+	highlight.OutlineColor = color
+end
+
+-- Conecta (una sola vez por personaje) los avisos que repintan el highlight.
+local function watchExeIframeHighlight(character: Model?)
+	if not character or exeHighlightWatched[character] then
+		return
+	end
+	exeHighlightWatched[character] = true
+	character:GetAttributeChangedSignal(EXE_IFRAME_STATE_ATTRIBUTE):Connect(function()
+		refreshExeIframeHighlight(character)
+	end)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.Died:Connect(function()
+			refreshExeIframeHighlight(character)
+		end)
+	end
+end
+
+-- Los tags de i-frames reales pueden llegar de cualquier script: un aviso
+-- global por tag, solo para EXEs de verdad.
+local function onExeIframeTagChanged(inst)
+	if isExeWithIframe(inst) then
+		watchExeIframeHighlight(inst)
+		refreshExeIframeHighlight(inst)
+	end
+end
+for _, tagName in ipairs({ "iframes", "invincibility" }) do
+	CollectionService:GetInstanceAddedSignal(tagName):Connect(onExeIframeTagChanged)
+	CollectionService:GetInstanceRemovedSignal(tagName):Connect(onExeIframeTagChanged)
+end
+
+-- [EXE-IFRAME V3] I-FRAMES REALES de un EXE para una habilidad o funcion
+-- especifica (inmunidad total: dano, stun, knockback). Solo retira los tags
+-- que ESTA funcion puso; si otro sistema los puso antes, se respetan.
+-- Llamarlo de nuevo alarga la ventana. Al caducar, si el EXE seguia en
+-- anti-aturdimiento, el highlight vuelve a dorado solo.
+local exeRealIframeWindows = setmetatable({}, { __mode = "k" }) -- [Model] = window
+function stun.GrantExeIframes(targetEntity: Player | Model, seconds: number)
+	local character: Model? = nil
+	if typeof(targetEntity) == "Instance" then
+		if targetEntity:IsA("Player") then
+			character = targetEntity.Character
+		elseif targetEntity:IsA("Model") then
+			character = targetEntity
+		end
+	end
+	if not isExeWithIframe(character) or type(seconds) ~= "number" or seconds <= 0 then
+		return
+	end
+	local win = exeRealIframeWindows[character]
+	if not win then
+		local ownedIf = not character:HasTag("iframes")
+		local ownedInv = not character:HasTag("invincibility")
+		win = { ownedIf = ownedIf, ownedInv = ownedInv, expiresAt = 0 }
+		if ownedIf then character:AddTag("iframes") end
+		if ownedInv then character:AddTag("invincibility") end
+		exeRealIframeWindows[character] = win
+		task.spawn(function()
+			while true do
+				task.wait(0.05)
+				if not character.Parent or exeRealIframeWindows[character] ~= win or win.expiresAt <= os.clock() then
+					break
+				end
+			end
+			if character.Parent then
+				if win.ownedIf and character:HasTag("iframes") then character:RemoveTag("iframes") end
+				if win.ownedInv and character:HasTag("invincibility") then character:RemoveTag("invincibility") end
+			end
+			if exeRealIframeWindows[character] == win then
+				exeRealIframeWindows[character] = nil
+			end
+		end)
+	end
+	win.expiresAt = math.max(win.expiresAt, os.clock() + seconds)
+	watchExeIframeHighlight(character)
+	refreshExeIframeHighlight(character)
 end
 
 -- Amy Prime = estatus Prime (o Super Form, mismo criterio que amy.luau).
@@ -217,15 +360,18 @@ local function beginExeStandingIframe(character: Model?)
 		return
 	end
 
+	watchExeIframeHighlight(character) -- [V3] highlight dorado durante la ventana
 	character:SetAttribute(EXE_IFRAME_STATE_ATTRIBUTE, "standing")
+	refreshExeIframeHighlight(character)
 	task.delay(EXE_STANDING_IFRAME_SECONDS, function()
 		if character and character.Parent and character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE) == "standing" then
 			character:SetAttribute(EXE_IFRAME_STATE_ATTRIBUTE, nil)
+			refreshExeIframeHighlight(character)
 		end
 	end)
 end
 
--- [EXE-IFRAME V2] Resuelve el atacante para las puertas del anti-toque:
+-- Resuelve el atacante para las puertas del iframe del EXE:
 -- acepta Player o Model y devuelve su Character (o nil para strings/nil).
 local function resolveSourceCharacter(source: any): Model?
 	if source and typeof(source) == "Instance" then
@@ -256,15 +402,16 @@ local function playExeWhiffCue(character: Model)
 	if whiffSound then whiffSound:Play() end
 end
 
--- [EXE-IFRAME V2] Puerta PÚBLICA de anti-toque para las habilidades y
--- el melee (hitReg): ¿este golpe debe pasar de largo sobre un EXE en
--- iframe? true = el llamador se salta TODO su intercambio (sin daño,
--- sin stun, sin bloqueo consumido, sin sonidos de impacto). Acepta
--- Player o Model como objetivo y como atacante; señuelos y no-exes
--- devuelven false. Reproduce el cue de "miss" al bloquear (la puerta
--- interna de ApplyStun también lo hace; jamás se duplica: si esto
--- bloquea, ApplyStun ya no se llama, y si esto deja pasar, la
--- interna también deja pasar).
+-- [EXE-IFRAME V3 · S59] Puerta PÚBLICA para las habilidades y el melee
+-- (hitReg): ¿este golpe debe pasar de largo sobre el EXE? Ahora SOLO lo
+-- bloquean los I-FRAMES REALES (tags): true = el llamador se salta TODO su
+-- intercambio (sin daño, sin stun, sin bloqueo consumido, sin sonidos de
+-- impacto) y suena el cue de "miss". Durante el ANTI-ATURDIMIENTO devuelve
+-- false a proposito: el llamador sigue, y es ApplyStun / ApplyDamage quien
+-- deja entrar el DANO y se salta el STUN (la ventana anti-aturdimiento ya no
+-- protege de dano). Acepta Player o Model; señuelos y no-exes devuelven false.
+-- (sourceChar / attackKey se conservan en la firma: la decision de quien
+-- atraviesa el anti-aturdimiento vive en la puerta interna de ApplyStun.)
 function stun.ExeIframeBlocks(targetEntity: Player | Model, sourceChar: any, attackKey: string?): boolean
 	local character: Model? = nil
 	if typeof(targetEntity) == "Instance" then
@@ -277,7 +424,7 @@ function stun.ExeIframeBlocks(targetEntity: Player | Model, sourceChar: any, att
 	if not character then
 		return false
 	end
-	if exeIframeBlocksStun(character, resolveSourceCharacter(sourceChar), attackKey) then
+	if exeHasRealIframes(character) then
 		playExeWhiffCue(character)
 		return true
 	end
@@ -285,7 +432,7 @@ function stun.ExeIframeBlocks(targetEntity: Player | Model, sourceChar: any, att
 end
 
 -- [DOLL-FLY IFRAME] =====================================================
--- Ventana de anti-toque para el DESPEGUE del vuelo del Tails Doll (pedido
+-- Ventana anti-aturdimiento para el DESPEGUE del vuelo del Tails Doll (pedido
 -- de la dueña): 1.5 s desde que arranca el vuelo para que nadie le corte el
 -- arranque con un stun en el primer segundo (perdería el vuelo + su cooldown
 -- en vano). Reusa la ventana "de pie" del iframe: solo Amy Frontier o
@@ -312,10 +459,13 @@ function stun.GrantTakeoffIframe(target: Player | Model, seconds: number)
 	if currentState == "standing" or currentState == "kneeling" then
 		return -- ya protegido: no se pisa ni se acorta la ventana en curso
 	end
+	watchExeIframeHighlight(character)
 	character:SetAttribute(EXE_IFRAME_STATE_ATTRIBUTE, "standing")
+	refreshExeIframeHighlight(character)
 	task.delay(math.max(0.1, seconds), function()
 		if character and character.Parent and character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE) == "standing" then
 			character:SetAttribute(EXE_IFRAME_STATE_ATTRIBUTE, nil)
+			refreshExeIframeHighlight(character)
 		end
 	end)
 end
@@ -551,7 +701,7 @@ function stun.ApplyStun(
 	source: Instance | string | nil,
 	knockbackInfo: {vector: Vector3, duration: number, power: Vector3?}?,
 	damageKeyOrValue: any
-) : (boolean, string?) -- [EXE-IFRAME V2] 2do valor "iframe" = bloqueado por anti-toque
+) : (boolean, string?) -- 2do valor: "iframe" = i-frames reales (nada entra) · "antistun" = anti-aturdimiento sin dano
 
 	-- [NUEVO: INTERCEPTAR IMPULSOS RESIDUALES DEL COUNTER]
 	local charToStun = nil
@@ -630,21 +780,20 @@ function stun.ApplyStun(
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if not humanoid then return false end
 
-	-- [EXE-IFRAME V2] ANTI-TOQUE (corrección de la dueña sobre la V1): en
-	-- iframe (de rodillas por el stun vivo, o de pie los 2 s tras
-	-- recuperarse) las habilidades NO TOCAN al EXE: ni daño, ni stun, ni
-	-- knockback, ni sonidos de impacto; el golpe pasa de largo (solo suena
-	-- el "miss" del cue, como en la evasión). Atraviesan y golpean normal:
-	-- homing de Shadow, martillo de Prime/Specter (golpe/lanzamiento/giro),
-	-- giro de cualquier otra Amy (de rodillas); de pie, cualquier ataque de
-	-- Frontier o Specter. Sistema (panel, sin atacante ni clave) y arma
-	-- admin ("AdminChaos") siempre pasan. La evasión ya no se gasta en
-	-- golpes que ni llegan: esta puerta va ANTES del bloque de daño.
+	-- [EXE-IFRAME V3 · S59] Dos capas (ver cabecera, arriba del todo):
+	-- Capa 1: i-frames REALES -> nada entra (salvo sistema/admin).
+	-- Capa 2 (mas abajo): la ventana anti-aturdimiento solo se salta el
+	-- stun; el dano de abajo entra igual. La evasion no se gasta en golpes
+	-- que no llegan a tocar: las dos puertas van ANTES del bloque de dano.
 	local iframeAttackKey = type(damageKeyOrValue) == "string" and damageKeyOrValue or nil
-	if exeIframeBlocksStun(character, resolveSourceCharacter(source), iframeAttackKey) then
+	local iframeSourceChar = resolveSourceCharacter(source)
+	local systemOrAdmin = (iframeSourceChar == nil and iframeAttackKey == nil) or iframeAttackKey == "AdminChaos"
+	if exeHasRealIframes(character) and not systemOrAdmin then
 		playExeWhiffCue(character)
 		return false, "iframe"
 	end
+	local antiStunWindow = exeIframeBlocksStun(character, iframeSourceChar, iframeAttackKey)
+	local damageLanded = false
 
 	-- [LÓGICA DEL DAÑO USANDO EL DICCIONARIO]
 	if damageKeyOrValue then
@@ -702,6 +851,7 @@ function stun.ApplyStun(
 				end
 			end
 			end
+			damageLanded = true -- [V3] el dano entro (evasion/shadow/vida)
 			-- [AÑADIDO] Partículas físicas en Jugador
 			if damageKeyOrValue and type(damageKeyOrValue) == "string" and not NO_HIT_PARTICLES[damageKeyOrValue] then
 				replication.handleReplication(nil, "regularHitParticles", character)
@@ -709,6 +859,17 @@ function stun.ApplyStun(
 		end
 	end
 
+	-- [EXE-IFRAME V3 · S59] Capa 2: anti-aturdimiento (de rodillas por el stun
+	-- vivo, o de pie los 4 s tras recuperarse). El DANO ya entro arriba; aqui
+	-- se corta el STUN nuevo (salvo las excepciones de exeIframeBlocksStun, que
+	-- devuelven false y siguen su curso normal).
+	if antiStunWindow then
+		if not damageLanded then
+			playExeWhiffCue(character) -- no entro nada: mismo lenguaje que la evasion
+			return false, "antistun"
+		end
+		return true -- dano conectado, sin stun ni knockback
+	end
 
 	if gamemodeValue.Value == "teamVsTeam" and source then
 		if source:HasTag('team1') and character:HasTag('team1') then return
@@ -739,7 +900,9 @@ function stun.ApplyStun(
 	-- [EXE-IFRAME V1] El EXE cae de rodillas: mientras el stun siga vivo, casi
 	-- ningún aturdimiento nuevo lo va a re-stunear (ver exeIframeBlocksStun).
 	if isExeWithIframe(character) then
+		watchExeIframeHighlight(character) -- [V3] highlight dorado desde el stun
 		character:SetAttribute(EXE_IFRAME_STATE_ATTRIBUTE, "kneeling")
+		refreshExeIframeHighlight(character)
 	end
 	applyStunEffectsToCharacter(character, playerToStun)
 
@@ -769,7 +932,10 @@ function stun.ApplyStun(
 
 	local stunnedCharacter = playerToStun.Character
 	if stunnedCharacter and CollectionService:HasTag(stunnedCharacter, "exe") then
-		if not knockbackInfo then pcall(function() soundEffects.playSound(playerToStun, 'stunned') end) end
+		-- [S59 · pedido de la duena] El grito de aturdido suena en TODO stun NUEVO del EXE.
+		-- Antes solo sonaba sin knockback, y casi todas las habilidades empujan
+		-- (Dante incluido): el EXE se quedaba mudo.
+		pcall(function() soundEffects.playSound(playerToStun, 'stunned') end)
 
 		local stunnerPlayer: any? = nil
 		local stunnerCharacter: Model? = nil
@@ -852,7 +1018,7 @@ function stun.ApplyDamage(
 	targetEntity: Player | Model,
 	damageKeyOrValue: any,
 	knockbackInfo: {vector: Vector3, duration: number, power: Vector3?}?
-) : (boolean, string?) -- [EXE-IFRAME V2] 2do valor "iframe" = bloqueado por anti-toque
+) : (boolean, string?) -- 2do valor: "iframe" = i-frames reales (nada entra) · "antistun" = anti-aturdimiento sin dano
 
 	-- 1. Calcular la cantidad de daño
 	local damageAmount = 0
@@ -898,16 +1064,10 @@ function stun.ApplyDamage(
 	local character = targetEntity.Character
 	if not character then return false end
 
-	-- [EXE-IFRAME V2] ANTI-TOQUE también en el daño puro (torretas, zapper,
-	-- embestida de Metal): mientras el EXE esté en iframe, el daño puro
-	-- pasa de largo, igual que en ApplyStun. Ninguna fuente actual de
-	-- daño puro está en la lista de excepciones, así que en la práctica
-	-- todo resbala durante la ventana; sourceChar queda listo para cuando
-	-- alguna fuente de daño puro necesite excepción propia.
-	-- Clave interna para daño sin clave string (números crudos): NUNCA nil,
-	-- para que la excepción de sistema (panel) no aplique al daño puro.
-	local exePureKey = type(damageKeyOrValue) == "string" and damageKeyOrValue or "__PureDamage__"
-	if exeIframeBlocksStun(character, resolveSourceCharacter(sourceChar), exePureKey) then
+	-- [EXE-IFRAME V3 · S59] El daño puro (torretas, zapper, embestida de Metal)
+	-- ENTRA durante el anti-aturdimiento: esa ventana solo bloquea stuns.
+	-- Lo unico que lo detiene son los i-frames REALES del EXE.
+	if exeHasRealIframes(character) then
 		playExeWhiffCue(character)
 		return false, "iframe"
 	end
@@ -1099,9 +1259,11 @@ function stun.Ragdoll(targetEntity: Player | Model, duration: number)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local hrp = character:FindFirstChild("HumanoidRootPart")
 	if not humanoid or not hrp then return end
-	-- [EXE-IFRAME V1] El ragdoll en la práctica es un derribo (viene pegado a
-	-- los stuns de contraataque): si el EXE está en iframe, tampoco se lo lleva.
-	if isExeWithIframe(character) and character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE) then
+	-- El ragdoll en la práctica es un derribo (viene pegado a los stuns de
+	-- contraataque): con la ventana anti-aturdimiento (V1) o con i-frames
+	-- reales (V3, inmunidad total) tampoco se lo llevan.
+	if (isExeWithIframe(character) and character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE))
+		or exeHasRealIframes(character) then
 		return
 	end
 	if character:HasTag("ragdolled") then return end

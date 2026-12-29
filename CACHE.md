@@ -3,7 +3,28 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 58 — S58: DANTE BUFF + DAMAGE +
+> Last updated: 2026-12-30 (Session 59 — S59: EXE IFRAME V3 + EXE STUN CRY.
+> Owner request (after confirming S58: "todo parece marchar a la
+> perfeccion"): (1) the EXE's 'stunned' cry must play when it is stunned
+> (Dante stunned it and the EXE stayed silent); (2) the EXE iframe system
+> changes: a GOLD Highlight while it has the anti-stun window; the anti-stun
+> now only blocks the STUN while DAMAGE still gets through; the REAL
+> iframes ("los de toda la vida") show a RED Highlight and are reserved for
+> specific abilities/functions; the anti-stun window starts whenever the EXE
+> recovers from a stun and lasts 4 s; real iframes always have priority over
+> the anti-stun and REPLACE it; survivor iframes stay exactly the same.
+> ROOT CAUSES: the cry played only when the stun came WITHOUT knockback
+> (`if not knockbackInfo`) and almost every ability pushes (Dante included)
+> → the EXE stayed silent; the old window was ONE gate consulted before the
+> damage block, so it blocked damage too and gave no visual clue. FIX (one
+> code file, `Server/game/stunning.luau`): two layers — real iframes = tags
+> `iframes`/`invincibility` on a real EXE (nothing enters, red, priority, API
+> `stun.GrantExeIframes(target, seconds)`); anti-stun = attribute window
+> `ExeIframeState` kneeling + 4 s standing (damage in, stun out, gold); one
+> self-updating `Highlight` per EXE; the cry on every NEW EXE stun. 304
+> checks on the REAL sources (89 engine incl. Dante's real module + 193 +
+> 22 regression); the bench fails on the previous code at the exact sites.
+> See §29. Previous (Session 58 — S58: DANTE BUFF + DAMAGE +
 > ANIMATION TAGS. Owner request (one message, golden rules reconfirmed): (1)
 > animation "definitive fix" with TAGS — preparar / lanzar / hit keep their
 > animation until the tag is removed; (2) Wingbeat must ALWAYS bounce Dante
@@ -3574,3 +3595,190 @@ action), rounds, gui, stunning.
   rebuild it from §28.8 or copy it from the Session-58 workspace
   (`scripts/harness_core.luau`, `scripts/harness_services.luau`,
   `scripts/run_s58.py`, `scripts/tests_s58.luau`, `scripts/tests_speed.luau`).
+
+
+## 29. SESSION 59 (2026-12-30) — S59: EXE IFRAME V3 (anti-stun lets damage in · real iframes) + EXE STUN CRY
+
+### 29.1 Owner request (Spanish, one message after "todo parece marchar a la perfeccion" = S58 confirmed)
+
+1. "Aun faltan los sonidos de stun del exe … el sonido del stun del exe no se
+   oye cuando debe ser aturdido" — the EXE must play its 'stunned' cry when a
+   stun lands on it (Dante stunned it and the EXE stayed silent).
+2. The EXE iframe system changes from now on:
+   - While the EXE has the ANTI-STUN window a **gold Highlight** appears
+     around it; while it has REAL immunity iframes ("los de toda la vida") the
+     Highlight is **red**.
+   - The anti-stun window only protects the EXE from being STUNNED; **damage
+     still gets through**.
+   - The anti-stun window appears whenever the EXE **recovers from a stun**
+     and makes it unstunnable for **4 s**.
+   - Real iframes are **reserved for other specific abilities/functions**
+     (nothing in the game grants them yet except the new API).
+   - Real iframes **always have priority** over the anti-stun ("ninguna
+     habilidad puede entrar con eso activo") and **REPLACE** it.
+   - **Survivor iframes stay exactly the same.**
+
+### 29.2 Root causes
+
+- **Silent EXE**: `ApplyStun` played `soundEffects.playSound(playerToStun, 'stunned')`
+  only inside `if not knockbackInfo then … end`. Almost every TD ability
+  stuns WITH a knockback (Dante's Quick Swing and Wingbeat included), so the
+  condition was false and the cry never played. The fix plays it on every NEW
+  stun of a real EXE, with or without knockback (engine-wide: every ability
+  that stuns an EXE now produces the cry — the owner's report was about
+  Dante, the cause was in the engine).
+- **Old iframe = one gate for everything**: `exeIframeBlocksStun` was
+  consulted BEFORE the damage block and a `true` returned `false, "iframe"`
+  with no damage, so the anti-stun window also blocked damage and nothing
+  showed the window visually.
+
+### 29.3 The V3 design (only `Server/game/stunning.luau`)
+
+Two layers, checked in this order inside `ApplyStun` / `ApplyDamage` / `Ragdoll`:
+
+| Layer | What it is | Blocks | Lets through | Highlight |
+|---|---|---|---|---|
+| 1 · REAL iframes | tags `iframes` and/or `invincibility` on a real EXE (tag `exe`, no `minion`/`decoy`) — put by a specific ability/function or by `stun.GrantExeIframes` | stun, knockback, ragdoll, pure damage (`ApplyDamage`), the public gate `ExeIframeBlocks` returns `true` | only system stuns (no attacker and no damage key, e.g. the admin panel) and the admin weapon `AdminChaos` (the owner's V2 correction: admins can always test/punish) | **RED** `Color3.fromRGB(255, 40, 40)` |
+| 2 · ANTI-STUN | attribute `ExeIframeState` = `"kneeling"` while the stun is alive, then `"standing"` for 4 s after the recovery (`EXE_STANDING_IFRAME_SECONDS`, was 2) | the NEW stun, its knockback and the ragdoll (knockdown) | **damage** (dictionary damage of the attack, numeric damage, and pure `ApplyDamage` from turrets/zapper/Metal charge) — the evasion/shadow/health blocks run as usual | **GOLD** `Color3.fromRGB(255, 200, 40)` |
+
+- Priority: layer 1 is checked first. If the EXE gains real iframes while in
+  the anti-stun window, nothing enters and the Highlight turns red; when the
+  real iframes expire, the window (if still running) paints gold again.
+- The exceptions of the anti-stun layer are unchanged: kneeling — Shadow's
+  `ShadowHoming`, the hammer of Amy Prime / Specter (`AmyHammer`, `AmyThrow`,
+  `AmySpin`) and any other Amy's `AmySpin`; standing — any attack from Amy
+  Frontier (`amyrosefrontier`) or Specter (`amyspectr`). System stuns and
+  `AdminChaos` pass both layers. Exception keys do NOT pass real iframes.
+- Return values of `ApplyStun`: `false, "iframe"` (real iframes), `false,
+  "antistun"` (anti-stun and NOTHING landed, e.g. a 0-damage key → whiff cue
+  `miss` like the evasion), `true` when damage landed through the anti-stun
+  (no stun), `true` for a normal stun. Callers that only read the first value
+  keep working.
+- The Highlight (`ExeIframeHighlight`, one per EXE, `FillTransparency` 0.6,
+  outline visible) is created/destroyed/repainted by
+  `refreshExeIframeHighlight`; `watchExeIframeHighlight` connects (once per
+  character, weak table) the attribute-changed signal and `Humanoid.Died`;
+  two global `CollectionService` signals repaint when the tags `iframes` /
+  `invincibility` are added/removed by any script. Survivors never get it
+  (`isExeWithIframe` requires the `exe` tag), minions and decoys neither.
+- The whiff cue (`miss`, anti-spam 0.75 s) now plays when a hit bounces off
+  real iframes and when nothing lands during the anti-stun.
+
+### 29.4 API for future abilities (real iframes)
+
+```lua
+local stun = require(game.ServerScriptService.game.stunning)
+stun.GrantExeIframes(exePlayerOrCharacter, 3)  -- 3 s of TOTAL immunity, red Highlight
+```
+
+- Accepts a `Player` or the EXE `Model`; ignores anything that is not a real
+  EXE and non-positive durations. Calling it again extends the window.
+- Adds the tags `iframes` + `invincibility` (the universal TD tags that the
+  survivors' abilities and the client hitboxes already read) and removes
+  ONLY the tags it put (tags set earlier by another system are respected).
+- Any script may also add those tags by itself: the red Highlight, the
+  priority and the blocking react to the tags through the global signals.
+- `stun.ExeIframeBlocks(target, sourceChar, attackKey)` (public gate used by
+  the melee `hitReg` and the abilities) now returns `true` ONLY for real
+  iframes; during the anti-stun it returns `false` on purpose so the caller
+  proceeds and `ApplyStun`/`ApplyDamage` let the damage in and skip the stun.
+  Callers (unchanged): `hitReg.server.luau:710`, `amy.luau` (804, 929, 996,
+  1057, 1174), `DarkFlash.server.luau:127`, `blaze.luau:236`, `tails.luau:234`,
+  `sonic.luau:194`, `shadow.luau` (79, 248), `sally.luau` (270, 305),
+  `thiefAbilities.luau:2507`.
+
+### 29.5 Dante against the new engine (real module, real engine, mock world)
+
+- Quick Swing → damage 13..35 (40 in LMS) enters, the EXE is stunned, it
+  **cries**, the gold Highlight appears. A second Quick Swing inside the
+  window → damage enters, no new stun, no second cry.
+- Wingbeat after the window → damage 21..47 (40..85 in LMS) + stun + cry.
+- In the real client, Dante's Quick Swing / Wingbeat hitboxes skip targets
+  tagged `stunned` / `dead` (`abilityBasics/dante/quickSwing.luau:67`,
+  `wingbeat.luau:220` — the TD rule "do not hit a downed character", left as
+  is). So during the stun itself the client reports nothing; the damage-in
+  behaviour is seen in the 4 s standing window (and in server-side damage
+  sources at any time). Tell the owner if this is not what they want.
+
+### 29.6 Verification (official Luau CLI 0.680 + mock harness)
+
+- `luau-compile` OK; `luau-analyze` without Roblox defs: the same diagnostics
+  as the owner's committed file (128 → 144 lines, all "Unknown global/type"
+  noise of the analyzer environment) and ONE REAL BUG REMOVED: the old
+  `ApplyDamage` referenced an undefined global `sourceChar` (analyzer:
+  "Unknown global 'sourceChar'" + 7 LocalShadow) — the old code always took
+  the `sourceChar == nil` branch; now the gate is explicit.
+- `tests_s59.luau` on the REAL `stunning.luau` (89 checks): E cry with
+  knockback + kneeling window (damage passes, no extension, gold); F standing
+  window 4 s (damage in, stun out, public gate false, pure damage in,
+  zero-damage → `false,"antistun"` + whiff, ragdoll blocked, Frontier
+  exception, window measured at ~3.85 s still standing / ~4.25 s over);
+  G real iframes (red, blocks stun/damage/pure damage/public gate/ragdoll,
+  expiry removes the tags, red replaces gold then gold returns, exceptions do
+  not pass, AdminChaos + system stun pass, pre-existing tag respected);
+  H survivors unchanged (no Highlight, no window, `iframes` tag stunned by
+  `ApplyStun` exactly as before), death removes the Highlight, Tails Doll
+  takeoff window paints gold; I Dante's real module against the real engine
+  (normal numbers + LMS numbers through the module's one-survivor backup
+  rule).
+- Proof against the owner's committed code (`git archive 66d2900` + `--repo`):
+  the bench fails at the exact sites (no cry with knockback, no Highlight,
+  damage blocked in the window, 2 s window, public gate `true`).
+- Regression: `tests_s58.luau` 193/193 and `tests_speed.luau` 22/22.
+- Not testable here: the real look of the Highlight, the real sound, the
+  replication of tags/attributes to the clients. Studio checklist below.
+
+### 29.7 Studio checklist (owner)
+
+1. Paste `Server/game/stunning.luau` (complete file) in
+   `ServerScriptService` > `game` > `stunning`.
+2. As the EXE, get stunned by Dante (Quick Swing): the EXE **cries** and a
+   **gold** outline surrounds it while it is kneeling and for 4 s after it
+   gets up.
+3. Hit the EXE during those 4 s: the health bar goes down, the EXE is NOT
+   stunned again (the whiff `miss` cue only when nothing landed).
+4. Admin panel: stun the EXE during the window → it stuns (admins always pass).
+5. (Optional, command bar) `require(game.ServerScriptService.game.stunning).GrantExeIframes(game.Players[<exe name>], 5)`
+   → the Highlight turns **red**, nothing damages or stuns it for 5 s, then
+   it goes back to gold (if the window is still running) or disappears.
+6. A survivor with iframes behaves exactly as before (no Highlight).
+
+### 29.8 Assumptions / choices made for the owner
+
+- "4 s after recovering" = the standing window that starts when the stun
+  ends (the kneeling part lasts as long as the stun itself).
+- The stun cry now plays for EVERY ability that stuns an EXE (engine-wide),
+  not only Dante — the cause was in the engine.
+- System stuns (panel) and `AdminChaos` pass real iframes too (the owner's
+  earlier correction kept). One line to change if not wanted:
+  `systemOrAdmin` in `ApplyStun`.
+- `GrantTakeoffIframe` (Tails Doll take-off) reuses the standing window, so
+  it now paints gold and lets damage in (it only blocks stuns, as before).
+
+### 29.9 Line index (S59 — machine-checked with grep -n, 1315 lines)
+
+- 100 `[EXE-IFRAME]` header (V3 description); 118 V3 two-layer block;
+  134 `EXE_IFRAME_STATE_ATTRIBUTE`; 135 `EXE_STANDING_IFRAME_SECONDS = 4`;
+  138 `isExeWithIframe`; 153 `exeHasRealIframes`; 164-167 Highlight constants
+  (`EXE_HIGHLIGHT_NAME`, `_GOLD`, `_RED`, fill transparency; 168 weak table
+  of watched characters); 170
+  `refreshExeIframeHighlight`; 199 `watchExeIframeHighlight`; 217
+  `onExeIframeTagChanged` (+ 224-225 global tag signals); 234
+  `stun.GrantExeIframes`; 304 `exeIframeBlocksStun` (exceptions); 354
+  `beginExeStandingIframe`; 376 `resolveSourceCharacter`; 393-394 whiff cue;
+  415 `stun.ExeIframeBlocks` (public gate, real iframes only); 442
+  `stun.GrantTakeoffIframe`; 698 `stun.ApplyStun` (788-794 layer 1 with
+  `systemOrAdmin`, 795 layer 2 window, 854 `damageLanded`, 866 anti-stun
+  return, 904 kneeling, 938 the cry); 1017 `stun.ApplyDamage` (1070 gate);
+  1256 `stun.Ragdoll` (1266 gate).
+
+### 29.10 Repo notes for the next session
+
+- The S59 harness is NOT in the repo (the owner never commits `tools/`):
+  rebuild it from §28.8 or copy it from the Session-59 workspace
+  (`scripts/harness_core.luau`, `scripts/harness_services.luau`,
+  `scripts/run_s58.py` — now also bundles `Server/game/stunning.luau` —,
+  `scripts/tests_s59.luau`, `scripts/apply_s59_stunning.py` +
+  `scripts/apply_s59b_stunning.py` = the exact patch chain from `66d2900`).
+- `GUIA_INSTALACION_S58.md` stays untracked in the owner's repo (never
+  committed); `GUIA_INSTALACION_S59.md` travels in the zip only.

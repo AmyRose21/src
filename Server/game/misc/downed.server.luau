@@ -542,6 +542,10 @@ local function onHealthChanged(player: Player, newHealth: number)
 	local currentState = getPlayerState(player)
 	local character = player.Character
 	if not character or not character.Parent then return end
+	-- [S60 · KC "nota falsa"] La barra de un fantasma (tiempo borrado de King
+	-- Crimson) es una ILUSION: StandPowers la repinta y la restaura al
+	-- terminar. Aqui no puede derribar ni matar a nadie de verdad.
+	if character:HasTag("KCPhantom") then return end
 	local playerDisplay = displayPlayers:FindFirstChild(player.Name)
 	if not playerDisplay or not playerDisplay.Parent then return end
 

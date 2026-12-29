@@ -6,6 +6,8 @@ local CollectionService = game:GetService("CollectionService")
 
 local gameFolder = ServerScriptService:WaitForChild("game")
 local stunning = require(gameFolder:WaitForChild("stunning"))
+-- [S60] motor compartido de los stands (contraataque de GER)
+local StandPowers = require(gameFolder:WaitForChild("misc"):WaitForChild("StandPowers"))
 
 local globalFolder = ServerScriptService:WaitForChild("global")
 local signalsFolder = globalFolder:WaitForChild("signals")
@@ -152,7 +154,11 @@ function ExecuteReturnToZero(targetExePlayer: Player)
 			hrp.Anchored = false
 		end
 		if targetExePlayer then
-			stunning.ApplyStun(targetExePlayer, 6, nil, nil, "Requiem")
+			-- [S60] el contraataque ahora hace dano (el que iba a infligir el
+			-- ataque del EXE, minimo 15) y el stun atraviesa el anti-aturdimiento
+			-- y los i-frames reales del EXE (clave "Requiem").
+			local sourceChar = amyPrimePlayer and amyPrimePlayer.Character or nil
+			StandPowers.requiemStun(targetExePlayer, sourceChar, StandPowers.counterDamage(char), 6)
 		end
 	end)
 
@@ -186,6 +192,12 @@ requiemRemote.OnServerEvent:Connect(function(player, action, targetArg)
 			if exePlayer and exePlayer.Character then
 				ExecuteReturnToZero(exePlayer)
 			end
+		end
+		-- [S60 · GER completo] con la opcion del panel, el disparo manual
+		-- rebobina ademas la partida entera (posiciones, barras, cooldowns,
+		-- stuns, proyectiles) los segundos elegidos.
+		if StandPowers.getOption("GerFullManual") then
+			StandPowers.rewind(StandPowers.getOption("RewindSeconds"))
 		end
 	elseif action == "SetProtected" then
 		if requiemActive then return end

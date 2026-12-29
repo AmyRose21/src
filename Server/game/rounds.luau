@@ -392,7 +392,9 @@ local function beginMatchLoop()
                         if ingameTimer.Value <= 0 then
                                 shouldEnd = true
                         else
-                                if not ingameTimer:GetAttribute("StopTimer") then
+                                -- [S60 · THE WORLD] Con el tiempo detenido por un stand el
+                                -- tiempo de la partida tampoco corre (lo pone StandPowers).
+                                if not ingameTimer:GetAttribute("StopTimer") and not ingameTimer:GetAttribute("StandTimeStopped") then
                                         gameMessage.Value = "GAME IN PROGRESS... (" .. tostring(ingameTimer.Value) .. ")"
                                         ingameTimer.Value -= 1
                                 end

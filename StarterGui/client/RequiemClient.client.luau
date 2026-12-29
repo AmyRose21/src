@@ -430,5 +430,25 @@ requiemRemote.OnClientEvent:Connect(function(action, arg1, arg2)
 				end)
 			end
 		end
+	elseif action == "FullRewind" then
+		-- [S60 · GER completo] El servidor rebobino la partida: mismo flash para
+		-- todos (arg1 = segundos retrocedidos).
+		ccRequiem.Enabled = true
+		ccRequiem.TintColor = Color3.fromRGB(255, 150, 255)
+		ccRequiem.Contrast = 1.5
+		ccRequiem.Saturation = -1
+		TweenService:Create(ccRequiem, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Contrast = 0, Saturation = 0, TintColor = Color3.fromRGB(255, 255, 255)
+		}):Play()
+		task.delay(1.2, function() ccRequiem.Enabled = false end)
+		centerText.Visible = true
+		centerText.Text = "RETURN TO ZERO" .. (type(arg1) == "number" and ("  -" .. tostring(math.floor(arg1 + 0.5)) .. " s") or "")
+		centerText.TextTransparency = 0
+		TweenService:Create(centerText, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {TextSize = 80}):Play()
+		task.delay(1.5, function()
+			local textOut = TweenService:Create(centerText, TweenInfo.new(0.5), {TextSize = 150, TextTransparency = 1})
+			textOut:Play()
+			task.delay(0.5, function() centerText.Visible = false end)
+		end)
 	end
 end)

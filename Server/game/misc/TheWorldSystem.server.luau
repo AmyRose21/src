@@ -1,5 +1,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local ServerScriptService = game:GetService("ServerScriptService")
+-- [S60] motor compartido de los stands (detencion total del tiempo)
+local StandPowers = require(ServerScriptService:WaitForChild("game"):WaitForChild("misc"):WaitForChild("StandPowers"))
 
 local remotes = ReplicatedStorage:FindFirstChild("remotes")
 if not remotes then
@@ -46,13 +49,6 @@ local function isPrimeOwnerCaster(casterPlayer, casterChar)
 end
 
 
-local frozenData = {
-	Parts = {},
-	Animators = {},
-	Velocities = {},
-	AssemblyVelocities = {}
-}
-
 local function resumeTime()
 	if not isTimeStopped then return end
 	if currentCaster then
@@ -62,44 +58,11 @@ local function resumeTime()
 	currentCaster = nil
 	ReplicatedStorage:SetAttribute("TimeStopped", nil)
 
+	-- [S60] el motor compartido reanuda todo lo que congelo (personajes,
+	-- fisicas, proyectiles, sonidos, particulas, stuns, tiempo de la partida)
+	StandPowers.resumeTimeNow()
+
 	timeStopRemote:FireAllClients("Resume")
-
-	for animator, tracks in pairs(frozenData.Animators) do
-		if animator and animator.Parent then
-			for track, speed in pairs(tracks) do
-				if track then track:AdjustSpeed(speed) end
-			end
-		end
-	end
-
-	for velObj, state in pairs(frozenData.Velocities) do
-		if velObj and velObj.Parent then
-			velObj.Enabled = state
-		end
-	end
-
-	for part, anchoredState in pairs(frozenData.Parts) do
-		if part and part.Parent then
-			part.Anchored = anchoredState
-			if frozenData.AssemblyVelocities[part] then
-				part.AssemblyLinearVelocity = frozenData.AssemblyVelocities[part]
-			end
-		end
-	end
-
-	frozenData = { Parts = {}, Animators = {}, Velocities = {}, AssemblyVelocities = {} }
-end
-
--- Función para evitar anclar accesorios de los jugadores inmunes
-local function getCharacterFromDescendant(descendant)
-	local current = descendant
-	while current and current ~= workspace do
-		if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
-			return current
-		end
-		current = current.Parent
-	end
-	return nil
 end
 
 local function executeStop(casterPlayer, casterChar, skipCooldown)
@@ -117,57 +80,16 @@ local function executeStop(casterPlayer, casterChar, skipCooldown)
 	ReplicatedStorage:SetAttribute("TimeStopped", true)
 	timeStopRemote:FireAllClients("Stop", originPos, casterChar)
 
-	task.delay(1, function()
-		if not isTimeStopped then return end
-
-		local function isImmuneToTimeStop(model)
-			if not model then return false end
-			if model:GetAttribute("IsAmyPrime") or model:GetAttribute("SharedStand") == "TheWorld" then return true end
-
-			-- Por si acaban de reaparecer y el Character aún no carga bien su atributo, revisamos el Player
-			local plr = Players:GetPlayerFromCharacter(model)
-			if plr then
-				if plr:GetAttribute("HasStand") == "TheWorld" or plr.Name == "AmyRose_Dm0" then return true end
-			end
-
-			return model:HasTag("peelingOut") or model:HasTag("CarryingAmy") or model:HasTag("CarriedBySonic")
-		end
-
-		for _, obj in ipairs(workspace:GetDescendants()) do
-			if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") and obj ~= casterChar then
-				if isImmuneToTimeStop(obj) then continue end
-				local root = obj:FindFirstChild("HumanoidRootPart")
-				if root then
-					frozenData.Parts[root] = root.Anchored
-					frozenData.AssemblyVelocities[root] = root.AssemblyLinearVelocity
-					root.Anchored = true
-				end
-				local animator = obj:FindFirstChildOfClass("Humanoid"):FindFirstChildOfClass("Animator")
-				if animator then
-					frozenData.Animators[animator] = {}
-					for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-						frozenData.Animators[animator][track] = track.Speed
-						track:AdjustSpeed(0)
-					end
-				end
-			elseif (obj:IsA("LinearVelocity") or obj:IsA("BodyVelocity")) then
-				local parentChar = getCharacterFromDescendant(obj)
-				-- Ignorar velocidades que pertenezcan a un jugador inmune o al propio caster
-				if parentChar and (parentChar == casterChar or isImmuneToTimeStop(parentChar)) then continue end
-
-				frozenData.Velocities[obj] = obj.Enabled
-				obj.Enabled = false
-			elseif obj:IsA("BasePart") and not obj.Anchored and obj.Name ~= "HumanoidRootPart" then
-				local parentChar = getCharacterFromDescendant(obj)
-				-- Asegurar que ningún accesorio del inmune sea anclado accidentalmente
-				if parentChar and (parentChar == casterChar or isImmuneToTimeStop(parentChar)) then continue end
-
-				frozenData.Parts[obj] = obj.Anchored
-				frozenData.AssemblyVelocities[obj] = obj.AssemblyLinearVelocity
-				obj.Anchored = true
-			end
-		end
-	end)
+	-- [S60] Detencion TOTAL a traves del motor compartido (congela 1 s
+	-- despues, como siempre, y reanuda solo a los DURATION segundos). La
+	-- duena decide en el panel si quiere congelarse cuando es EXE.
+	if not StandPowers.timeStop(casterPlayer, casterChar, DURATION) then
+		isTimeStopped = false
+		currentCaster = nil
+		casterPlayer:SetAttribute("IsTimeStopCaster", nil)
+		ReplicatedStorage:SetAttribute("TimeStopped", nil)
+		return
+	end
 
 	task.delay(DURATION, function()
 		if isTimeStopped and currentCaster == casterPlayer then

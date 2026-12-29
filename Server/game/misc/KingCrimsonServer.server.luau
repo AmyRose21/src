@@ -12,6 +12,8 @@ kcRemote.Name = "KingCrimsonAction"
 
 local gameFolder = ServerScriptService:WaitForChild("game")
 local guiModule = require(gameFolder:WaitForChild("gui"))
+-- [S60] motor compartido de los stands (fantasma de King Crimson)
+local StandPowers = require(gameFolder:WaitForChild("misc"):WaitForChild("StandPowers"))
 
 local activeTimeErasures = {}
 local DELAY_TIME = 2.5
@@ -86,6 +88,7 @@ end
 local function endTimeEraseServer(player: Player)
 	local data = activeTimeErasures[player]
 	if not data then return end
+	StandPowers.stopPhantom(player) -- [S60] la barra vuelve a su valor real
 	if data.connection then data.connection:Disconnect() end
 	if data.detachConn then data.detachConn:Disconnect() end
 	if data.decoy then data.decoy:Destroy() end
@@ -264,6 +267,11 @@ kcRemote.OnServerEvent:Connect(function(player, action)
 			Debris:AddItem(sfx, 5)
 		end
 
+		-- [S60 · "nota falsa"] A partir de aqui Amy es un fantasma: nada real
+		-- entra, los golpes se registran como ilusion (barra que baja, fantasma
+		-- caido) y al terminar todo vuelve a como estaba.
+		StandPowers.startPhantom(player, decoy)
+
 		local transConns = {}
 
 		local function hideCharacter(tChar)
@@ -307,6 +315,7 @@ kcRemote.OnServerEvent:Connect(function(player, action)
 		local history = {}
 		local conn = RunService.Heartbeat:Connect(function()
 			if not char or not char.Parent or not decoy or not decoy.Parent then return end
+			if StandPowers.isPhantomFallen(player) then return end -- [S60] el fantasma caido no se mueve
 			table.insert(history, {time = tick(), pose = capturePoseServer(char)})
 
 			local targetTime = tick() - DELAY_TIME

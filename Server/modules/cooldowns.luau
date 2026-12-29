@@ -44,6 +44,12 @@ local function createCooldown(player: Player, cooldownName: string, duration: nu
                 break
             end
 
+            -- [S60 · THE WORLD] Con el tiempo detenido por un stand los cooldowns
+            -- tampoco corren (ReplicatedStorage.TimeStopped lo pone StandPowers).
+            if ReplicatedStorage:GetAttribute("TimeStopped") then
+                continue
+            end
+
             -- Restamos el tiempo transcurrido
             cooldownInstance.Value = math.max(0, current - dt)
         end

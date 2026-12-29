@@ -3,7 +3,19 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 59 — S59: EXE iframe V3 + EXE stun cry.
+> Last updated: 2026-12-30 (Session 60 — S60: stand system rework. New
+> shared engine `StandPowers.luau` for the shared stands and Amy Prime's
+> powers: owner-only control, panel with options, total The World (frozen
+> attacker lands nothing, stuns held, timer and cooldowns paused, sounds and
+> particles, music exempt), King Crimson "nota falsa" (phantom hook in the
+> engine, shown bar, fallen ghost, downed guard), GER counter (reflect,
+> pierces anti-stun / i-frames) and full rewind (positions, bars, cooldowns,
+> stuns, objects), Sticky Chaos v2. New lessons: ask when a spec has several
+> readings (after investigating); one engine for copy-pasted paths; delayed
+> "ends" need a generation; Luau functions are not tables; grep every listener
+> before writing an illusion into a shared value; a rewind must not undo what
+> is applied after it; `H.frames` for Heartbeat code. 478 checks. Previous
+> (Session 59 — S59: EXE iframe V3 + EXE stun cry.
 > One code file (`Server/game/stunning.luau`): the EXE 'stunned' cry played
 > only without knockback (almost every ability pushes → silent EXE) → now on
 > every new EXE stun; the iframe split in two layers — REAL iframes = tags
@@ -1451,3 +1463,76 @@
   server-side damage sources).
 - Files touched: `Server/game/stunning.luau`,
   `GUIA_INSTALACION_S59.md` (NEW), `CACHE.md` (header, §29), this file.
+
+## Session 60 — S60: stand system rework (panel · owner-only · total The World · KC phantom · GER counter + rewind · Sticky Chaos v2)
+
+- **RESULT**: 13 code files (1 new: `Server/game/misc/StandPowers.luau`, the
+  shared engine; CACHE §30). Control only for AmyRose_Dm0 (Studio open for
+  her tests); panel rewritten (K / "STANDS" button, auto-scale, touch drag,
+  tabs STANDS + OPCIONES with 15 options saved in the stand registry); The
+  World freezes characters, physics, script-moved projectiles (pinned),
+  animations, sounds (music exempt unless chosen), particles, stuns and the
+  match timer, and a frozen attacker lands nothing; the owner as EXE is
+  frozen by default (option); King Crimson "nota falsa" = phantom tag +
+  engine hook + server probe, shown bar to 0 and fallen ghost, nothing real;
+  GER counter = reflect (min 15) with a stun that pierces anti-stun and
+  real i-frames; full GER rewind of positions, bars, cooldowns, stuns and
+  objects (1–10 s, configurable, manual: slot second tap / panel / H key);
+  Sticky Chaos v2 (ally → wall → A→B → random).
+- **ASK FIRST WHEN THE SPEC HAS SEVERAL READINGS**: the King Crimson paragraph
+  read three different ways. Four short questions with a recommended option
+  each (AskUserQuestion) cost one round trip and fixed the design ("ilusión
+  total, nada real"; rewind everything by default; reflect; freeze me as
+  EXE). Lesson: when a game-design spec is ambiguous, do the investigation
+  first (it answers most doubts), then ask only what still branches.
+- **WIN — ONE ENGINE FOR TWO COPY-PASTED PATHS**: the shared stands and Amy
+  Prime's own powers had the same freeze code twice. The new module is the
+  only place that freezes/resumes; both scripts call it and keep their own
+  client events. Lesson: when two systems duplicate a mechanic, extract the
+  mechanic before changing it, otherwise every fix must be made twice.
+- **ERROR (mine, caught by the bench) — stop timers leaking into the next
+  stop**: an early resume followed by a new stop let the OLD `task.delay`
+  resume the NEW stop. Fix: a generation counter per stop; delayed callbacks
+  check it. Lesson: any delayed "end" must be bound to the instance of the
+  thing it ends.
+- **ERROR (mine, caught by the bench) — function fields**: `resumeTime.gen`
+  and `recordHistory.last` crash in Luau ("attempt to index function"): Luau
+  functions are not tables. Use a local next to the function.
+- **ERROR (mine, caught by reasoning about the game) — the illusion could
+  really down Amy**: `displayPlayers.<p>.health` reaching 0 triggers
+  `downed.server.onHealthChanged` → real incap/death. Fix: the handler
+  ignores `KCPhantom` characters, the phantom restores only what it
+  subtracted, and the rewind recorder stores the REAL value behind the
+  illusion. Lesson: before writing an "illusion" into a shared value, grep
+  every listener of that value.
+- **ORDER BUG (caught while reviewing, not by a test)**: the shared GER
+  counter applied the reflected damage and THEN the optional full rewind,
+  which would have undone the counter itself. Rewind first, damage after.
+  Lesson: a rewind is a global undo — list what must survive it and apply
+  those things after.
+- **ENGINE GATE THAT NEEDED A FORWARD DECLARATION**: `ApplyStun` read the
+  held-stun table declared 300 lines later → nil global. Luau locals are
+  visible only after their declaration; declare shared state before its
+  first reader (the analyzer found the twin problem in the module).
+- **HARNESS LESSONS**: `H.step` only runs scheduled tasks — Heartbeat-driven
+  code (probes, recorders, holds) needs `H.frames` (physics + Heartbeat per
+  frame); a mock `_G` must be one shared writable table (the CLI's `_G` is
+  read-only); `Clone` used a non-existent `H.new`; signals are declared, not
+  lazy (`MouseButton1Click`, `Triggered`, `Touched`, `RenderStepped`,
+  `InputChanged` must be declared); enum members need a fallback; the
+  mock's `IsStudio()` is true, so "only the owner" tests must flip it (and
+  the panel must read it live, not at load).
+- **READING PITFALL**: `printf "%d\t%s"` made a 2-tab line look like 3 tabs
+  and I wrote a wrong patch anchor; `sed -n | cat -A` shows the truth.
+- **NOT TESTABLE HERE**: the real look of the panel on a phone, the real
+  sound pause on clients, pinned projectiles' lifetimes, tweens (cannot be
+  paused), the GUI mock is permissive (property typos only surface in
+  Studio).
+- Files touched: `Server/game/misc/StandPowers.luau` (NEW),
+  `StandShareSystem.server.luau`, `TheWorldSystem.server.luau`,
+  `KingCrimsonServer.server.luau`, `RequiemSystem.server.luau`,
+  `downed.server.luau`, `Server/game/rounds.luau`, `Server/game/stunning.luau`,
+  `Server/modules/cooldowns.luau`, `StarterGui/client/AmyStandManagerGUI.client.luau`,
+  `SharedStandReceiver.client.luau`, `TheWorldClient.client.luau`,
+  `RequiemClient.client.luau`, `GUIA_INSTALACION_S60.md` (NEW), `CACHE.md`
+  (header, §30), this file.

@@ -20,6 +20,8 @@ local SoundService = game:GetService("SoundService")
 local gameFolder = ServerScriptService:WaitForChild("game")
 local stunning = require(gameFolder:WaitForChild("stunning"))
 local soundEffects = require(gameFolder:WaitForChild("soundEffects"))
+-- [S60] motor compartido de los stands (The World total · KC "nota falsa" · GER)
+local StandPowers = require(gameFolder:WaitForChild("misc"):WaitForChild("StandPowers"))
 
 local globalFolder = ServerScriptService:WaitForChild("global")
 local signals = globalFolder:WaitForChild("signals")
@@ -122,6 +124,7 @@ end
 local function endSharedKC(player: Player)
 	local data = sharedKCErasures[player]
 	if not data then return end
+	StandPowers.stopPhantom(player) -- [S60] la barra vuelve a su valor real
 	if data.connection then data.connection:Disconnect() end
 	if data.decoy then data.decoy:Destroy() end
 	if data.transConns then
@@ -251,22 +254,27 @@ RunService.Heartbeat:Connect(function()
 		end
 	end
 	
+	-- [S60 · GER] Contraataque automatico: un EXE agresivo a 25 studs o menos
+	-- del dueno del stand mientras la ventana esta activa. Ahora el ataque
+	-- devolvera el dano que iba a infligir (minimo 15) y el stun atraviesa el
+	-- anti-aturdimiento y los i-frames del EXE; con la opcion del panel, ademas
+	-- rebobina la partida entera los segundos elegidos.
 	local gerOwnerId = ReplicatedStorage:GetAttribute("StandOwnerId_GER")
 	if not gerOwnerId then return end
 	local owner = Players:GetPlayerByUserId(gerOwnerId)
 	if not owner then return end
-	
+
 	local char = owner.Character
 	if not char or not char:GetAttribute("GER_Active") then return end
-	
+
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
-	
+
 	for _, exe in ipairs(CollectionService:GetTagged("exe")) do
 		if exe:HasTag("dead") or exe:HasTag("stunned") then continue end
 		local exeHrp = exe:FindFirstChild("HumanoidRootPart")
 		if not exeHrp then continue end
-		
+
 		local dist = (exeHrp.Position - hrp.Position).Magnitude
 		if dist <= 25 then
 			local isAggressive = false
@@ -277,12 +285,12 @@ RunService.Heartbeat:Connect(function()
 			if exeHrp and (exeHrp:FindFirstChild("spindashBoost") or exeHrp:FindFirstChild("chargeBoost") or exeHrp:FindFirstChild("slashBoost") or exeHrp:FindFirstChild("pushBoost") or exeHrp:FindFirstChild("attackBoost")) then
 				isAggressive = true
 			end
-			
+
 			if isAggressive then
 				char:SetAttribute("GER_Active", nil)
 				char:RemoveTag("invincibility")
 				char:RemoveTag("iframes")
-				
+
 				local exePlayer = Players:GetPlayerFromCharacter(exe)
 				if exePlayer then
 					local history = sharedExeHistory[exePlayer]
@@ -302,38 +310,38 @@ RunService.Heartbeat:Connect(function()
 						for _, tag in ipairs(tags) do
 							if exe:HasTag(tag) then exe:RemoveTag(tag) end
 						end
-						
+
 						local requiemRemote = remotes:FindFirstChild("RequiemAction")
 						if requiemRemote then
 							requiemRemote:FireAllClients("PlayRewind", exePlayer)
 						end
-						
+
 						exe:PivotTo(oldestCFrame)
 						exeHrp.AssemblyLinearVelocity = Vector3.zero
 						exeHrp.AssemblyAngularVelocity = Vector3.zero
 						-- [AC-V1.1] Gracia para el guardián de movimiento (rebobinado compartido).
 						do local g = exe; if g then g:AddTag("acTpGrace"); task.delay(2.5, function() if g and g.Parent then g:RemoveTag("acTpGrace") end end) end end
-						
+
 						task.delay(1, function()
 							if exeHrp and exeHrp.Parent then
 								exeHrp.AssemblyLinearVelocity = Vector3.zero
 								exeHrp.AssemblyAngularVelocity = Vector3.zero
 								exeHrp.Anchored = false
 							end
-							stunning.ApplyStun(exePlayer, 3, char, nil, "Requiem")
 						end)
 						sharedExeHistory[exePlayer] = {}
-					else
-						local dir = (exeHrp.Position - hrp.Position).Unit
-						local kbInfo = {
-							vector = dir * 85 + Vector3.new(0, 20, 0),
-							duration = 0.6,
-							power = Vector3.new(30000, 30000, 30000)
-						}
-						stunning.ApplyStun(exePlayer, 3, char, kbInfo, "Requiem")
 					end
 				end
-				
+
+				-- [S60] Primero el retroceso (si esta activado) y DESPUES el dano
+				-- reflejado: asi el rebobinado no deshace el propio contraataque.
+				if StandPowers.getOption("GerFullOnCounter") then
+					StandPowers.rewind(StandPowers.getOption("RewindSeconds"))
+				end
+				if exePlayer then
+					StandPowers.requiemStun(exePlayer, char, StandPowers.counterDamage(exe))
+				end
+
 				local sfx = Instance.new("Sound", hrp)
 				sfx.SoundId = "rbxassetid://109377376119044"
 				sfx.Volume = 3
@@ -460,7 +468,7 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 	local char = player.Character
 	if not char then return end
 	
-	local isAmy = (player.Name == "AmyRose_Dm0") or (char:GetAttribute("IsAmyPrime"))
+	local isAmy = StandPowers.isOwner(player) -- [S60] solo la duena controla los stands
 	local isStudio = RunService:IsStudio()
 	
 	if isAmy or isStudio then
@@ -544,6 +552,10 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 				end
 			end
 			
+		elseif action == "SetOption" then
+			-- [S60] opciones del panel (The World / GER). Solo la duena.
+			local ok = StandPowers.setOption(arg1, arg2)
+			standRemote:FireClient(player, "OptionResult", arg1, ok)
 		elseif action == "RecallAll" then
 			for sName, _ in pairs(StandStats) do
 				pcall(function() StandDS:RemoveAsync(sName) end)
@@ -565,6 +577,16 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 		end
 	end
 	
+	if action == "FullRewind" then
+		-- [S60 · GER completo] disparo manual del retroceso (boton del panel o
+		-- segunda pulsacion de la ranura mientras la ventana de GER esta activa)
+		if player:GetAttribute("HasStand") ~= "GER" then return end
+		local gerChar = player.Character
+		if not gerChar or not gerChar:GetAttribute("GER_Active") then return end
+		StandPowers.rewind(StandPowers.getOption("RewindSeconds"))
+		return
+	end
+
 	if action == "UseStand" then
 		local myStand = player:GetAttribute("HasStand")
 		if not myStand then return end
@@ -585,88 +607,21 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 				if not char then return end
 				local hrp = char:FindFirstChild("HumanoidRootPart")
 				local origin = hrp and hrp.Position or Vector3.zero
-				if theWorldRemote then theWorldRemote:FireAllClients("Stop", origin, char) end
-				
-				local frozenObjects = { Parts = {}, Animators = {}, Velocities = {}, AssemblyVelocities = {} }
-				
-				local function getCharacterFromDescendant(descendant)
-					local current = descendant
-					while current and current ~= workspace do
-						if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
-							return current
-						end
-						current = current.Parent
-					end
-					return nil
+
+				-- [S60] Detencion TOTAL a traves del motor compartido: personajes,
+				-- fisicas, proyectiles, animaciones, sonidos (menos la musica),
+				-- particulas, stuns y el tiempo de la partida. La duena decide en
+				-- el panel si quiere congelarse cuando es EXE.
+				if not StandPowers.timeStop(player, char, data.Duration) then
+					return
 				end
-				
-				task.delay(1, function()
-					local function isImmuneToTimeStop(model)
-						if not model then return false end
-						if model:GetAttribute("IsAmyPrime") or model:GetAttribute("SharedStand") == "TheWorld" then return true end
-						local plr = Players:GetPlayerFromCharacter(model)
-						if plr then
-							if plr:GetAttribute("HasStand") == "TheWorld" or plr.Name == "AmyRose_Dm0" then return true end
-						end
-						return model:HasTag("peelingOut") or model:HasTag("CarryingAmy") or model:HasTag("CarriedBySonic")
-					end
-					
-					for _, obj in ipairs(workspace:GetDescendants()) do
-						if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") and obj ~= char then
-							if isImmuneToTimeStop(obj) then continue end
-							local root = obj:FindFirstChild("HumanoidRootPart")
-							if root then
-								frozenObjects.Parts[root] = root.Anchored
-								frozenObjects.AssemblyVelocities[root] = root.AssemblyLinearVelocity
-								root.Anchored = true
-							end
-							local animator = obj:FindFirstChildOfClass("Humanoid"):FindFirstChildOfClass("Animator")
-							if animator then
-								frozenObjects.Animators[animator] = {}
-								for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-									frozenObjects.Animators[animator][track] = track.Speed
-									track:AdjustSpeed(0)
-								end
-							end
-						elseif (obj:IsA("LinearVelocity") or obj:IsA("BodyVelocity")) then
-							local parentChar = getCharacterFromDescendant(obj)
-							if parentChar and (parentChar == char or isImmuneToTimeStop(parentChar)) then continue end
-							frozenObjects.Velocities[obj] = obj.Enabled
-							obj.Enabled = false
-						elseif obj:IsA("BasePart") and not obj.Anchored and obj.Name ~= "HumanoidRootPart" then
-							local parentChar = getCharacterFromDescendant(obj)
-							if parentChar and (parentChar == char or isImmuneToTimeStop(parentChar)) then continue end
-							frozenObjects.Parts[obj] = obj.Anchored
-							frozenObjects.AssemblyVelocities[obj] = obj.AssemblyLinearVelocity
-							obj.Anchored = true
-						end
-					end
-				end)
-				
+				if theWorldRemote then theWorldRemote:FireAllClients("Stop", origin, char) end
+
 				task.delay(data.Duration, function()
 					if theWorldRemote then theWorldRemote:FireAllClients("Resume") end
-					for animator, tracks in pairs(frozenObjects.Animators) do
-						if animator and animator.Parent then
-							for track, speed in pairs(tracks) do
-								if track then track:AdjustSpeed(speed) end
-							end
-						end
-					end
-					for velObj, state in pairs(frozenObjects.Velocities) do
-						if velObj and velObj.Parent then velObj.Enabled = state end
-					end
-					for part, anchoredState in pairs(frozenObjects.Parts) do
-						if part and part.Parent then
-							part.Anchored = anchoredState
-							if frozenObjects.AssemblyVelocities[part] then
-								part.AssemblyLinearVelocity = frozenObjects.AssemblyVelocities[part]
-							end
-						end
-					end
 				end)
-				
 			end
-			
+
 			-- [AMY PRIME] La dueña escucha primero su audio especial; la detención
 			-- de tiempo real se activa 0.5s después (sonido original intacto).
 			if isPrimeOwnerCaster(player, char) then
@@ -734,6 +689,11 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 				Debris:AddItem(sfx, 5)
 			end
 			
+			-- [S60 · "nota falsa"] A partir de aqui Amy es un fantasma: nada real
+			-- entra, los golpes se registran como ilusion (barra que baja, fantasma
+			-- caido) y al terminar todo vuelve a como estaba.
+			StandPowers.startPhantom(player, decoy)
+
 			local transConns = {}
 			for _, part in ipairs(char:GetDescendants()) do
 				if part:IsA("BasePart") or part:IsA("Decal") or part:IsA("Texture") then
@@ -763,6 +723,7 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 			local history = {}
 			local conn = RunService.Heartbeat:Connect(function()
 				if not char or not char.Parent or not decoy or not decoy.Parent then return end
+				if StandPowers.isPhantomFallen(player) then return end -- [S60] el fantasma caido no se mueve
 				table.insert(history, {time = tick(), pose = captureSharedPose(char)})
 				
 				local targetTime = tick() - KC_DELAY
@@ -822,40 +783,57 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 			local portalPosB = nil
 			local mode = "Random"
 
-			-- Función 4: Portal a un Jugador (Aliado)
-			if mouseTarget and mouseTarget.Parent and mouseTarget.Parent:FindFirstChild("Humanoid") then
-				local targetPlayer = Players:GetPlayerFromCharacter(mouseTarget.Parent)
-				if targetPlayer and not mouseTarget.Parent:HasTag("exe") then
+			-- [S60 · STICKY CHAOS v2] Seleccion de modo precisa y en este orden:
+			--   Aliado    -> la mira apunta a un superviviente (no EXE)
+			--   Pared     -> la mira apunta a una superficie vertical: el portal B
+			--                sale al otro lado de esa pared (rayo que la atraviesa)
+			--   A -> B    -> la mira apunta al suelo u otra superficie horizontal
+			--   Aleatorio -> la mira apunta al cielo o a nada: a un spawn al azar
+			local function isVerticalSurface(inst: BasePart, point: Vector3): boolean
+				local eye = hrp.Position + Vector3.new(0, 1.5, 0)
+				local dir = point - eye
+				if dir.Magnitude < 0.5 then return false end
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Exclude
+				params.FilterDescendantsInstances = { char }
+				local result = workspace:Raycast(eye, dir, params)
+				if result and result.Instance == inst then
+					return math.abs(result.Normal.Y) < 0.5
+				end
+				return false
+			end
+
+			local function throughWall(point: Vector3): Vector3
+				-- punto de salida al otro lado de la pared apuntada
+				local eye = hrp.Position + Vector3.new(0, 1.5, 0)
+				local dir = point - eye
+				dir = dir.Magnitude > 0.01 and dir.Unit or hrp.CFrame.LookVector
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Exclude
+				params.FilterDescendantsInstances = { char, mouseTarget }
+				local behind = workspace:Raycast(point + dir * 0.25, dir * 40, params)
+				local exitPoint = behind and (behind.Position - dir * 2.5) or (point + dir * 8)
+				return exitPoint + Vector3.new(0, 3, 0)
+			end
+
+			if mouseTarget and mouseTarget:IsA("BasePart") and mousePos then
+				local targetChar = mouseTarget.Parent
+				if not (targetChar and targetChar:FindFirstChild("Humanoid")) then targetChar = nil end
+				local targetPlayer = targetChar and Players:GetPlayerFromCharacter(targetChar) or nil
+				if targetPlayer and not targetChar:HasTag("exe") then
 					mode = "Player"
-					local tHrp = mouseTarget.Parent:FindFirstChild("HumanoidRootPart")
+					local tHrp = targetChar:FindFirstChild("HumanoidRootPart")
 					if tHrp then
 						portalPosB = tHrp.Position + (tHrp.CFrame.LookVector * 3)
 					end
-				end
-			end
-
-			if mode == "Random" and mousePos then
-				if mouseTarget and mouseTarget:IsA("BasePart") then
-					-- Función 3: Portal a través de la pared
-					local rayOrigin = mousePos + (CFrame.lookAt(hrp.Position, mousePos).LookVector * 8)
-					local rayDir = (mousePos - rayOrigin).Unit * 12
-					local rayParams = RaycastParams.new()
-					rayParams.FilterType = Enum.RaycastFilterType.Exclude
-					rayParams.FilterDescendantsInstances = {char}
-					
-					local result = workspace:Raycast(rayOrigin, rayDir, rayParams)
-					if result and result.Instance == mouseTarget then
-						mode = "Wall"
-						portalPosA = mousePos
-						portalPosB = result.Position
-					else
-						-- Función 2: Portal Punto A a Punto B (Piso normal o pared demasiado gruesa)
-						mode = "AtoB"
-						portalPosA = hrp.Position + (hrp.CFrame.LookVector * 4)
-						portalPosB = mousePos + Vector3.new(0, 3, 0)
-					end
+				elseif isVerticalSurface(mouseTarget, mousePos) then
+					mode = "Wall"
+					portalPosA = mousePos
+					portalPosB = throughWall(mousePos)
 				else
-					mode = "Random"
+					mode = "AtoB"
+					portalPosA = hrp.Position + (hrp.CFrame.LookVector * 4)
+					portalPosB = mousePos + Vector3.new(0, 3, 0)
 				end
 			end
 
@@ -1005,7 +983,7 @@ end)
 getPlayersFunc.OnServerInvoke = function(player: Player, debugMode: boolean)
 	local char = player.Character
 	local isStudio = RunService:IsStudio()
-	local isAmy = (player.Name == "AmyRose_Dm0") or (char and char:GetAttribute("IsAmyPrime"))
+	local isAmy = StandPowers.isOwner(player) -- [S60] solo la duena
 	
 	if not isAmy and not isStudio then return {} end
 	

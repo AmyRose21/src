@@ -3,7 +3,23 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 59 — S59: EXE IFRAME V3 + EXE STUN CRY.
+> Last updated: 2026-12-30 (Session 60 — S60: STAND SYSTEM REWORK. Owner
+> request: QoL rework of the stand panels, only Amy controls the stands, a
+> total The World (projectiles, sounds — not the music — effects, match
+> time) with the owner choosing whether she is frozen as EXE, King Crimson
+> "nota falsa" (hits on Amy are shown — bar to 0, ghost falls — but nothing
+> real happens and all returns), GER counter that now damages (reflect,
+> piercing anti-stun / i-frames) plus the full GER rewind of the whole match
+> (positions, bars, cooldowns, stuns, projectiles; configurable, manual), and
+> a precise Sticky Chaos. DESIGN: NEW shared engine `Server/game/misc/
+> StandPowers.luau` used by the shared stands AND Amy Prime's own powers;
+> options as `StandOpt_*` attributes saved in the stand registry; the engine
+> (`stunning.luau`) gained the "Requiem" bypass, the phantom hook
+> (`KCPhantom`), the frozen-attacker gate and the stun rewind/hold API; three
+> tiny owner-file edits (rounds timer, cooldown pause, downed guard). 13 code
+> files (1 new). 478 checks on the REAL sources (174 S60 + 89 + 193 + 22),
+> the four client scripts smoke-loaded under the mock. See §30. Previous
+> (Session 59 — S59: EXE IFRAME V3 + EXE STUN CRY.
 > Owner request (after confirming S58: "todo parece marchar a la
 > perfeccion"): (1) the EXE's 'stunned' cry must play when it is stunned
 > (Dante stunned it and the EXE stayed silent); (2) the EXE iframe system
@@ -3782,3 +3798,194 @@ stun.GrantExeIframes(exePlayerOrCharacter, 3)  -- 3 s of TOTAL immunity, red Hig
   `scripts/apply_s59b_stunning.py` = the exact patch chain from `66d2900`).
 - `GUIA_INSTALACION_S58.md` stays untracked in the owner's repo (never
   committed); `GUIA_INSTALACION_S59.md` travels in the zip only.
+
+## 30. SESSION 60 (2026-12-30) — S60: STAND SYSTEM REWORK (panel · owner-only · The World total · KC "nota falsa" · GER counter + full rewind · Sticky Chaos v2)
+
+### 30.1 Owner request (Spanish, one long message)
+
+The stand system is foreign to TD (admin + whoever is assigned a power). (1) QoL
+rework of the stand panels; (2) only Amy (the current owner) may control it;
+(3) fix some powers, e.g. the 4th stand (Sticky Chaos portals) that may not
+work well on Android and is "not very precise"; (4) The World must freeze
+EVERYTHING — projectiles, sounds (not the music), effects — and the match
+time; when the owner is the EXE she must not be immune by default — she
+chooses in the same GUI whether she wants to be frozen; (5) King Crimson
+"nota falsa": during the erased time the hits Amy receives are shown (her
+bar drops even to 0, the ghost falls and stays still) but nothing real
+happens, and when time returns everything is back; (6) GER stays the same
+but the counter now DAMAGES (the damage the attack was going to inflict,
+ignoring anti-stun and i-frames) and gains the full GER: rewinds every
+action in a time window for the whole match (time, actions, effects,
+cooldowns — 15 → 16 → … → 20), configurable and usable manually.
+
+### 30.2 Answers the owner gave to my 4 questions (AskUserQuestion)
+
+- KC: "Ilusión total, nada real" (nothing real enters; the illusion shows the opposite; at the end everything returns).
+- GER full rewind by default: positions + health bars + cooldowns + stuns & projectiles (all switchable in the panel; seconds 1..10, default 5).
+- GER counter damage: REFLECT the EXE's attack (minimum 15) — configurable (REFLEJO / FIJO in the panel).
+- The World when the owner is the EXE: frozen by default ("Sí, congelarme"), switchable in the panel.
+
+### 30.3 What existed (investigation)
+
+Two parallel paths, copy-pasted freeze code: (a) the SHARED stands
+(`StandShareSystem.server.luau`: TheWorld 75 s CD / 8 s, KingCrimson 60 / 8,
+GER 50 / 15, StickyChaos 45 / 15; control gate `isAmy = Name == "AmyRose_Dm0"
+OR char:GetAttribute("IsAmyPrime")`; a global registry DataStore +
+MessagingService sync) and (b) Amy Prime's OWN powers (`TheWorldSystem` 13 s /
+20 s CD with the U key and `IsTimeStopCaster`, `KingCrimsonServer` 12 s with
+T / Y keys and Epitaph, `RequiemSystem` with G / H / J keys and the protected
+target menu). Clients: `AmyStandManagerGUI` (K key only, fixed 450×380 px,
+mouse-only drag), `SharedStandReceiver` (the stand slot, V key / tap),
+`TheWorldClient` (bubble, color correction, ZaWarudo sounds), `KingCrimson.client`
+(Epitaph prediction ghosts), `RequiemClient` (GER menu, anime clones).
+The old time stop anchored roots, disabled LinearVelocity/BodyVelocity and
+paused animation tracks — nothing else (no projectiles moved by scripts, no
+sounds, no particles, no timer; the shared path did not even set
+`TimeStopped` for the map mechanics). The owner was ALWAYS immune
+(`plr.Name == "AmyRose_Dm0"`), even as EXE.
+
+### 30.4 The S60 design
+
+- **NEW `Server/game/misc/StandPowers.luau`** (ModuleScript, 825 lines) — the
+  shared engine both paths call:
+  - Owner + options: `isOwner` (UserId 9052988857 / AmyRose_Dm0). 15 options
+    (`OPTION_META`, 55) stored as `ReplicatedStorage` attributes
+    `StandOpt_<name>` (the panel reads them with no remote; every server
+    agrees) and saved in the stand registry store under the key `_Options`.
+  - The World (total freeze): `timeStop(caster, char, duration)` (411) sets
+    `TimeStopped`, stops the match timer (`ingameTimer.StandTimeStopped`),
+    samples anchored parts during the 1 s cast, then `freezeWorld` (254):
+    characters (root anchored, animation tracks at speed 0, velocity objects
+    off, **`TimeStopFrozen` mark**), physics projectiles (anchored), script-
+    moved parts that moved during the cast second (pinned every Heartbeat),
+    sounds (`Pause`, except music = `SoundService.mainSounds.*` and
+    `Super_Amy_Theme` unless `StopMusic`, except ZaWarudo sounds and the
+    caster's), particle emitters (disabled), stuns alive at the freeze
+    (`stun.FreezeStunTimers`), plus hooks for things born during the stop.
+    `resumeTime` (356) undoes everything, `ReleaseStunTimers`, and a
+    generation counter makes the timers of one stop unable to cut the next.
+    `isImmuneToTimeStop` (174): caster, other The World holders, Amy Prime,
+    carried Amy — and the owner: survivor = immune, EXE/minion = frozen
+    unless `FreezeOwnerAsExe` is off.
+  - King Crimson "nota falsa": `startPhantom(player, decoy)` (558) tags the
+    character `KCPhantom`; `stunning.PhantomHit` (521) is the engine hook;
+    `registerHit` (501) lowers the SHOWN bar by the hit, replicates hit
+    particles at the ghost and, at 0, `fallPhantom` (484) lays the decoy down
+    and freezes its pose; `probePhantoms` (527) registers a phantom hit when
+    an aggressive EXE (the GER tag list) attacks within 6.5 studs of the ghost
+    (one per EXE per 0.6 s, 15 shown damage); `stopPhantom` (573) adds back
+    exactly what the illusion subtracted.
+  - GER: `counterDamage` (632) = reflect (`exeAttackDamage` 609: grab tags 25,
+    boost instances 20, else 15; minimum 15) or the fixed panel number;
+    `requiemStun` (625) = `ApplyStun(…, { key = "Requiem", value = dmg })` →
+    pierces anti-stun and real i-frames; `rewind(seconds, config)` (737)
+    restores from the recorder (0.1 s snapshots, 10 s window, 673):
+    positions (`PivotTo` + `acTpGrace`), health (not for downed/dead players,
+    the phantom's REAL value), stuns (`stun.RestoreStun`), cooldowns (value
+    restored / re-created / removed if born after the point), unanchored
+    objects (CFrames restored, objects first seen after the point destroyed),
+    and fires `RequiemAction` "PlayRewind" (EXEs) + "FullRewind" (all).
+- **`Server/game/stunning.luau`** (engine): `"Requiem"` key passes the
+  anti-stun exceptions and the real-i-frame layer (326, 820); keyed numeric
+  damage `{ key, value }`; phantom hook in `ApplyStun` / `ApplyDamage` /
+  `Ragdoll` (798, 1103, 1386) → `true, "phantom"` with nothing real; a frozen
+  attacker (`TimeStopFrozen`) lands nothing (816); `GetStunTimeLeft` (1206),
+  `RestoreStun` (1214, no damage, no cry, no anti-stun window on removal),
+  `FreezeStunTimers` / `ReleaseStunTimers` (1247 / 1267).
+- **`StandShareSystem.server.luau`**: control = `StandPowers.isOwner` (471,
+  986; Studio still open for the owner's tests); actions `SetOption` (555) and
+  `FullRewind` (580: GER holders while `GER_Active`); The World →
+  `timeStop` (615) and keeps firing the client "Stop"/"Resume" events; KC →
+  `startPhantom` (695), the pose replay stops when the ghost has fallen (726),
+  `stopPhantom` at the end (127); GER counter → optional rewind FIRST, then
+  the reflected stun (338–342); Sticky Chaos v2 (792–832): ally → wall (a
+  ray through the wall puts portal B on the other side) → A→B → random.
+- **Prime path**: `TheWorldSystem` → `timeStop` / `resumeTimeNow` (its own
+  frozen-data copy removed); `KingCrimsonServer` → phantom;
+  `RequiemSystem` → counter through `requiemStun` (6 s) and `ManualRequiem`
+  also does the full rewind when `GerFullManual` (default on).
+- **Owner files (tiny)**: `rounds.luau` 395 (the timer also waits on
+  `StandTimeStopped`), `cooldowns.luau` 47–51 (cooldowns do not tick while
+  `TimeStopped`), `downed.server.luau` 541 (`onHealthChanged` ignores a
+  `KCPhantom` character: the illusion bar can never really down or kill).
+- **Clients**: `AmyStandManagerGUI` REWRITTEN (675 lines): K or the "STANDS"
+  button (mobile / touch / gamepad), auto-scale, mouse + touch drag, tabs
+  STANDS (players, stand cards with QUITAR / CD, recall) and OPCIONES (every
+  option with a toggle / choice / stepper, driven by the attributes), GER
+  "RETROCEDER AHORA" button, 0.5 s refresh only while open; `SharedStandReceiver`
+  second tap on GER = `FullRewind`; `TheWorldClient` pauses client-local
+  sounds during the stop (same exemptions); `RequiemClient` handles
+  `FullRewind` with the "RETURN TO ZERO −N s" flash.
+
+### 30.5 Verification
+
+- `luau-compile` on all 13 code files; `luau-analyze` (normalized message
+  sets vs the committed versions): no new diagnostics except the expected
+  `ImportUnused 'stunning'` in RequiemSystem (its only use moved to the
+  engine) and the 6 pre-existing `LocalShadow 'player'` in StandShareSystem
+  (same count, shifted lines).
+- `tests_s60.luau` (174 checks) on the REAL sources: A owner/options; B who is
+  frozen; C total freeze (roots, velocities, animations, sounds, music,
+  particles, pinned mover, frozen attacker, late sounds/emitters, held stun,
+  resume, music option, timer option, early resume, cooldown pause); D phantom
+  (engine hook, probe, falls at 0, stays still, not really downed/dead, bar
+  restored, downed.server guard); E counter (reflect/fixed, pierces
+  anti-stun and real i-frames) + full rewind (positions, bars, cooldowns,
+  stun undone, new object destroyed, grace, config override); F the real
+  StandShareSystem (owner-only control, The World, KC phantom + restore, GER
+  manual rewind, Sticky Chaos wall mode); G the three Prime scripts; H the
+  four client scripts (load, K opens, tab, toggle reaches the server, gate,
+  client sounds pause/resume, FullRewind flash, GER second tap).
+- Old tree (`fcbe43b`): the bench stops at the missing engine (proof run).
+- Regression: S59 89/89, S58 193/193, speed 22/22.
+- Mock additions this session: Sound methods, ParticleEmitter props +
+  `Emit`, DataStoreService / MessagingService, shared `_G`, `IsAncestorOf`,
+  GUI classes (permissive), GUI button signals, RenderStepped / InputChanged,
+  RemoteFunction, enum fallback, `UDim2.fromOffset`, Clone fixed to
+  `H.newInst`, `H.frames` for Heartbeat-driven code (`H.step` runs tasks only).
+
+### 30.6 Studio checklist (owner)
+
+1. Create the ModuleScript `StandPowers` under `ServerScriptService` > `game`
+   > `misc` (same folder as the stand scripts) and paste the file.
+2. Replace the other 12 files (guide `GUIA_INSTALACION_S60.md`).
+3. K (PC) or the "STANDS" button (mobile): tabs STANDS / OPCIONES; a Prime
+   status holder can no longer lend / revoke.
+4. The World (U as Prime, or the slot V as the holder): EXEs and survivors
+   freeze, projectiles stay, sounds pause, music continues, the round clock
+   stops; as EXE you freeze too (OPCIONES → "Congelarme cuando soy EXE").
+5. King Crimson: hit Amy during the erase → her bar drops on every screen,
+   the ghost falls at 0 and stays still, nobody is really downed, the bar
+   comes back when it ends.
+6. GER: an EXE attack near Amy → the EXE is rewound, stunned and damaged even
+   inside its anti-stun window; tap the slot again → the match rewinds.
+
+### 30.7 Assumptions / limitations
+
+- Script-moved projectiles are pinned in place; their own lifetime timers keep
+  running, so some may vanish during a long stop. Tweens cannot be paused.
+- Client hitboxes still skip `iframes` targets, so the phantom hits come from
+  the server probe (15 shown damage) and from server damage sources (their
+  real amount); the attacker's client shows the replicated particles and bar.
+- The full rewind does not resurrect: dead or downed players keep their state.
+- `RequiemSystem` still requires `stunning` although it no longer calls it
+  (load order kept).
+- The GUI mock is permissive: property typos in the panel would only surface
+  in Studio.
+
+### 30.8 Line index (machine-checked)
+
+- `StandPowers.luau` (825): 50 `isOwner`; 55 `OPTION_META`; 116 `getOption`;
+  122 `setOption`; 152 `isMusic`; 174 `isImmuneToTimeStop`; 226 `pauseSound`;
+  236 `disableEmitter`; 254 `freezeWorld`; 356 `resumeTime`; 411 `timeStop`;
+  450 `resumeTimeNow`; 463–466 phantom constants; 484 `fallPhantom`; 501
+  `registerHit`; 521 `stunning.PhantomHit`; 527 `probePhantoms`; 558
+  `startPhantom`; 573 `stopPhantom`; 597 `getCounterDamage`; 609
+  `exeAttackDamage`; 625 `requiemStun`; 632 `counterDamage`; 673
+  `recordHistory`; 708 `restoreCooldowns`; 737 `rewind`.
+- `StandShareSystem.server.luau` (1012): 127, 338–342, 471, 555, 580, 615,
+  695, 726, 792–832, 986 (see 30.4).
+- `stunning.luau`: 326, 798, 816, 820, 1103, 1206, 1214, 1247, 1267, 1282, 1386.
+- `rounds.luau` 395–398 · `cooldowns.luau` 47–51 · `downed.server.luau` 541.
+- Harness + patches: `scripts/tests_s60.luau`, `scripts/apply_s60_stunning.py`,
+  `scripts/apply_s60_share.py`, `scripts/apply_s60_prime.py {tw,kc,ger}`.

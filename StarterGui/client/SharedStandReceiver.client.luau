@@ -124,6 +124,14 @@ end
 local function executeStand()
 	local myStand = LocalPlayer:GetAttribute("HasStand")
 	if not myStand then return end
+	-- [S60 · GER completo] Con la ventana de GER activa, otra pulsacion de la
+	-- ranura dispara el retroceso del tiempo (posiciones, barras, cooldowns,
+	-- stuns, proyectiles) los segundos elegidos en el panel.
+	local myChar = LocalPlayer.Character
+	if myStand == "GER" and myChar and myChar:GetAttribute("GER_Active") == true then
+		standRemote:FireServer("FullRewind")
+		return
+	end
 	local cdEnds = ReplicatedStorage:GetAttribute("StandCDEnds_" .. myStand)
 	if cdEnds and cdEnds > os.time() then return end
 

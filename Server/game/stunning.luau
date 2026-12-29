@@ -323,6 +323,13 @@ local function exeIframeBlocksStun(character: Model, sourceChar: Model?, attackK
 		return false
 	end
 
+	-- [S60 · GER] El Return to Zero de Golden Experience (clave "Requiem") es un
+	-- rebobinado del tiempo: atraviesa el anti-aturdimiento (pedido explicito
+	-- de la duena: "este efecto ignora anti aturdimientos e i-frames").
+	if attackKey == "Requiem" then
+		return false
+	end
+
 	if iframeState == "kneeling" then
 		-- Homing attack de Shadow: siempre atraviesa el iframe de rodillas.
 		if attackKey == "ShadowHoming" then
@@ -695,6 +702,11 @@ end
 
 -- Internal
 
+-- [S60 · THE WORLD] stuns sostenidos durante la detencion del tiempo
+-- (declarados aqui: ApplyStun los lee; FreezeStunTimers los rellena)
+local frozenStunTimers: { [Player]: number } = {}
+local frozenStunLoop: RBXScriptConnection? = nil
+
 function stun.ApplyStun(
 	playerToStun: Player | Model,
 	duration: number,
@@ -780,14 +792,32 @@ function stun.ApplyStun(
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if not humanoid then return false end
 
+	-- [S60 · KC "nota falsa"] Objetivo fantasma (Amy durante el tiempo borrado
+	-- de King Crimson): nada real entra. El sistema del stand registra el golpe
+	-- y muestra la ilusion; aqui solo se corta el efecto real.
+	if character:HasTag("KCPhantom") and type(stun.PhantomHit) == "function" then
+		local key = type(damageKeyOrValue) == "string" and damageKeyOrValue or nil
+		local amount = type(damageKeyOrValue) == "number" and damageKeyOrValue
+			or (key and stun.DAMAGE_VALUES[key]) or 0
+		local shown = stun.PhantomHit(playerToStun, amount, source, key)
+		return shown ~= false, "phantom"
+	end
+
 	-- [EXE-IFRAME V3 · S59] Dos capas (ver cabecera, arriba del todo):
 	-- Capa 1: i-frames REALES -> nada entra (salvo sistema/admin).
 	-- Capa 2 (mas abajo): la ventana anti-aturdimiento solo se salta el
 	-- stun; el dano de abajo entra igual. La evasion no se gasta en golpes
 	-- que no llegan a tocar: las dos puertas van ANTES del bloque de dano.
-	local iframeAttackKey = type(damageKeyOrValue) == "string" and damageKeyOrValue or nil
+	local iframeAttackKey = type(damageKeyOrValue) == "string" and damageKeyOrValue
+		or (type(damageKeyOrValue) == "table" and damageKeyOrValue.key) or nil -- [S60] {key, value}
 	local iframeSourceChar = resolveSourceCharacter(source)
-	local systemOrAdmin = (iframeSourceChar == nil and iframeAttackKey == nil) or iframeAttackKey == "AdminChaos"
+	-- [S60 · THE WORLD] Un atacante congelado por la detencion del tiempo no
+	-- conecta nada (StandPowers marca su personaje con TimeStopFrozen).
+	if iframeSourceChar and iframeSourceChar:GetAttribute("TimeStopFrozen") then
+		return false
+	end
+	local systemOrAdmin = (iframeSourceChar == nil and iframeAttackKey == nil)
+		or iframeAttackKey == "AdminChaos" or iframeAttackKey == "Requiem" -- [S60] GER rebobina
 	if exeHasRealIframes(character) and not systemOrAdmin then
 		playExeWhiffCue(character)
 		return false, "iframe"
@@ -802,6 +832,8 @@ function stun.ApplyStun(
 			damageAmount = damageKeyOrValue
 		elseif type(damageKeyOrValue) == "string" then
 			damageAmount = stun.DAMAGE_VALUES[damageKeyOrValue] or 0
+		elseif type(damageKeyOrValue) == "table" and type(damageKeyOrValue.value) == "number" then
+			damageAmount = damageKeyOrValue.value -- [S60] dano numerico con clave de excepciones
 		end
 
 		if damageAmount > 0 then
@@ -887,6 +919,9 @@ function stun.ApplyStun(
 	if currentPlayerData then
 		if newUnStunTime > currentPlayerData.unStunTime then
 			currentPlayerData.unStunTime = newUnStunTime
+			if frozenStunTimers[playerToStun] then -- [S60] re-aturdir a alguien sostenido: el nuevo manda
+				frozenStunTimers[playerToStun] = newUnStunTime - tick()
+			end
 		end
 		applyStunEffectsToCharacter(character, playerToStun)
 		if knockbackInfo and knockbackInfo.vector and knockbackInfo.duration and knockbackInfo.duration > 0 then
@@ -1064,6 +1099,12 @@ function stun.ApplyDamage(
 	local character = targetEntity.Character
 	if not character then return false end
 
+	-- [S60 · KC "nota falsa"] dano puro sobre un fantasma: tampoco entra.
+	if character:HasTag("KCPhantom") and type(stun.PhantomHit) == "function" then
+		local shown = stun.PhantomHit(targetEntity, damageAmount, nil, nil)
+		return shown ~= false, "phantom"
+	end
+
 	-- [EXE-IFRAME V3 · S59] El daño puro (torretas, zapper, embestida de Metal)
 	-- ENTRA durante el anti-aturdimiento: esa ventana solo bloquea stuns.
 	-- Lo unico que lo detiene son los i-frames REALES del EXE.
@@ -1160,6 +1201,85 @@ function stun.IsStunned(playerToCheck: Player): boolean
 	return false
 end
 
+
+-- [S60 · GER] Tiempo de stun que le queda a un jugador (0 si no esta aturdido).
+function stun.GetStunTimeLeft(playerToCheck: Player): number
+	local data = stunnedPlayers[playerToCheck]
+	if not data then return 0 end
+	return math.max(0, data.unStunTime - tick())
+end
+
+-- [S60 · GER] Rebobina el stun de un jugador al estado que tenia hace unos
+-- segundos: SIN dano, sin grito, sin knockback. seconds <= 0 lo quita.
+function stun.RestoreStun(playerToRestore: Player, seconds: number)
+	if typeof(playerToRestore) ~= "Instance" or not playerToRestore:IsA("Player") then return false end
+	if not playerToRestore.Parent then return false end
+	local character = playerToRestore.Character
+	if not character then return false end
+	local data = stunnedPlayers[playerToRestore]
+	if seconds <= 0 then
+		if data then
+			stun.forceRemoveStun(playerToRestore)
+			-- quitar un stun por rebobinado no abre la ventana anti-aturdimiento
+			if isExeWithIframe(character) and character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE) then
+				character:SetAttribute(EXE_IFRAME_STATE_ATTRIBUTE, nil)
+				refreshExeIframeHighlight(character)
+			end
+		end
+		return true
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then return false end
+	if data then
+		data.unStunTime = tick() + seconds
+		return true
+	end
+	-- no estaba aturdido: stun de sistema (sin atacante ni clave = sin dano)
+	return stun.ApplyStun(playerToRestore, seconds, nil, nil, nil)
+end
+
+-- [S60 · THE WORLD] Con el tiempo detenido los stuns tampoco corren. Los
+-- stuns vivos en el momento de la parada se "sostienen" (su tiempo restante
+-- no avanza); los que el caster cause durante la parada corren normal, y si
+-- re-atura a alguien sostenido, el nuevo manda.
+frozenStunTimers = {}
+frozenStunLoop = nil
+function stun.FreezeStunTimers()
+	local now = tick()
+	for player, data in pairs(stunnedPlayers) do
+		local left = data.unStunTime - now
+		if left > 0 then frozenStunTimers[player] = left end
+	end
+	if not frozenStunLoop then
+		frozenStunLoop = RunService.Heartbeat:Connect(function()
+			local t = tick()
+			for player, left in pairs(frozenStunTimers) do
+				local data = stunnedPlayers[player]
+				if data and data.unStunTime > t then
+					data.unStunTime = t + left
+				else
+					frozenStunTimers[player] = nil
+				end
+			end
+		end)
+	end
+end
+function stun.ReleaseStunTimers()
+	if frozenStunLoop then
+		frozenStunLoop:Disconnect()
+		frozenStunLoop = nil
+	end
+	local now = tick()
+	for player, left in pairs(frozenStunTimers) do
+		local data = stunnedPlayers[player]
+		if data then data.unStunTime = now + left end
+	end
+	frozenStunTimers = {}
+end
+
+-- [S60 · KC "nota falsa"] Gancho del sistema de stands: (player, dano, source,
+-- clave) -> true si mostro la ilusion. Lo rellena StandPowers al cargar.
+stun.PhantomHit = nil
 
 function stun.forceRemoveStun(playerToUnstun: Player): ()
 	if not playerToUnstun or not playerToUnstun.Parent then
@@ -1263,7 +1383,7 @@ function stun.Ragdoll(targetEntity: Player | Model, duration: number)
 	-- contraataque): con la ventana anti-aturdimiento (V1) o con i-frames
 	-- reales (V3, inmunidad total) tampoco se lo llevan.
 	if (isExeWithIframe(character) and character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE))
-		or exeHasRealIframes(character) then
+		or exeHasRealIframes(character) or character:HasTag("KCPhantom") then -- [S60] fantasma de KC
 		return
 	end
 	if character:HasTag("ragdolled") then return end

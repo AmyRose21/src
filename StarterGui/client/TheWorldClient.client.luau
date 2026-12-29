@@ -27,7 +27,8 @@ local cc = Lighting:FindFirstChild("ZaWarudoCC") or Instance.new("ColorCorrectio
 cc.Name = "ZaWarudoCC"
 cc.Parent = Lighting
 
-local sfxGroup = game:GetService("SoundService"):FindFirstChild("soundEffects")
+local SoundService = game:GetService("SoundService")
+local sfxGroup = SoundService:FindFirstChild("soundEffects")
 
 local stopSfx = workspace:FindFirstChild("ZaWarudoStop") or Instance.new("Sound")
 stopSfx.Name = "ZaWarudoStop"
@@ -132,6 +133,51 @@ local function playBubbleEffect(originPos, casterChar)
 	end)
 end
 
+-- [S60 · THE WORLD TOTAL] En el cliente se pausan los sonidos LOCALES (los que
+-- reproducen los LocalScripts: pasos, golpes, habilidades). El servidor ya
+-- pausa los suyos. La musica sigue (salvo la opcion del panel) y los sonidos
+-- de Za Warudo nunca se tocan. Si soy el caster (o Amy Prime / otro The
+-- World) mis propios sonidos siguen: para mi el tiempo corre.
+local clientPausedSounds: { [Sound]: boolean } = {}
+local function isClientMusic(sound: Sound): boolean
+	if sound.Name == "Super_Amy_Theme" then return true end
+	local parent = sound.Parent
+	return parent ~= nil and parent.Name == "mainSounds" and parent.Parent == SoundService
+end
+local function iAmImmuneToThisStop(): boolean
+	if LocalPlayer:GetAttribute("IsTimeStopCaster") == true then return true end
+	local char = LocalPlayer.Character
+	return char ~= nil and (char:GetAttribute("IsAmyPrime") == true or char:GetAttribute("SharedStand") == "TheWorld")
+end
+local function pauseClientSounds()
+	local stopMusic = ReplicatedStorage:GetAttribute("StandOpt_StopMusic") == true
+	local immune = iAmImmuneToThisStop()
+	local char = LocalPlayer.Character
+	local function scan(container: Instance?)
+		if not container then return end
+		for _, d in ipairs(container:GetDescendants()) do
+			if d:IsA("Sound") and d.IsPlaying and not clientPausedSounds[d] then
+				local isZaWarudo = string.sub(d.Name, 1, 8) == "ZaWarudo"
+				local mine = char ~= nil and char:IsAncestorOf(d)
+				if not isZaWarudo and not (mine and immune) then
+					if isClientMusic(d) and not stopMusic then continue end
+					clientPausedSounds[d] = true
+					d:Pause()
+				end
+			end
+		end
+	end
+	pcall(scan, workspace)
+	pcall(scan, SoundService)
+	pcall(scan, game:GetService("StarterGui"))
+end
+local function resumeClientSounds()
+	for sound in pairs(clientPausedSounds) do
+		if sound and sound.Parent then pcall(function() sound:Play() end) end
+	end
+	table.clear(clientPausedSounds)
+end
+
 local function restoreColors()
 	TweenService:Create(cc, TweenInfo.new(0.3), {
 		Saturation = 0,
@@ -212,6 +258,13 @@ timeStopRemote.OnClientEvent:Connect(function(action, payload, casterChar)
 		-- de la dueña (si aplica) sonó 0.5s antes vía "PrimeIntro".
 		isTimeStoppedClient = true
 		stopSfx:Play()
+		-- [S60] sonidos locales pausados mientras dure la parada
+		task.spawn(function()
+			while isTimeStoppedClient do
+				pauseClientSounds()
+				task.wait(0.1)
+			end
+		end)
 		
 		task.delay(1, function()
 			if isTimeStoppedClient then
@@ -230,6 +283,7 @@ timeStopRemote.OnClientEvent:Connect(function(action, payload, casterChar)
 	elseif action == "Resume" then
 		isTimeStoppedClient = false
 		tickSfx:Stop()
+		resumeClientSounds() -- [S60]
 		resumeSfx:Play()
 		restoreColors()
 	end

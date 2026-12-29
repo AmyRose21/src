@@ -2,7 +2,7 @@
 -- (Se mantiene el modo del original: este archivo es un parche quirúrgico
 --  sobre código existente, no una reescritura. Ver cabecera de fixes.)
 --==============================================================================
--- Camara de OM v4 — QoL Senior pass sobre el original (ronda 3: fix unlock)
+-- Camara de OM v6 — QoL Senior pass sobre el original (ronda 3: fix unlock) + S51/S56 PursuitCore
 -- Ubicación en el Explorer: StarterPlayer/StarterPlayerScripts/Camara de OM
 --                            (LocalScript)
 -- (En el repo Rojo: Client/Camara de OM.client.luau)
@@ -62,6 +62,15 @@
 --        ya usaba el original al girar/saltar). Comprobado SIN cache: el
 --        morph cambia los tags del MISMO personaje y una cache por
 --        personaje devolveria la cabeza vieja tras des-morfar.
+--   [F8] (v6 · S56) CAMARA QUIETA = TAMBIEN ESTABLE EN ALTURA. La duena volvio
+--        a ver temblor con Dante. Con la orbita ya en la raiz, lo unico que
+--        puede mover la camara es la propia raiz (el proxy fisico). Para los
+--        personajes de STILL_CAMERA_TAGS la ALTURA del origen sigue a la raiz
+--        con un filtro: en el suelo ignora el micro-rebote (< 0.06 studs),
+--        suaviza los cambios pequenos y sigue directos los saltos de altura
+--        (escalones, saltos); en el aire sigue a la raiz sin filtro. El resto
+--        de personajes (TD) no cambia nada. Al activarse se imprime UNA vez
+--        "[OM-CAM] camara QUIETA para <personaje>" para comprobar la instalacion.
 --==============================================================================
 
 local Players = game:GetService("Players")
@@ -91,7 +100,11 @@ local SETTINGS = {
 	TiltIntensity = 0.6,
 	BobIntensity = 0.012,
 	BobSpeed = 8,
-	ToggleKey = Enum.KeyCode.LeftControl
+	ToggleKey = Enum.KeyCode.LeftControl,
+	-- [F8 · S56] estabilizador vertical de la camara quieta (solo PursuitCore)
+	StillDeadBand = 0.06,   -- variacion de altura que se ignora del todo (en el suelo)
+	StillSmooth = 0.25,     -- parte del resto que se sigue en cada frame (cambios pequenos)
+	StillSnap = 0.5,        -- cambio mayor: sigue directo (escalones, teleport, respawn)
 }
 
 -- ============================================================
@@ -243,6 +256,25 @@ local function isStillCameraCharacter(char: Model): boolean
 		end
 	end
 	return false
+end
+
+-- [F8 · S56] altura filtrada del origen de la orbita para la camara quieta.
+-- grounded: en el suelo se filtra; en el aire se sigue directo.
+local stillOriginY: number? = nil
+local stillReportedChar: Model? = nil
+local function stillCameraHeight(rootY: number, grounded: boolean): number
+	if not grounded or stillOriginY == nil then
+		stillOriginY = rootY
+		return rootY
+	end
+	local diff = rootY - stillOriginY
+	if math.abs(diff) >= SETTINGS.StillSnap then
+		stillOriginY = rootY -- cambio grande: directo
+	elseif math.abs(diff) > SETTINGS.StillDeadBand then
+		stillOriginY = stillOriginY + diff * SETTINGS.StillSmooth -- cambio pequeno: suavizado
+	-- variacion por debajo de la banda muerta: la camara no se entera
+	end
+	return stillOriginY
 end
 
 local lastCharacter = nil
@@ -535,7 +567,23 @@ RunService:BindToRenderStep("OM_V23_BobbleConfig", Enum.RenderPriority.Camera.Va
 	else
 		activeOffset = SETTINGS.NormalOffset
 	end
-	local cameraOrigin = (head and not isUnstableAction) and head.Position or (root.Position + Vector3.new(0, 1.8, 0))
+	local cameraOrigin
+	if head and not isUnstableAction then
+		cameraOrigin = head.Position
+	else
+		-- [F8 · S56] PursuitCore (camara quieta): altura filtrada; el micro-rebote
+		-- de la raiz nunca llega a la camara. TD: exactamente igual que antes.
+		local origin = root.Position + Vector3.new(0, 1.8, 0)
+		if isStillCameraCharacter(char) then
+			if stillReportedChar ~= char then
+				stillReportedChar = char
+				print("[OM-CAM] camara QUIETA para " .. char.Name .. " (v6 · S56: orbita en la raiz + altura estable)")
+			end
+			cameraOrigin = Vector3.new(origin.X, stillCameraHeight(origin.Y, not isMidAir), origin.Z)
+		else
+			cameraOrigin = origin
+		end
+	end
 	currentPos = currentPos:Lerp(cameraOrigin, SETTINGS.PositionStiffness)
 	local rayDirection = (finalRotation * CFrame.new(activeOffset.X, activeOffset.Y, currentZoom)).Position
 	local rayParam = RaycastParams.new()
@@ -638,6 +686,8 @@ end)
 
 player.CharacterAdded:Connect(function()
 	isOMActive = false
+	stillOriginY = nil -- [F8 · S56] nueva altura base en cada respawn
+	stillReportedChar = nil
 	inputRotation = Vector2.new(0, 0)
 	visualRotation = Vector2.new(0, 0)
 	lockSnapSuppressUntil = 0 -- [F2] estado limpio en cada respawn
@@ -650,4 +700,4 @@ player.CharacterAdded:Connect(function()
 	end
 end)
 
-print("[OM-CAM] Camara de OM v5 (S51) cargada: PursuitCore (dante) = camara QUIETA, sin seguir la cabeza. TD: igual que siempre (siguen su pieza head).")
+print("[OM-CAM] Camara de OM v6 (S56) cargada: PursuitCore (dante) = camara QUIETA, sin seguir la cabeza y con altura estable. TD: igual que siempre (siguen su pieza head).")

@@ -1,8 +1,16 @@
 --!nonstrict
--- [SESION 54 · DANTE PARTE 2] Server/game/abilities/dante.luau =============
+-- [SESION 54 · DANTE PARTE 2 · S55 LMS] Server/game/abilities/dante.luau ==
 -- Port de los 2 movimientos de Dante (PursuitCore, dump nucleo.rar:
 -- StarterGui/CharacterMovesets/Users/Dante/Quick Swing.luau + Wingbeat/init.luau)
 -- sobre los SISTEMAS PROPIOS del TD. Misma logica y valores que el original;
+--
+-- [S55 · PASIVA LMS (BUFF)] La ficha original de Dante dice: "LMS Ability ·
+-- Passive · During Last Man Standing, all stuns Dante inflicts last twice as
+-- long". En el TD "Last Man Standing" es el modo LMS del juego (queda UN
+-- superviviente vivo y el LMS esta activado). Buff pedido por la duena:
+-- durante el LMS los stuns de Dante duran mas -> Golpe Rapido 2.5 s y
+-- Golpe de Alas 4.5 s (tabla LMS_STUN de abajo: edita ahi los valores).
+-- Fuera del LMS los stuns duran lo del original (1 s / 1.5 s).
 -- rutas traducidas: Stats/Cooldowns del rig -> cooldowns del TD,
 -- DamageModule.Stun -> stunning.ApplyStun, MightAswellJump -> remote
 -- "abilities", LocalHitbox -> deteccion del cliente validada aqui (patron hitReg).
@@ -29,7 +37,9 @@
 --   workspace.Players.Zombies       -> unidades de apoyo del bando EXE (decoy/minion):
 --                                     el original rebaja el cooldown a la mitad al
 --                                     golpear a esa faccion secundaria
---   #Teams.Users:GetPlayers() <= 1  -> soloSurvivor(): un unico "alive" vivo
+--   #Teams.Users:GetPlayers() <= 1  -> isLastManStanding(): modo LMS del TD
+--                                     (atributo LMSActive) o un unico "alive"
+--                                     vivo con el LMS activado (S55)
 --   Sprinting / CanSprintToggle    -> stats.canRun (servidor + cliente)
 --   Humanoid.JumpPower = 0 (puneria)-> lo hace el CLIENTE con stats.canJump=false
 --   DamageModule.Stun(v,d,kb,pos)   -> stunning.ApplyStun(v, d, char, kb, "DanteStun")
@@ -64,7 +74,7 @@ local cooldowns = require(modules:FindFirstChild("cooldowns"))
 local guiModule = require(serverGameFolder:FindFirstChild("gui"))
 local abilitiesRemote = ReplicatedStorage:WaitForChild("remotes"):WaitForChild("abilities")
 
-local BUILD = "S54"
+local BUILD = "S55"
 
 -- // CONSTANTES (fieles al dump) //
 local QS_CD = "danteQuickSwingCooldown"
@@ -81,11 +91,18 @@ local COOLDOWNS = {
 	WINGBEAT_HIT_SUPPORT = 10,  -- original: 20 / 2
 }
 
+-- [S55] STUNS EN LAST MAN STANDING (buff de la pasiva LMS de Dante).
+-- Se aplican cuando isLastManStanding() es true; fuera del LMS mandan
+-- QUICK_SWING.STUN / WINGBEAT.STUN. Cambia aqui los valores si quieres otro buff.
+local LMS_STUN = {
+	QUICK_SWING = 2.5, -- Golpe Rapido [E] en LMS (original: 2)
+	WINGBEAT = 4.5,    -- Golpe de Alas [Q] en LMS (original: 3)
+}
+
 local QUICK_SWING = {
 	DELAY = 0.1,      -- original: task.delay(0.1) antes del hitbox
 	IFRAMES = 0.8,    -- original: IFrames 0.8 al golpear (hiper-armadura)
 	STUN = 1,         -- original: 1 - 0.1 * (stacks - 1) -> stacks = 1 en el TD
-	STUN_SOLO = 2,    -- original: 2 si vas solo
 	RANGE = 15,       -- validacion servidor (HRP a HRP): la caja llega ~5 al frente + margen
 	CONE_DOT = -0.35, -- validacion servidor: victima delante (cono <= ~110 grados)
 	HIT_WINDOW = 0.4, -- tiempo en el que el cliente puede reportar el golpe
@@ -94,7 +111,6 @@ local QUICK_SWING = {
 local WINGBEAT = {
 	JUMP_DELAY = 0.2,     -- original: task.wait(0.2) antes de los hitbox
 	STUN = 1.5,           -- original: 1.5 - 0.1 * (stacks - 1) -> stacks = 1
-	STUN_SOLO = 3,        -- original: 3 si vas solo
 	IFRAME_REFRESH = 0.5, -- original: IFrames = 0.5 refrescado en cada vuelta
 	IFRAME_TICK = 0.1,
 	MAX_FLIGHT = 5,       -- red de seguridad: el salto del original dura ~1 s
@@ -149,7 +165,7 @@ local function isSupportUnit(targetModel)
 	return targetModel:HasTag("decoy") or targetModel:HasTag("minion")
 end
 
--- ¿Queda UN unico superviviente vivo? (equivalente de #Teams.Users:GetPlayers() <= 1)
+-- ¿Queda UN unico superviviente vivo? (cuenta real, sin depender de la musica)
 local function soloSurvivor()
 	local alive = 0
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -158,7 +174,24 @@ local function soloSurvivor()
 			alive += 1
 		end
 	end
-	return alive <= 1
+	return alive == 1
+end
+
+-- [S55] ¿Esta Dante en "Last Man Standing"? Es el modo LMS del TD (la misma
+-- señal que usan las habilidades LMS de Sonic y la reducción de daño de
+-- otros.luau): el atributo LMSActive de ReplicatedStorage lo enciende
+-- AmyMusicManager cuando queda un superviviente. Como respaldo inmediato
+-- (el atributo puede tardar un instante en encenderse) tambien cuenta si
+-- queda UN unico "alive" vivo, siempre que el modo LMS no este apagado
+-- (workspace.DisableLMS = el interruptor del menu de skins de Amy).
+local function isLastManStanding()
+	if ReplicatedStorage:GetAttribute("LMSActive") == true then
+		return true
+	end
+	if workspace:GetAttribute("DisableLMS") == true then
+		return false
+	end
+	return soloSurvivor()
 end
 
 local function flatUnit(from: Vector3, to: Vector3): Vector3
@@ -341,7 +374,12 @@ function dante.quickSwing(player, swingNumber)
 end
 
 -- Reporte del cliente (caja 4x5x6 delante). Valida y aturde.
-function dante.quickSwingHit(player, targetModel)
+-- [S55 · compatible con ARMA-HITBOX] El cliente del otro chat (FIX 5) puede
+-- informar un golpe con el ARMA (quickSwingHit(target, "weapon")): ese
+-- informe se libera del CONO del cuerpo (la hoja barre mas de 110 grados y
+-- la solape con el arma ES la validacion) pero conserva el ALCANCE HRP->HRP
+-- como limite antitrampas. Sin el 3er argumento se comporta como siempre.
+function dante.quickSwingHit(player, targetModel, source)
 	local deadline = swingOpenUntil[player]
 	if not deadline or os.clock() > deadline then return end
 	local character, hrp = getDanteCharacter(player)
@@ -352,9 +390,10 @@ function dante.quickSwingHit(player, targetModel)
 
 	local offset = targetHrp.Position - hrp.Position
 	if offset.Magnitude > QUICK_SWING.RANGE then return end
-	-- la victima delante de Dante (cono amplio: la caja llega 5 studs al frente)
+	-- la victima delante de Dante (cono amplio: la caja llega 5 studs al
+	-- frente); un golpe con el ARMA ("weapon") queda exento del cono
 	local flat = Vector3.new(offset.X, 0, offset.Z)
-	if flat.Magnitude > 0.05 then
+	if source ~= "weapon" and flat.Magnitude > 0.05 then
 		local look = hrp.CFrame.LookVector
 		look = Vector3.new(look.X, 0, look.Z)
 		if look.Magnitude > 0.01 and look.Unit:Dot(flat.Unit) < QUICK_SWING.CONE_DOT then
@@ -364,7 +403,7 @@ function dante.quickSwingHit(player, targetModel)
 
 	swingOpenUntil[player] = nil
 
-	local stunTime = soloSurvivor() and QUICK_SWING.STUN_SOLO or QUICK_SWING.STUN
+	local stunTime = isLastManStanding() and LMS_STUN.QUICK_SWING or QUICK_SWING.STUN -- [S55] LMS
 	local applied = stunTarget(character, targetChar, targetHrp, stunTime, hrp.Position)
 	if not applied then return end -- iframe del EXE / counter: el golpe pasa de largo
 
@@ -473,7 +512,7 @@ function dante.wingbeatHit(player, targetModel)
 	if not targetChar or targetChar == character then return end
 	if (targetHrp.Position - hrp.Position).Magnitude > WINGBEAT.HIT_RANGE then return end
 
-	local stunTime = soloSurvivor() and WINGBEAT.STUN_SOLO or WINGBEAT.STUN
+	local stunTime = isLastManStanding() and LMS_STUN.WINGBEAT or WINGBEAT.STUN -- [S55] LMS
 	-- [original] la victima mira al punto hacia donde va Dante (pos + velocidad)
 	local origin = hrp.Position + hrp.AssemblyLinearVelocity
 	local applied = stunTarget(character, targetChar, targetHrp, stunTime, origin)
@@ -509,5 +548,5 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 end)
 
-print("[DANTE-ABILITIES-SV] " .. BUILD .. " Modulo de habilidades de Dante (Quick Swing + Wingbeat) cargado en ServerScriptService > game > abilities > dante.")
+print("[DANTE-ABILITIES-SV] " .. BUILD .. " Modulo de habilidades de Dante (Quick Swing + Wingbeat + pasiva LMS: stuns " .. tostring(LMS_STUN.QUICK_SWING) .. " s / " .. tostring(LMS_STUN.WINGBEAT) .. " s en Last Man Standing) cargado en ServerScriptService > game > abilities > dante.")
 return dante

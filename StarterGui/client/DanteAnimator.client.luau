@@ -107,6 +107,22 @@
 --      su bucle es el del asset. Solo las poses de 1 fotograma (preparar,
 --      golpe) reciben el agarre de bucle del motor y la red de re-lanzado.
 --
+-- [S57 · ARREGLO "YA NO REPRODUCE LAS ANIMACIONES"] La duena reporto que con
+--   el S56 Dante NO animaba NADA (ni parada, ni caminar, ni saltos; tampoco
+--   el dummy de seleccion) y que en el S54 si lo hacia. Causa encontrada y
+--   reproducida: la regla 1 del S56 comparaba dos EnumItem con "<"
+--   (p < cur) y el motor de Roblox NO permite comparar enumes con
+--   < <= > >= (error "attempt to compare EnumItem < EnumItem"). Como
+--   «stunned» usa la MISMA id que «idle», la comparacion se ejecutaba AL
+--   ARRANCAR la sesion (pickTracks -> applyTrackPriorities): el hilo moria
+--   ahi, antes de reproducir la parada y antes de marcar la sesion como
+--   lista, y el heartbeat la ignoraba para siempre. Reglas S57:
+--   1. El orden de dos prioridades se compara por su NUMERO de orden
+--      (PRIORITY_RANK), nunca con el EnumItem.
+--   2. La pasada de prioridades es solo ORDEN: si falla por cualquier motivo,
+--      avisa UNA vez y el cuerpo sigue animando (como en el S54). Un error
+--   "cosmetico" nunca debe dejar a Dante sin animaciones.
+--
 -- VALIDACION (estados NORMALES): cada estado usa el primer candidato cuya
 -- pista carga. Las ids de OTRO dueño "cargan" pero quedan en Length 0 -> se
 -- re-evalua a los ~2.5s y ~6s y se cambia al siguiente candidato vivo (cambio
@@ -122,7 +138,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S56"
+local BUILD = "S57"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[DANTE-ANIMATOR]"
 
@@ -397,20 +413,58 @@ end
 -- ellos. Antes se le escribia la prioridad del ULTIMO estado que la pidiera
 -- (stunned = Action) y la parada corria en Action, empata con la capa de
 -- habilidad y el brazo seguia al idle dentro de la pose de preparacion.
+-- [S57] NUMERO DE ORDEN de cada prioridad. El motor NO deja comparar dos
+-- EnumItem con < <= > >= ("attempt to compare EnumItem < EnumItem"): el
+-- orden se calcula con esta tabla y los enumes SOLO se asignan.
+local PRIORITY_RANK = {
+        [Enum.AnimationPriority.Idle] = 0,
+        [Enum.AnimationPriority.Core] = 1,
+        [Enum.AnimationPriority.Movement] = 2,
+        [Enum.AnimationPriority.Action] = 3,
+        [Enum.AnimationPriority.Action2] = 4,
+        [Enum.AnimationPriority.Action3] = 5,
+        [Enum.AnimationPriority.Action4] = 6,
+}
+
+local function priorityRank(p): number
+        local rank = PRIORITY_RANK[p]
+        if rank ~= nil then
+                return rank
+        end
+        -- respaldo (enum no listado): su indice numerico oficial
+        local okNum, value = pcall(function()
+                return (p :: any).Value
+        end)
+        if okNum and type(value) == "number" then
+                return value
+        end
+        return 1 -- desconocida = Core
+end
+
 local function applyTrackPriorities(session)
-        local lowest = {} -- [track] = prioridad mas baja entre sus estados
-        for _, state in ipairs(STATE_KEYS) do
-                local t = session.tracks[state]
-                if t and not ABILITY_STATE_SET[state] then
-                        local p = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
-                        local cur = lowest[t]
-                        if cur == nil or p < cur then
-                                lowest[t] = p
+        -- [S57] RED DE SEGURIDAD: esta pasada solo ORDENA prioridades. Si algo
+        -- falla aqui (como el "<" del S56), antes el hilo de arranque moria y
+        -- la sesion NUNCA quedaba lista -> Dante sin animaciones. Ahora avisa
+        -- una vez y el cuerpo sigue animando.
+        local ok, err = pcall(function()
+                local lowest = {} -- [track] = prioridad mas baja entre sus estados
+                for _, state in ipairs(STATE_KEYS) do
+                        local t = session.tracks[state]
+                        if t and not ABILITY_STATE_SET[state] then
+                                local p = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+                                local cur = lowest[t]
+                                if cur == nil or priorityRank(p) < priorityRank(cur) then
+                                        lowest[t] = p
+                                end
                         end
                 end
-        end
-        for t, p in pairs(lowest) do
-                t.Priority = p
+                for t, p in pairs(lowest) do
+                        t.Priority = p
+                end
+        end)
+        if not ok and not session.priorityErrorNoted then
+                session.priorityErrorNoted = true
+                warn(PREFIX .. " no se pudieron ordenar las prioridades (el cuerpo anima igual): " .. tostring(err))
         end
 end
 
@@ -424,7 +478,7 @@ end
 -- origen no lo escribe (AnimHandler del dump = solo LoadAnimation) y el asset
 -- publicado trae el suyo (la de golpe es en bucle y por eso "se mantiene
 -- hasta tocar el suelo"). El que un estado sostenido no se caiga si su asset
--- no trae bucle lo cubre el re-play del heartbeat (ABILITY_SUSTAINED).
+-- no trae bucle lo cubre el re-play del heartbeat (ABILITY_POSE_HOLD).
 local function refreshAbilityTracks(session)
         local owners = {} -- [track] = cuantos estados la usan
         for _, state in ipairs(STATE_KEYS) do
@@ -1045,9 +1099,14 @@ local function onOverrideAttribute(session, name: any)
                 end
         end
         session.overrideRequested = requested
-        session.override = requested
         stopOverlay(session) -- la capa de cuerpo completo sustituye al tajo
         startOverrideLayer(session, requested)
+        -- [S57] solo cuenta como capa activa la que SUENA de verdad: sin pista
+        -- propia (id sin publicar) o con el cuerpo en muerte/downed/stun/agarre
+        -- no hay capa, la base sigue mandando y DanteAnimState (panel F8)
+        -- muestra la verdad. Antes el panel decia "wingbeatPrepare" con el
+        -- cuerpo en parada.
+        session.override = session.overrideTrack and requested or nil
         updateAnimStateAttribute(session)
 end
 
@@ -1112,6 +1171,7 @@ local function startSession(rig: Model, label: string)
                 overrideTrack = nil, -- [S55] capa de habilidad (sona encima de la base)
                 missingWarned = {}, -- [S55] estados sin pista ya avisados
                 zeroNoted = {}, -- [S55] estados de 0 s ya comentados
+                priorityErrorNoted = false, -- [S57] fallo del orden de prioridades ya avisado
                 character = nil,
                 proxyHumanoid = nil,
                 isProxyMode = false,
@@ -1230,6 +1290,12 @@ local function startSession(rig: Model, label: string)
                 local dsResult = buildSessionCandidates(session)
                 if dsResult == "sin-entrada" then
                         warn(PREFIX .. " El dataStorage del cliente no tiene la entrada animations.dante: usando cajones/defaults. Pega la version nueva de StarterGui > client > dataStorage.")
+                elseif dsResult == "ok" then
+                        -- [S57] el dataStorage ya estaba: darlo por visto. Antes la
+                        -- marca solo se ponia en el heartbeat, asi que el primer tick
+                        -- volvia a cargar TODAS las pistas (dos cargas por animacion)
+                        -- y reiniciaba la parada 0.1 s despues de nacer.
+                        session.dataStorageSeen = true
                 end
 
                 pickTracks(session)
@@ -1329,4 +1395,4 @@ task.spawn(function()
         end
 end)
 
-print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S56] idle en Core (pista compartida = prioridad mas baja), capas de habilidad en Action2, lanzamiento a un pase como el original.")
+print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S57] prioridades comparadas por numero (el S56 comparaba enumes y dejaba a Dante sin animar); idle en Core, capas de habilidad en Action2, lanzamiento a un pase como el original.")

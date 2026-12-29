@@ -3,14 +3,31 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 56 — S56: DANTE ARMS (shared-track
+> Last updated: 2026-12-29 (Session 57 — S57: "S56 BROKE DANTE'S
+> ANIMATIONS". Owner report: with S56 Dante animated NOTHING (nor the
+> selection dummy); S54 v6 did. ROOT CAUSE: S56's new `applyTrackPriorities`
+> compared two EnumItems with `<` — the Roblox engine FORBIDS relational
+> operators on EnumItems ("attempt to compare EnumItem < EnumItem"); with
+> her `stunned` = idle id the comparison ran at SESSION START, killed the
+> startup thread before `session.ready` → the heartbeat ignored the rig
+> forever. Fix in DanteAnimator S57 (1 code file): priorities ordered by an
+> explicit number table (`PRIORITY_RANK`, enums only assigned), the priority
+> pass wrapped in pcall + one warn (a cosmetic pass can never kill a session),
+> plus two things the bench exposed: the double track load on the first tick
+> (dataStorageSeen never set at startup) and a misleading `DanteAnimState`.
+> Verification: 121-check bench on the REAL sources — S57 121/121, S56
+> 36/121 with the exact error, S54 v6 animates with 0 errors (matches her
+> report). The S56 mock PASSED a comparison the engine rejects: a mock must
+> forbid what the engine forbids. See §27. Previous: Session 56 — S56: DANTE
+> ARMS (shared-track
 > priority bug: the idle track ran at Action because `stunned` shares its id,
 > tying with the ability layer → fixed with the lowest-priority rule + layers
 > at Action2 + single-play leap), STILL CAMERA v6 (height stabilizer), TROPHY
 > V2.5 (carried trophies massless + non-colliding, up to 6 minis, Swap/Rotate,
 > statues animated, cards selectable because the Roblox backpack is HIDDEN
 > by default.luau, new client section "Guardados"), LOBBY NO-COLLIDE for every
-> rig (collisions.server rewritten). 245-check mock bench on the real files.
+> rig (collisions.server rewritten). 245-check mock bench on the real files
+> (which MISSED the fatal comparison — see §27.3).
 > See §26. Previous: Session 55 — S55: DANTE FIX 5 + LMS BUFF +
 > "VOID GLASS" GUIS. (1) The 4th "prepare/hit do not show" report is
 > solved at the root: those poses are ONE-frame looped animations and
@@ -472,6 +489,12 @@ for EVERY rig + late parts; was R6-only once), `PlayerHammerSystem`, `remove unu
 - `Test de movimiento martillo.client.luau` [c] + meta — hammer C0 debugger
   (**disabled**, buggy past line 141).
 
+> S57 NOTE: `tools/s55_harness/` was NEVER committed by the owner (it is not
+> in the repo). The S57 harness lives in the Session-57 workspace:
+> `scripts/harness/{mock.luau,run.py}` + `scripts/tests/dante_animator.luau`
+> + `scripts/baseline/DanteAnimator.{S54v6,S56}.luau` (§27.3). Its mock
+> REJECTS what the engine rejects (EnumItem relational comparison throws).
+
 ### 5.6 tools/s55_harness/ (Session 55 — assistant test infrastructure, NOT for Studio)
 
 Nothing in this folder is pasted into Studio. It runs the REAL repo scripts
@@ -672,8 +695,10 @@ Place-file-only (NOT in repo): `Assets.Remotes.Ability/FX`,
 
 **Current state at HEAD (updated 2026-12-29, Session 54): INTEGRATED as
 "Part 1" (see §12) + "Part 2" SHIPPED — skills Quick Swing [E] / Wingbeat [Q]
-and a valid TD hitbox (see §24). The text below this line keeps the
-Session-39 historical record.**
+and a valid TD hitbox (see §24). Animator timeline: S54 v6 (worked) → S55
+(layer design) → S56 (BROKE all animations: EnumItem comparison at session
+start, §27) → **S57 = the fix; install DanteAnimator S57**. The text below
+this line keeps the Session-39 historical record.**
 
 **Historical state at Session 39 (2026-12-27): NOT integrated.**
 - `Workspace/characters/dante/` = Model meta + 2-line stub Animate only.
@@ -3040,3 +3065,134 @@ rounds — never overwritten). Existing players at boot also get the
 - `Server/other/collisions.server.luau`: 42 `isInLobby`; 56
   `applyToCharacter`; 63 `setupCharacter` (+ DescendantAdded); 89 boot loop
   through `onPlayerAdded`.
+
+## 27. SESSION 57 (2026-12-29) — S57: "S56 BROKE DANTE'S ANIMATIONS" — ENUM COMPARISON KILLED THE SESSION
+
+Owner request (one message, golden rules reconfirmed; repo `0fa7046` "s56" =
+HEAD = origin/main before and after the session): "la s56 rompio las
+animaciones de dante ya no las reproduce; las producia antes de la S54 v6 o
+creo que fue despues".
+
+Repo timeline (built by hashing `DanteAnimator` at every recent commit):
+`b5bb63d` S54 → `ccfd53e`/`687a7b5` S54 iterations → `7d453dd` back to
+b5bb63d's bytes = **S54 v6, the version that animated for her** → `1a30437`
+S55 → `1a4858b` S56 → `d32b97f` she ROLLED BACK to S54 v6's bytes →
+`0d75994` deleted every guide (GUIA_INSTALACION_S41…S56, EXPLICACION_ANIMACION
+_DANTE.md, src.rar) → `0fa7046` "s56" = S56 re-applied for debugging.
+
+### 27.1 Root cause (verified in code, reproduced by the bench, engine rule confirmed)
+
+- S56's new `applyTrackPriorities` ("shared track = lowest priority") chose
+  the lowest with `if cur == nil or p < cur then` where `p` / `cur` are
+  **EnumItem** values (`Enum.AnimationPriority.*`). The engine does NOT
+  allow `< <= > >=` on EnumItems → runtime error
+  **"attempt to compare EnumItem < EnumItem"**. Sources: DevForum 1978992
+  (2022, "attempt to compare EnumItem <= EnumItem", accepted answer: compare
+  `.Value`), DevForum 1208990 (2021, "You can't use Less than or equal to on
+  Enums"). The official Enums page lists only Name/Value on an EnumItem; no
+  release note says relational operators were added.
+- Her `dataStorage.animations.dante.stunned = { 114242084724321 }` = the
+  **idle** id → `idle` and `stunned` resolve to ONE cached track → the
+  comparison is reached on the FIRST call: `startSession` → `pickTracks` →
+  `applyTrackPriorities` → throws inside the `task.spawn`ed startup thread →
+  `setBaseState("idle")`, `reportSummary` and **`session.ready = true` never
+  run** → the global heartbeat skips that session forever (`if not
+  session.ready then continue`) → **zero animations** on the player rig AND on
+  the selection dummy (two red errors in Output, one per session).
+  `DanteAnimateBuild` is written BEFORE the crash, so the F8 panel could read
+  "S56-ext" while nothing animated.
+- Independent of her ids: `DEFAULT_IDS.stunned` is the idle id too → the
+  crash was deterministic for EVERY Dante session. Without the shared id it
+  would have crashed later (tick 25: downed/crawl are lent the idle track).
+- Why S54 v6 animated: it only ASSIGNED priorities (`track.Priority =
+  TRACK_PRIORITY[state]`), never compared them.
+
+### 27.2 The fix — `StarterGui/client/DanteAnimator.client.luau` BUILD "S57" (the only code file, +81/−15)
+
+1. `PRIORITY_RANK` — an explicit number per AnimationPriority item (Idle 0
+   … Action4 6); `priorityRank(p)` = table lookup → fallback `.Value` (pcall)
+   → 1 (Core). Enums are only ASSIGNED afterwards, never compared.
+2. `applyTrackPriorities` runs its body in `pcall`; a failure warns ONCE
+   (`[DANTE-ANIMATOR] no se pudieron ordenar las prioridades (el cuerpo anima
+   igual): …`) and the session keeps animating with the asset priorities (the
+   S54 behaviour). A cosmetic pass can no longer kill a session.
+   `session.priorityErrorNoted` added to the session table.
+3. Exposed by the bench while proving the fix: `session.dataStorageSeen` was
+   never set at startup, so the FIRST heartbeat tick re-harvested dataStorage
+   and loaded every track a SECOND time (two tracks per animation; the idle
+   restarted 0.1 s after morph). Now set when `buildSessionCandidates` returns
+   "ok" at startup. The late-dataStorage path ("no" → retry up to 15 s,
+   rebuild on arrival) is untouched and tested.
+4. `DanteAnimState` (F8 panel) only names a layer that is really playing:
+   `session.override` used to be set even when the layer could not start (id
+   unpublished / body dead-downed-stunned) and the panel said "wingbeatPrepare"
+   over an idle body.
+5. Docs inside the file: header block [S57], stale `ABILITY_SUSTAINED` →
+   `ABILITY_POSE_HOLD`, BUILD "S57", load print. **Unchanged**: the whole S56
+   design (shared track = lowest priority, sustained layers at Action2, leap
+   played once, engine loop + re-play net for the 1-frame poses), the rig
+   attribute contract (`DanteAnimOverride` / `DanteAnimOverlay`), dataStorage,
+   the ability modules, `Server/game/abilities/dante.luau`.
+
+### 27.3 Verification (rule 6) — `scripts/tests/dante_animator.luau` (121 checks)
+
+- Harness (Session-57 workspace, NOT in the repo): `scripts/harness/mock.luau`
+  = strict Roblox mock with virtual time for the official Luau CLI 0.680;
+  `scripts/harness/run.py` bundles mock + REAL sources + one test into a
+  single script (the CLI has no `io`); the test's `-- needs:` line lists the
+  sources. Run: `python3 scripts/harness/run.py scripts/tests/dante_animator.luau
+  --repo <repo> [--src <name>=<other tree's file>]`.
+  The mock REJECTS what the engine rejects: EnumItem `__lt/__le/__gt/__ge`
+  throw the engine's message; unknown member, read-only write, unknown class
+  and Instance.new of a class the mock does not know all error.
+- World = the owner's: ids read from the REAL `dataStorage` (the module is
+  executed in the mock), stunned = idle id, downed/crawl = dead PursuitCore
+  ids (Length 0 forever), prepare/hit = 1-keyframe poses, leap multi-frame.
+- Results: **S57 = 121/121, 0 errors. S56 as committed = 36/121 (85
+  failures) with `DanteAnimator.client.luau:482: attempt to compare EnumItem
+  < EnumItem` for every session (player + dummy), idle never plays,
+  `DanteAnimState` nil. S54 v6 = 86/121, 0 errors: startup + locomotion +
+  late-dataStorage green (matches her "S54 v6 animated"); its 35 failures are
+  exactly the S55/S56 features (layer over the base, Action2, shared idle at
+  Core, leap once, truthful state).** The mock is consistent with reality on
+  both known trees, which is what makes the green run on S57 meaningful.
+- `luau-compile` OK; `luau-analyze` no diagnostics beyond Roblox-type noise
+  (same count as S56). All 14 S56 files compile; none of the other S56 files
+  compares EnumItems (direct/indirect patterns + sort comparators).
+- Not verifiable here: real rendering, the arms-in-prepare look (the purpose
+  of S56) — unchanged by S57; only she can confirm it in Studio.
+
+### 27.4 Install (ONE file) + what to expect in Output
+
+- Paste `StarterGui/client/DanteAnimator.client.luau` over StarterGui >
+  client > DanteAnimator (LocalScript). Nothing else (dante.luau server,
+  quickSwing, wingbeat, dataStorage stay as they are).
+- Output: `[DANTE-ANIMATOR] Animador EXTERNO de Dante S57 cargado …` and
+  `[DANTE-ANIMATOR] S57 externo activo (jugador <name>). idle:dataStorage,
+  walk:dataStorage, …` once per rig (dummy: "dummy de seleccion"). Panel F8:
+  `idle · S57-ext`. At 2.5 s: `crawl`/`downed` lent to idle (dead old ids) —
+  normal since S49.
+- If Output shows `DanteAnimator.client.luau:407: attempt to compare
+  EnumItem < EnumItem`, the S56 file is still installed (paste failed).
+- From S57 on NO install guide is shipped (the owner deleted them all in
+  `0d75994`); instructions live in this section and in the reply.
+
+### 27.5 Line index (S57 — every number machine-checked with grep -n)
+
+- `StarterGui/client/DanteAnimator.client.luau` (1 398 lines): 141 BUILD
+  "S57"; 191 `ABILITY_POSE_HOLD`; 219 `TRACK_PRIORITY`; 419 `PRIORITY_RANK`;
+  429 `priorityRank`; 444 `applyTrackPriorities` (pcall + warn at 465);
+  523 `pickTracks`; 559 `validateTracks`; 700 `PREEMPT_STATES`; 710
+  `stopOverrideLayer`; 718 `startOverrideLayer`; 745 `setBaseState`; 788
+  `computeState`; 939 heartbeat; 980 heartbeat late-dataStorage branch;
+  1023 heartbeat re-play net; 1030 `playOverlay`; 1059 `onOverrideAttribute`
+  (1109 truthful `session.override`); 1151 `startSession` (1174
+  `priorityErrorNoted`, 1298 `dataStorageSeen` at startup).
+
+### 27.6 Open items
+
+- Studio: confirm that the arms stay put during the Wingbeat preparation
+  (S56's purpose) now that the animator runs again — the mock cannot show it.
+- `wingbeat.luau` clears the rig attribute when the ability ends; after a
+  preempt the animator clears ITS override but the attribute stays until the
+  module does — module flow unchanged since S54, noted, not changed.

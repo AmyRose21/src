@@ -3,7 +3,23 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-29 (Session 56 — S56: Dante arms (a SHARED animation
+> Last updated: 2026-12-29 (Session 57 — S57: "S56 broke Dante's
+> animations" — the S56 animator compared two EnumItems with `<`, an
+> operation the Roblox engine REJECTS ("attempt to compare EnumItem < EnumItem"
+> — verified on the DevForum, accepted answer: compare `.Value`); with her
+> `stunned` = idle id that line ran at SESSION START, killed the startup
+> thread before the session was marked ready and the heartbeat ignored the
+> rig forever: zero animations on the player rig AND the selection dummy.
+> Fix: priorities ordered by an explicit number table (enums only assigned),
+> the priority pass in pcall + one warn, plus what the new bench exposed (a
+> double track load on the first tick, a misleading `DanteAnimState`).
+> New lessons: a mock must FORBID what the engine forbids (the S56 mock let
+> the comparison pass → a false "245 green"); a startup error is silent for
+> the player; hash the reported file across commits to find the known-good
+> tree and cross-validate the mock on it; a mock's forward references; the
+> Luau CLI keeps chunk globals and `_G` apart. 121-check bench on the real
+> sources: S57 121/121, S56 36/121 at the exact site, S54 v6 animates with
+> 0 errors. Previous: Session 56 — S56: Dante arms (a SHARED animation
 > track inherited the highest priority of its states: idle ran at Action and
 > tied with the ability layer — rule: shared track = lowest priority, layers
 > strictly above every base state), still-camera height stabiliser, Trophy
@@ -1145,3 +1161,94 @@
   `Client/Camara de OM.client.luau`, `Server/game/misc/GrabServer.server.luau`,
   `StarterGui/client/GrabClient.client.luau`, `Server/other/collisions.server.luau`,
   `GUIA_INSTALACION_S56.md` (NEW), `CACHE.md` (header, §5.3, §5.5, §26), this file.
+
+## Session 57 — S57: "S56 broke Dante's animations" — root cause, fix, and the mock lesson
+
+- **RESULT**: `StarterGui/client/DanteAnimator.client.luau` BUILD "S57" is
+  the only code file. Root cause of "ya no reproduce las animaciones": S56's
+  `applyTrackPriorities` compared two EnumItems with `<`. The engine throws
+  `attempt to compare EnumItem < EnumItem`; with `stunned` = idle id (her
+  dataStorage AND the defaults) the line ran at session start, the startup
+  thread died before `setBaseState("idle")` and before `session.ready =
+  true`, the heartbeat skipped the session forever → no animation on the
+  player rig nor on the selection dummy. S54 v6 only ASSIGNED priorities,
+  never compared them, so it animated. Details: CACHE §27.
+- **ERROR (SHIPPED BY SESSION 56, the worst kind: reported as "245 checks
+  green")**: the fix for the arms-in-prepare added a comparison the engine
+  rejects, and I did not know the rule nor look it up.
+- **LESSON 1 — THE ENGINE REJECTS, THE MOCK ACCEPTED (the lesson of this
+  session)**: the S56 mock represented enums as values that CAN be compared,
+  so the bench "confirmed" a line the engine throws on. Rule: **a mock must
+  forbid what the engine forbids** — every rejection the engine has is a
+  feature of the mock. The S57 mock gives EnumItem `__lt/__le/__gt/__ge`
+  that throw the engine's message (Luau supports `__lt`, so tables alone
+  would not reproduce it faithfully). Rule 2: when a fix uses an operation
+  you have not seen working in this repo, ask "does the engine allow it?" and
+  check the public docs / DevForum BEFORE shipping — a 10-second search would
+  have caught it.
+- **LESSON 2 — A STARTUP ERROR IS SILENT FOR THE PLAYER**: the thread dies
+  with one red line in Output and the player only sees "nothing animates".
+  Rule: in a startup path, bookkeeping must be non-fatal — wrap it (pcall) and
+  warn once; the "ready" flag must be reachable even if a cosmetic step
+  fails. `applyTrackPriorities` now works that way (verified: the S56 line
+  inside it would now only warn, and the body animates).
+- **LESSON 3 — WHEN THE OWNER SAYS "IT WORKED IN X"**: hash the file across
+  commits (`for c in …; git show $c:<file> | md5sum`) — one command gave the
+  timeline: S54 v6 bytes = `b5bb63d` = the `d32b97f` rollback she made after
+  S56, S55 = `1a30437`, S56 = `1a4858b` = `0fa7046`. It tells which tree is
+  the KNOWN-GOOD baseline.
+- **LESSON 4 — CROSS-VALIDATE THE MOCK ON BOTH KNOWN TREES**: the same
+  suite on the known-good tree (S54 v6: animates, 0 errors) and the
+  known-bad tree (S56: dead at the exact site). A mock consistent with the
+  owner's observations on both makes the green run on the fix meaningful; a
+  regression test I have not seen fail proves nothing (S54 rule, applied).
+- **FOUND BY THE BENCH (pre-existing, nobody reported them)**: (a)
+  `dataStorageSeen` was never set at startup → the first heartbeat tick
+  re-harvested dataStorage and loaded EVERY track a second time, and the idle
+  restarted 0.1 s after morph; (b) `DanteAnimState` named a layer that was
+  not playing (id unpublished / body dead). Both fixed and tested; the late
+  dataStorage path ("no" → retry up to 15 s) is untouched and tested.
+- **MOCK LESSONS (each one produced a false failure or a false pass)**:
+  a `local` declared AFTER a closure is invisible to it → a global nil at
+  call time (three times: the Enum table, `anim`, `Track`) — declare forward
+  references first; the Luau CLI keeps chunk globals and `_G` apart (`game =
+  x` at top level is NOT visible to `loadstring` chunks → sources get an env
+  whose `__index` is the mock's own `G` table; `_G.x = ` is readonly);
+  `os.exit` does not exist (a raised error = non-zero status); a NONE
+  sentinel for "property exists, default nil" must be normalised wherever raw
+  props are read (Parent chains crashed); `Instance` metatable local must
+  never share a name with the global the reset assigns; `Enum.__index`
+  closures need their table declared before; `ofId` helpers return lists.
+- **TEST-SHAPE LESSONS**: `SetAttribute` to the same value fires no signal —
+  after a preempt the animator clears ITS override but not the rig attribute,
+  so a test that sets the same attribute again silently does nothing (reset
+  it first); "count lines" is not "count occurrences" (one summary line has
+  two matches); after a re-pick the NEWEST track of an asset is the live one;
+  re-play nets fire on the 10 Hz tick, so sample per step, not at the end.
+- **DELETED BY THE OWNER (not by me)**: every install guide
+  (GUIA_INSTALACION_S41…S56), EXPLICACION_ANIMACION_DANTE.md and src.rar went
+  out in `0d75994`. My reading: she wants that clutter out of the repo → no
+  guide shipped from S57 on; instructions live in CACHE §27.4 and the
+  reply. Ask her if she wants a guide again.
+- **VERIFICATION**: `scripts/tests/dante_animator.luau` = 121 checks on the
+  REAL `DanteAnimator` + REAL `dataStorage` (ids read from the module):
+  startup, shared idle/stunned track, locomotion (walk/run/jump/fall), layers
+  (prepare held by the engine loop, leap played once, hit pose, swing
+  overlay at Action4), preempt on dead/downed/stunned/grabbed/health 0,
+  re-validation at tick 25/60, robustness (unknown state, missing asset,
+  dummy, destroy), late dataStorage, "sin-entrada", no runtime error. S57
+  121/121; S56 36/121; S54 v6 86/121 with 0 errors. `luau-compile` OK;
+  `luau-analyze` no new diagnostics; all 14 S56 files compile and none of
+  the others compares EnumItems.
+- **HONESTY**: the mock proves the animator runs and every state switches;
+  it cannot show the arms-in-prepare look (S56's purpose) or real rendering —
+  only she can confirm that in Studio.
+- **RULE FOR THE NEXT "it broke after version X" REPORT**: (1) fetch, hash
+  the file across commits → known-good tree; (2) diff known-good → broken;
+  (3) run the REAL file on a mock that REJECTS engine-forbidden operations;
+  (4) read the red Output line if she pastes it; (5) cross-validate on both
+  trees before trusting a green run.
+- Files touched: `StarterGui/client/DanteAnimator.client.luau`, `CACHE.md`
+  (header, §5.6 note, §9, §27), this file. Harness in the Session-57
+  workspace: `scripts/harness/{mock.luau,run.py}`,
+  `scripts/tests/dante_animator.luau`, `scripts/baseline/`.

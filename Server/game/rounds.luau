@@ -337,7 +337,12 @@ local function beginMatchLoop()
                                         if disp then
                                                 local hp = disp:FindFirstChild("health")
                                                 local blood = disp:FindFirstChild("blood")
-                                                if hp and blood and hp.Value <= 0 and blood.Value <= 0 then
+                                                -- [S63 · KC "nota falsa"] Si el marcador esta en ILUSION
+                                                -- (King Crimson), su vida a 0 NO es real: no se le pone la
+                                                -- etiqueta de muerta y NO termina la ronda. La marca la pone
+                                                -- el servidor (StandPowers) mientras dura el tiempo borrado.
+                                                if hp and blood and hp.Value <= 0 and blood.Value <= 0
+                                                        and disp:GetAttribute("KCPhantom") ~= true then
                                                         isAlive = false
                                                         if not c:HasTag("dead") then c:AddTag("dead") end
                                                 end

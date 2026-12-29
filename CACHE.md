@@ -3,7 +3,15 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 62 — S62: the fake bar downs Amy on HER
+> Last updated: 2026-12-30 (Session 63 — S63: THE ROUND ENDED at the
+> illusion's 0 — the owner was right: the round system. `rounds.luau`'s
+> absolute check (health ≤ 0 AND blood ≤ 0 → dead tag + round end) forgot
+> that a FRESH survivor's blood value is 0 (morphs.server creates blood = 0;
+> it only fills when downed), so the fake bar 0 + fresh blood 0 ended the
+> round and tagged Amy dead (hence her respawn). FIX: one condition — the
+> round-end check now skips a displayer marked `KCPhantom` (the S62 illusion
+> mark): no dead tag, no round end, no respawn. 203 checks. See §33.
+> Previous (Session 62 — S62: the fake bar downs Amy on HER
 > OWN screen — client side. The S61 install was complete, but the CLIENT
 > downed system (StarterGui/client/downed.luau) listens to her own
 > displayPlayers health and at 0 puts HER in the downed state (crawl, camera,
@@ -4160,3 +4168,49 @@ matter what the server says. Server guards can never stop that.
   guards are static checks + careful compile); the real proof is in Studio —
   being the last survivor, take the fake bar to 0 with King Crimson: Amy must
   stay standing, the ghost fallen.
+
+## 33. SESSION 63 (2026-12-30) — S63: THE ROUND ENDED AT THE ILLUSION'S 0 (rounds.luau)
+
+### 33.1 The owner's report and the cause
+
+"The round ends the moment the clone's life reaches 0 — even though I respawn
+afterwards. I guess the round system thinks there are no survivors left."
+
+EXACTLY RIGHT. `Server/game/rounds.luau` 334–343 (the round-end loop) has the
+"Verificación absoluta": a player counts as dead when `health <= 0 AND
+blood <= 0`, and then it TAGS the character dead — which also triggers the
+respawn the owner saw. A fresh survivor's `blood` value is **0** (morphs.server
+line 161: `blood.Value = 0`; blood only fills when they get downed), so the
+phantom's fake health 0 + fresh blood 0 satisfied the condition: last survivor
+→ `hasSurvivor = false` → round over + Amy really tagged dead. My S62 claim
+"blood stays > 0 so the round cannot end" was wrong — I even had the evidence
+in morphs.server and never checked the starting value.
+
+### 33.2 The fix
+
+One condition in `rounds.luau`: the absolute check now skips a displayer
+marked as an illusion:
+
+```lua
+if hp and blood and hp.Value <= 0 and blood.Value <= 0
+        and disp:GetAttribute("KCPhantom") ~= true then
+```
+
+The `KCPhantom` mark (S62) is set on `displayPlayers.<player>` while the King
+Crimson illusion runs — the same mark the client downed/blood-pool systems
+already honour. With it, the fake 0 never tags her dead, never ends the
+round, and the character never "respawns" out of the erase.
+
+### 33.3 Verification
+
+- `tests_s60.luau` section K (203 checks total): reproduces the exact trap —
+  a fresh phantom (blood 0) whose illusion bar reaches 0: no dead tag, the
+  mark is visible to the round check, the bar restores afterwards; plus the
+  static checks that `rounds.luau` guards its absolute check with the mark
+  (the round script is too big to load in the mock).
+- Regressions: S59 89/89, S58 193/193, speed 22/22.
+- Full illusion map after S63: server downed (3 entries) + round end + client
+  downed + client blood pool — all honour the mark; the displayer's
+  isDowned/isDead are never set; the revive/finish prompts need the real
+  `downed` tag, which is never given; the round needs health 0 AND blood 0
+  and now also ignores the illusion.

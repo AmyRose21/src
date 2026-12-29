@@ -3,7 +3,14 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 62 — S62: the fake bar downs Amy on her
+> Last updated: 2026-12-30 (Session 63 — S63: the round ended at the
+> illusion's 0: the round-end check (health ≤ 0 AND blood ≤ 0 → dead tag +
+> round over) forgot that a fresh survivor's blood STARTS at 0, so the fake
+> bar ended the round and really killed Amy (her respawn). One condition now
+> honours the KCPhantom illusion mark. New lesson: check the INITIAL value of
+> every value a safety argument depends on — "blood stays > 0" was false from
+> the first second of the round. 203 checks. Previous (Session 62 — S62: the
+> fake bar downs Amy on her
 > OWN screen — the client-side downed system listens to her scoreboard health
 > and downs her locally; the phantom now marks the scoreboard folder and both
 > client listeners honour it; three server entry points guarded; flag cleared
@@ -1640,3 +1647,30 @@
   `StarterGui/client/downed.luau`, `StarterGui/client/secondary/bloodPool.luau`,
   `Server/game/misc/downed.server.luau`, `GUIA_INSTALACION_S62.md` (NEW),
   `CACHE.md` (header, §32), this file.
+
+## Session 63 — S63: the round ended at the illusion's 0 (blood starts at 0)
+
+- **RESULT**: one condition in `rounds.luau` (CACHE §33). The round-end
+  "absolute check" (health ≤ 0 AND blood ≤ 0 → dead tag + no survivors →
+  round over) did not know that a FRESH survivor's blood value is 0
+  (morphs.server creates `blood.Value = 0`; it only fills when downed) — so
+  the phantom's fake 0 health + 0 blood killed the last survivor for real:
+  round ended + Amy tagged dead (her respawn). The check now skips a
+  displayer marked `KCPhantom` (the S62 illusion mark).
+- **THE LESSON — CHECK THE INITIAL VALUE OF EVERY VALUE IN A CONDITION**: I
+  reasoned "the illusion never touches blood, so blood stays > 0 and the
+  round cannot end" without ever reading what blood STARTS at. The evidence
+  (`morphs.server: blood.Value = 0`) was in the same file family I had
+  already read. LESSON: when a safety argument rests on "X stays > 0", find
+  the line that sets X initially — in TD many meters start at 0 and only
+  become meaningful later (blood fills when downed).
+- **THE OWNER'S REPORT IS A TEST CASE**: "the round ends when the clone hits
+  0, and I respawn afterwards" pinpointed the system (round) AND the side
+  effect (dead tag → respawn). Lesson: read the report literally — she
+  described the exact mechanism.
+- **ONE MARK, MANY READERS (payoff)**: because S62 put the illusion mark on
+  the displayer folder (replicated), closing this hole was ONE condition —
+  no new state, no new channel. Lesson: put shared flags where every reader
+  of the shared value can see them.
+- Files touched: `Server/game/rounds.luau` (+the guard), `GUIA_INSTALACION_S63.md`
+  (NEW), `CACHE.md` (header, §33), this file.

@@ -288,6 +288,11 @@ local function applyRevivalBonus(player: Player, character: Model)
 end
 
 function handlePlayerDeath(player: Player)
+	-- [S60/S61 · KC "nota falsa"] La barra de un fantasma (tiempo borrado de
+	-- King Crimson) es una ILUSION: el fantasma cae y sangra, pero Amy no muere
+	-- de verdad. Guardia repetida por si se salta la de onHealthChanged.
+	local kcChar = player.Character
+	if kcChar and kcChar:HasTag("KCPhantom") then return end
 	if not setPlayerState(player, PlayerState.DEAD) then
 		return
 	end

@@ -3,7 +3,18 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 60 — S60: stand system rework. New
+> Last updated: 2026-12-30 (Session 61 — S61: stand fixes after the owner
+> tested S60: believable phantom (the TD's own blood FX + the rig's hurt
+> sound + a 4 s hit-iframe + a death cue at fake 0, Amy never really dies),
+> the laggy clone replaced by a server-driven 30 Hz delta mirror, and the GER
+> rewind that hung forever because the cooldown module was looked up on an
+> invented path (the real one is ServerScriptService.modules — the test tree
+> had "fixed" the wrong path, hiding the bug). New lessons: check how the repo
+> itself requires a module and build the test world with the REAL layout; a
+> mock that patches a wrong path hides the bug; guard every entry point that
+> can kill and tell the owner which file is life-critical; count replication
+> writes before rewriting architecture; illusions must reuse the game's own FX
+> language. 182 checks. Previous (Session 60 — S60: stand system rework. New
 > shared engine `StandPowers.luau` for the shared stands and Amy Prime's
 > powers: owner-only control, panel with options, total The World (frozen
 > attacker lands nothing, stuns held, timer and cooldowns paused, sounds and
@@ -1536,3 +1547,59 @@
   `SharedStandReceiver.client.luau`, `TheWorldClient.client.luau`,
   `RequiemClient.client.luau`, `GUIA_INSTALACION_S60.md` (NEW), `CACHE.md`
   (header, §30), this file.
+
+## Session 61 — S61: stand fixes (blood + iframes · server mirror · fake death not killing · the GER rewind that hung)
+
+- **RESULT**: 5 code files (CACHE §31). The phantom hits now show the TD's
+  own blood (`bloodyHitParticles`, what the melee uses on survivors) + the
+  ghost rig's `hit` sound, respect a 4 s hit-iframe (a real hit survivor gets
+  ~7 s), and at fake 0 the ghost falls with a death cue; Amy never really
+  dies (downed.server guarded in both `onHealthChanged` and
+  `handlePlayerDeath`); the ghost mirror is server-driven at 30 Hz with
+  delta-only updates; the GER rewind works (the cooldown lookup blocked
+  forever on a wrong path) and also fires for Amy Prime; the counter rewinds
+  the whole match by default.
+- **THE BIG ONE — A TEST-WORLD ARTIFACT HID A FATAL BUG**: the rewind looked
+  for the cooldown module under `ServerScriptService.Server.modules` (my
+  invented layout) while the REAL game has `ServerScriptService.modules` (how
+  dante/amy/blaze require it). `WaitForChild` inside the pcall blocked
+  FOREVER in the live game — no cooldowns, no objects, no FX — while my bench
+  passed because the MOCK WORLD had created the very folder the wrong path
+  expected. LESSON (2nd time, now burned in): **before coding a path to
+  another module, grep how the repo's own scripts require it, and build the
+  test tree with the REAL layout** — a mock that "fixes" a wrong path is the
+  perfect bug hider. And: never block (`WaitForChild`) inside a loop that
+  must finish — `FindFirstChild` + fallback + cache.
+- **DEATH BY ILLUSION — GUARD EVERY ENTRY POINT, AND CHECK WHAT THE OWNER
+  ACTUALLY INSTALLED**: the fake bar writes 0 to the shared
+  `displayPlayers.<p>.health`; the only killer is downed.server. S60 guarded
+  `onHealthChanged` but the owner's game killed Amy anyway — either she did
+  not paste that file or a second path ran. Now BOTH `onHealthChanged` and
+  `handlePlayerDeath` bail on `KCPhantom`, and the install guide SHOUTS that
+  downed.server.luau is required. LESSON: when a shared value can trigger
+  something lethal, (a) guard every reader, (b) tell the owner exactly which
+  file is life-critical, (c) assume the install may be partial.
+- **MY OWN ACCOUNTING BUG (caught by the bench, but only after I fixed the
+  first one)**: `data.fake -= amount; data.fake += (before - shown)` cancels
+  itself out → the bar was never restored at the end of the erase, which is
+  ALSO why the fake 0 stayed 0 in the marker. The restore must accumulate
+  exactly what the bar dropped.
+- **LAG DIAGNOSIS — MEASURE WHAT A LOOP REPLICATES**: "the clone is laggy"
+  was a 60 Hz × every-part CFrame rewrite (server → every client). The fix
+  was not moving it to the client: 30 Hz + full pose once + only the parts
+  that moved (0.02 studs) + cached source→decoy pairs. LESSON: a "laggy
+  visual" is often replication volume; count the writes per second before
+  rewriting the architecture.
+- **BELIEVABILITY = REUSE THE GAME'S OWN FX**: `regularHitParticles` (used on
+  EXE hits) vs `bloodyHitParticles` (the melee's survivor hit FX) — one grep
+  in hitReg told me which one players associate with "a survivor got hit".
+  Same for the sound: the ghost is a clone of the rig, so its own `torso.torso
+  .hit` sound IS the hurt sound. LESSON: for an illusion to be believable,
+  copy the exact sensory language of the real event, not a generic effect.
+- **DECLARATION ORDER (3rd time)**: a local function defined AFTER its caller
+  is a nil global inside it. The compile does not catch it; the runtime does.
+  Declare helpers before their callers, or pre-declare.
+- Files touched: `Server/game/misc/StandPowers.luau`,
+  `StandShareSystem.server.luau`, `KingCrimsonServer.server.luau`,
+  `downed.server.luau`, `StarterGui/client/AmyStandManagerGUI.client.luau`,
+  `GUIA_INSTALACION_S61.md` (NEW), `CACHE.md` (header, §31), this file.

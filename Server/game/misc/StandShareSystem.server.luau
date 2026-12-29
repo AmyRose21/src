@@ -76,56 +76,10 @@ local function isPrimeOwnerCaster(casterPlayer, casterChar)
 end
 
 
-local function captureSharedPose(character: Model)
-	local pose = {}
-	local headC0 = character:GetAttribute("HeadC0")
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			local path = {}
-			local current = part
-			while current and current ~= character do
-				table.insert(path, 1, current.Name)
-				current = current.Parent
-			end
-			local trans = part.Transparency
-			local savedTrans = part:GetAttribute("KCTrans")
-			if savedTrans ~= nil then trans = savedTrans elseif trans == 0.999 then trans = 0 end
-			
-			local cf = part.CFrame
-			if (part.Name == "head" or part.Name == "Head") and headC0 then
-				local torso = character:FindFirstChild("torso") or character:FindFirstChild("Torso")
-				local main = torso and torso:FindFirstChild("main")
-				local neck = main and main:FindFirstChild("head")
-				if neck and neck:IsA("Motor6D") then
-					cf = neck.Part0.CFrame * headC0 * neck.C1:Inverse()
-				end
-			end
-			
-			pose[table.concat(path, "/")] = { cf = cf, trans = trans }
-		end
-	end
-	return pose
-end
-
-local function applySharedPose(decoy: Model, pose: table)
-	for pathStr, data in pairs(pose) do
-		local path = string.split(pathStr, "/")
-		local target = decoy
-		for _, name in ipairs(path) do
-			if target then target = target:FindFirstChild(name) else break end
-		end
-		if target and target:IsA("BasePart") then
-			target.CFrame = data.cf
-			target.Transparency = data.trans
-		end
-	end
-end
-
 local function endSharedKC(player: Player)
 	local data = sharedKCErasures[player]
 	if not data then return end
-	StandPowers.stopPhantom(player) -- [S60] la barra vuelve a su valor real
-	if data.connection then data.connection:Disconnect() end
+	StandPowers.stopPhantom(player) -- [S60] la barra vuelve a su valor real (y su espejo se detiene)
 	if data.decoy then data.decoy:Destroy() end
 	if data.transConns then
 		for _, conn in ipairs(data.transConns) do conn:Disconnect() end
@@ -579,10 +533,13 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 	
 	if action == "FullRewind" then
 		-- [S60 · GER completo] disparo manual del retroceso (boton del panel o
-		-- segunda pulsacion de la ranura mientras la ventana de GER esta activa)
-		if player:GetAttribute("HasStand") ~= "GER" then return end
+		-- segunda pulsacion de la ranura mientras la ventana de GER esta activa).
+		-- [S61] Tambien vale para Amy Prime (su GER propio), no solo el stand prestado.
 		local gerChar = player.Character
-		if not gerChar or not gerChar:GetAttribute("GER_Active") then return end
+		if not gerChar then return end
+		local isGerWindow = player:GetAttribute("HasStand") == "GER" and gerChar:GetAttribute("GER_Active") == true
+		local isPrime = gerChar:GetAttribute("IsAmyPrime") == true or player:GetAttribute("GlobalAmyPrime") == true
+		if not isGerWindow and not isPrime then return end
 		StandPowers.rewind(StandPowers.getOption("RewindSeconds"))
 		return
 	end
@@ -691,8 +648,10 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 			
 			-- [S60 · "nota falsa"] A partir de aqui Amy es un fantasma: nada real
 			-- entra, los golpes se registran como ilusion (barra que baja, fantasma
-			-- caido) y al terminar todo vuelve a como estaba.
-			StandPowers.startPhantom(player, decoy)
+			-- caido) y al terminar todo vuelve a como estaba. [S61] El espejo del
+			-- clon lo maneja ahora el motor (30 Hz + solo las partes que se mueven):
+			-- antes reescribia todas las partes cada frame y se veia lageado.
+			StandPowers.startPhantom(player, decoy, KC_DELAY)
 
 			local transConns = {}
 			for _, part in ipairs(char:GetDescendants()) do
@@ -720,29 +679,8 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 				end
 			end
 			
-			local history = {}
-			local conn = RunService.Heartbeat:Connect(function()
-				if not char or not char.Parent or not decoy or not decoy.Parent then return end
-				if StandPowers.isPhantomFallen(player) then return end -- [S60] el fantasma caido no se mueve
-				table.insert(history, {time = tick(), pose = captureSharedPose(char)})
-				
-				local targetTime = tick() - KC_DELAY
-				local pastData = nil
-				for i = #history, 1, -1 do
-					if history[i].time <= targetTime then
-						pastData = history[i]
-						break
-					end
-				end
-				
-				if pastData then
-					applySharedPose(decoy, pastData.pose)
-				end
-			end)
-			
 			sharedKCErasures[player] = {
 				decoy = decoy,
-				connection = conn,
 				transConns = transConns
 			}
 			

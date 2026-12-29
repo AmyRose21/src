@@ -3,7 +3,21 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 60 — S60: STAND SYSTEM REWORK. Owner
+> Last updated: 2026-12-30 (Session 61 — S61: STAND FIXES after the owner
+> tested S60: (1) the King Crimson ghost is now believable — the TD's own blood
+> FX (`bloodyHitParticles`) + the rig's `hit` sound on every phantom hit, a
+> hit-iframe window like a real hit survivor (4 s, a bit shorter than the real
+> ~7), and at fake 0 a death cue (double blood + a low loud death cry) while
+> Amy never really dies (downed.server guarded in BOTH entry points — the file
+> is REQUIRED, see §31); (2) the laggy clone: both KC pose loops rewrote every
+> part at 60 Hz — replaced by the module's server-driven ghost mirror (30 Hz,
+> full pose once, then only the parts that move, cached part pairs); (3) the
+> GER rewind hung forever: the cooldown module was looked up at
+> `ServerScriptService.Server.modules` but the real path is
+> `ServerScriptService.modules` — fixed with a non-blocking lookup, the
+> counter now rewinds the match by default and Amy Prime can trigger it too;
+> the fake-bar accounting bug (restored nothing) is fixed. 182 checks. See
+> §31. Previous (Session 60 — S60: STAND SYSTEM REWORK. Owner
 > request: QoL rework of the stand panels, only Amy controls the stands, a
 > total The World (projectiles, sounds — not the music — effects, match
 > time) with the owner choosing whether she is frozen as EXE, King Crimson
@@ -3989,3 +4003,93 @@ sounds, no particles, no timer; the shared path did not even set
 - `rounds.luau` 395–398 · `cooldowns.luau` 47–51 · `downed.server.luau` 541.
 - Harness + patches: `scripts/tests_s60.luau`, `scripts/apply_s60_stunning.py`,
   `scripts/apply_s60_share.py`, `scripts/apply_s60_prime.py {tw,kc,ger}`.
+
+## 31. SESSION 61 (2026-12-30) — S61: STAND FIXES (4 owner reports after testing S60)
+
+### 31.1 The owner's report (Spanish) and the root causes
+
+1. **"El clon deberia ser creible: soltar sangre y tener iframe como la jugadora
+   normal (aunque un poco mas corta)"** — the ghost's hits must look real.
+   CAUSE: the phantom fired `regularHitParticles` (the FX used on EXE hits),
+   not `bloodyHitParticles` (the blood FX `hitReg` uses on survivor hits), and
+   no hurt sound; hits could spam every 0.6 s. FIX: every phantom hit now
+   replicates `bloodyHitParticles` at the ghost + plays the ghost rig's own
+   `hit` sound (random pitch), and the phantom respects a hit-iframe window
+   (`PHANTOM_HIT_IFRAME = 4`, a bit shorter than the ~7 s a real hit survivor
+   gets — during the window nothing is painted, exactly like a real iframed
+   player). Shown damage per hit: `PHANTOM_HIT_DAMAGE = 35` (3 hits = bar 0).
+2. **"El clon debe ser manejada por servidor ya que suele ir un poco lageada"** —
+   the ghost looked laggy. CAUSE: both King Crimson paths (shared + Prime)
+   captured the pose of EVERY part every Heartbeat and rewrote every part's
+   CFrame of the decoy: 60 writes/s per part replicated to every client. FIX:
+   NEW `startGhostMirror` in StandPowers — server-driven (as the owner wants)
+   but at 30 Hz, painting the FULL pose once and after that ONLY the parts
+   that moved (0.02 studs epsilon; a still character replicates nothing), with
+   the source→decoy part pairs resolved once and cached. Both KC paths now call
+   `StandPowers.startPhantom(player, decoy, delay)` (shared 1.5 s / Prime
+   2.5 s) and their own pose loops + capture helpers are GONE. The mirror
+   holds the pose when the ghost has fallen (`isHeld` callback) and is
+   stopped by `stopPhantom`.
+3. **"Cuando la vida llega a 0 en el marcador... mata a amy directamente"** —
+   the illusion killed her. CAUSES: (a) the fake bar writes 0 to the SHARED
+   `displayPlayers.<p>.health` NumberValue, and the only system that kills on
+   0 is `downed.server.luau` (`onHealthChanged` → downed/death); the S60 guard
+   existed in `onHealthChanged` but the owner's game clearly ran the OLD file
+   (downed.server.luau is REQUIRED — file 5 of the guide). FIX: the guard is
+   now in BOTH entry points (`onHealthChanged` 553 and `handlePlayerDeath`
+   295) and the guide screams it. (b) a real accounting bug: `data.fake`
+   miscalculated (subtract-then-add cancelled out) so `stopPhantom` restored
+   NOTHING — the bar stayed painted at its fake value, which ALSO fed the
+   death report. `data.fake` now accumulates exactly what the bar dropped.
+   (c) the death cue: at fake 0 the ghost falls and bleeds (double
+   `bloodyHitParticles` + one more after 0.35 s) and the rig's `hit` sound
+   plays low and loud (PlaybackSpeed 0.65) — "el ruido como que si hubiera
+   muerto".
+4. **"El tiempo de GER no rebobina hacia atras ni los enfriamientos ni nada"** —
+   the rewind did nothing. CAUSE: `cooldownModule()` used
+   `ServerScriptService:WaitForChild("Server")...` but the REAL game layout is
+   `ServerScriptService.modules` (that is how dante/amy/blaze require it) —
+   `WaitForChild` blocked FOREVER inside the pcall, so `rewind` hung on the
+   first player's cooldown restore: no cooldowns, no objects, no client FX.
+   My S60 bench passed because the TEST WORLD had created the wrong folder
+   (`Server/`) that matched the wrong path — a test-world artifact that hid
+   the bug (the same lesson as S60-I: make the tree match the REAL layout).
+   FIX: `FindFirstChild("modules")` with a fallback and a cache, never
+   blocking; the test tree now uses the real layout. Also: `GerFullOnCounter`
+   now defaults ON (the owner expects the Return to Zero to rewind the match),
+   and the manual `FullRewind` also works for Amy Prime (her own GER), not
+   only for the shared stand.
+
+### 31.2 Files changed (S61)
+
+- `Server/game/misc/StandPowers.luau` (993): constants 463–469;
+  `phantomHitEffects` 491; `fallPhantom` 516 (death cue); `registerHit` 540
+  (iframe window + accounting); mirror `GHOST_MIRROR_*` 567–619;
+  `startPhantom` 712 (owns the mirror); `stopPhantom` 731;
+  `cooldownModule` 801 (real path, non-blocking, cached); `rewind` 905.
+- `Server/game/misc/StandShareSystem.server.luau`: `startPhantom(…, KC_DELAY)`
+  654 (the old pose loop and capture helpers removed); `FullRewind` for Prime
+  too 534.
+- `Server/game/misc/KingCrimsonServer.server.luau`: `startPhantom(…,
+  DELAY_TIME)` 220; its `capturePoseServer`/`applyPoseServer` and the pose
+  loop removed.
+- `Server/game/misc/downed.server.luau`: KCPhantom guard in `onHealthChanged`
+  (553) AND `handlePlayerDeath` (295).
+- `StarterGui/client/AmyStandManagerGUI.client.luau`: the "GER · RETROCEDER
+  AHORA" button now also shows for Amy Prime.
+
+### 31.3 Verification (S61)
+
+- `tests_s60.luau` extended to 182 checks: the phantom section now checks the
+  blood FX, the 4 s iframe window (a second hit paints nothing, like a real
+  iframed player), the death cue, the double guard in downed.server, the
+  accounting restore, and the ghost mirror (follows with the delay, silent when
+  still, holds when fallen); section I checks the real cooldown path, the
+  Prime full rewind and the counter's new default.
+- Regression: S59 89/89, S58 193/193, speed 22/22. Old tree fails at the
+  missing engine (proof run).
+- `luau-compile` OK on every file; `luau-analyze` normalized diff vs HEAD: only
+  the expected `ImportUnused`/`LocalShadow` style notes that S60 already
+  introduced (documented in §30.5).
+- Still not testable here: the real look of the blood on each client, the
+  ghost's smoothness in a live server, the death-cue volume.

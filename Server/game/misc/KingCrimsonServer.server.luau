@@ -32,64 +32,10 @@ local function getCarrier(amyChar)
 	return nil
 end
 
-local function capturePoseServer(character: Model)
-	local pose = {}
-	local headC0 = character:GetAttribute("HeadC0")
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			local path = {}
-			local current = part
-			while current and current ~= character do
-				table.insert(path, 1, current.Name)
-				current = current.Parent
-			end
-			local trans = part.Transparency
-			local savedTrans = part:GetAttribute("KCTrans")
-			if savedTrans ~= nil then
-				trans = savedTrans
-			elseif trans == 0.999 then
-				trans = 0
-			end
-
-			local cf = part.CFrame
-			if (part.Name == "head" or part.Name == "Head") and headC0 then
-				local torso = character:FindFirstChild("torso") or character:FindFirstChild("Torso")
-				local main = torso and torso:FindFirstChild("main")
-				local neck = main and main:FindFirstChild("head")
-				if neck and neck:IsA("Motor6D") then
-					cf = neck.Part0.CFrame * headC0 * neck.C1:Inverse()
-				end
-			end
-
-			pose[table.concat(path, "/")] = { cf = cf, trans = trans }
-		end
-	end
-	return pose
-end
-
-local function applyPoseServer(decoy: Model, pose: table)
-	for pathStr, data in pairs(pose) do
-		local path = string.split(pathStr, "/")
-		local target = decoy
-		for _, name in ipairs(path) do
-			if target then
-				target = target:FindFirstChild(name)
-			else
-				break
-			end
-		end
-		if target and target:IsA("BasePart") then
-			target.CFrame = data.cf
-			target.Transparency = data.trans
-		end
-	end
-end
-
 local function endTimeEraseServer(player: Player)
 	local data = activeTimeErasures[player]
 	if not data then return end
-	StandPowers.stopPhantom(player) -- [S60] la barra vuelve a su valor real
-	if data.connection then data.connection:Disconnect() end
+	StandPowers.stopPhantom(player) -- [S60] la barra vuelve a su valor real (y su espejo se detiene)
 	if data.detachConn then data.detachConn:Disconnect() end
 	if data.decoy then data.decoy:Destroy() end
 	if data.fallbackTimer then task.cancel(data.fallbackTimer) end
@@ -269,8 +215,9 @@ kcRemote.OnServerEvent:Connect(function(player, action)
 
 		-- [S60 · "nota falsa"] A partir de aqui Amy es un fantasma: nada real
 		-- entra, los golpes se registran como ilusion (barra que baja, fantasma
-		-- caido) y al terminar todo vuelve a como estaba.
-		StandPowers.startPhantom(player, decoy)
+		-- caido) y al terminar todo vuelve a como estaba. [S61] El espejo del
+		-- clon lo maneja el motor (30 Hz + solo las partes que se mueven).
+		StandPowers.startPhantom(player, decoy, DELAY_TIME)
 
 		local transConns = {}
 
@@ -312,23 +259,6 @@ kcRemote.OnServerEvent:Connect(function(player, action)
 		local currentRun = stats and stats:GetAttribute("runningSpeed") or 30
 		guiModule.changePlayerStats(player, { walkingSpeed = currentWalk + 12, runningSpeed = currentRun + 25 })
 
-		local history = {}
-		local conn = RunService.Heartbeat:Connect(function()
-			if not char or not char.Parent or not decoy or not decoy.Parent then return end
-			if StandPowers.isPhantomFallen(player) then return end -- [S60] el fantasma caido no se mueve
-			table.insert(history, {time = tick(), pose = capturePoseServer(char)})
-
-			local targetTime = tick() - DELAY_TIME
-			local pastData = nil
-			for i = #history, 1, -1 do
-				if history[i].time <= targetTime then
-					pastData = history[i]
-					break
-				end
-			end
-			if pastData then applyPoseServer(decoy, pastData.pose) end
-		end)
-
 		-- SI CARRIER SE DESCONECTA O DEJA CAER, ROMPEMOS EL TIME ERASE
 		local dConn = RunService.Heartbeat:Connect(function()
 			if carrier and (not char:HasTag("CarriedBySonic") or not carrier:HasTag("CarryingAmy")) then
@@ -344,7 +274,6 @@ kcRemote.OnServerEvent:Connect(function(player, action)
 
 		activeTimeErasures[player] = {
 			decoy = decoy,
-			connection = conn,
 			detachConn = dConn,
 			carrier = carrier,
 			savedSpeeds = {walk = currentWalk, run = currentRun},

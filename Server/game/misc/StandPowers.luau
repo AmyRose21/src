@@ -69,7 +69,7 @@ local OPTION_META = {
 	RewindSeconds = { default = 5, kind = "number", min = 1, max = 10 },
 	GerCounterMode = { default = "reflect", kind = "choice", choices = { reflect = true, fixed = true } },
 	GerCounterFixed = { default = 25, kind = "number", min = 1, max = 100 },
-	GerFullOnCounter = { default = false, kind = "bool" },   -- el contraataque tambien rebobina la partida
+	GerFullOnCounter = { default = true, kind = "bool" },    -- [S61] el Return to Zero rebobina la partida
 	GerFullManual = { default = true, kind = "bool" },       -- el disparo manual hace el retroceso completo
 }
 
@@ -460,9 +460,13 @@ end)
 -- ===========================================================================
 -- 3 · KING CRIMSON — "nota falsa" (fantasma)
 -- ===========================================================================
-local PHANTOM_HIT_DAMAGE = 15      -- dano que MUESTRA cada golpe fantasma
+local PHANTOM_HIT_DAMAGE = 35      -- [S61] dano que MUESTRA cada golpe (3 golpes = barra a 0)
 local PHANTOM_PROBE_RANGE = 6.5    -- studs entre el ataque del EXE y el fantasma
 local PHANTOM_PROBE_INTERVAL = 0.6 -- segundos entre golpes fantasma por EXE
+-- [S61] "iframe como la jugadora normal, aunque un poco mas corta": una
+-- superviviente real golpeada gana ~7 s de iframes; el fantasma respeta una
+-- ventana igual pero mas corta. Mientras dura, no entra otro golpe.
+local PHANTOM_HIT_IFRAME = 4
 local AGGRESSIVE_TAGS = {
 	"canHit", "charging", "spindash", "slashing", "flying", "pushing", "grabbing",
 	"canGrab", "canGrabPunch", "ChargeChokeActive", "chokeGrabbing",
@@ -481,6 +485,34 @@ local function ghostRoot(decoy: Model): BasePart?
 		or decoy:FindFirstChildWhichIsA("BasePart")
 end
 
+-- [S61] El golpe fantasma se VE y SUENA como uno de verdad: la sangre del TD
+-- (bloodyHitParticles, la que usa el melee sobre los supervivientes) y el
+-- "hit" del propio rig clonado del fantasma.
+local function phantomHitEffects(data, heavy: boolean)
+	if not (data.decoy and data.decoy.Parent) then return end
+	local repl = replication()
+	if repl then
+		pcall(function() repl.handleReplication(nil, "bloodyHitParticles", data.decoy) end)
+	end
+	if heavy then
+		pcall(function() repl.handleReplication(nil, "bloodyHitParticles", data.decoy) end)
+	end
+	pcall(function()
+		local torsoFolder = data.decoy:FindFirstChild("torso")
+		local torsoMesh = torsoFolder and torsoFolder:FindFirstChild("torso") or data.decoy:FindFirstChild("HumanoidRootPart")
+		if not torsoMesh then return end
+		local hit = torsoMesh:FindFirstChild("hit")
+		if hit and hit:IsA("Sound") then
+			local sfx = Instance.new("Sound", torsoMesh)
+			sfx.SoundId = hit.SoundId
+			sfx.Volume = heavy and 3 or 2
+			sfx.PlaybackSpeed = heavy and 0.65 or (0.9 + math.random() * 0.2)
+			sfx:Play()
+			Debris:AddItem(sfx, 3)
+		end
+	end)
+end
+
 local function fallPhantom(data)
 	if data.fallen then return end
 	data.fallen = true
@@ -488,33 +520,152 @@ local function fallPhantom(data)
 	if not decoy or not decoy.Parent then return end
 	local root = ghostRoot(decoy)
 	if not root then return end
-	-- el fantasma cae donde estaba y ahi se queda ( PivotTo rota todas sus
-	-- partes ancladas como un bloque )
+	-- el fantasma cae donde estaba y ahi se queda (PivotTo rota todas sus
+	-- partes ancladas como un bloque)
 	pcall(function()
 		decoy:PivotTo(CFrame.new(root.Position) * CFrame.Angles(math.rad(90), 0, 0))
 	end)
-	local repl = replication()
-	if repl then pcall(function() repl.handleReplication(nil, "regularHitParticles", decoy) end) end
+	-- [S61] ruido y sangre "como si hubiera muerto": doble sangrado del TD y el
+	-- grito del rig, grave y fuerte.
+	phantomHitEffects(data, true)
+	pcall(function()
+		phantomHitEffects(data, true)
+		task.delay(0.35, function()
+			if data.decoy and data.decoy.Parent then phantomHitEffects(data, true) end
+		end)
+	end)
 end
 
 -- Registra un golpe fantasma y muestra la ilusion. Devuelve true.
 local function registerHit(player: Player, amount: number, sourceChar: Model?)
 	local data = phantoms[player]
 	if not data then return false end
-	data.fake += math.max(0, amount)
-	local repl = replication()
-	if repl and data.decoy and data.decoy.Parent then
-		pcall(function() repl.handleReplication(nil, "regularHitParticles", data.decoy) end)
+	-- [S61] ventana de iframes del fantasma: un golpe y nada mas hasta que pase
+	if os.clock() - (data.lastHitAt or 0) < PHANTOM_HIT_IFRAME then
+		return false
 	end
+	data.lastHitAt = os.clock()
 	local hp = data.health
-	if hp and hp.Parent then
-		local shown = math.max(0, hp.Value - math.max(0, amount))
-		data.fake -= math.max(0, amount) -- solo cuenta lo que la barra bajo de verdad
-		data.fake += hp.Value - shown
-		hp.Value = shown
-		if shown <= 0 then fallPhantom(data) end
-	end
+	if not (hp and hp.Parent) then return false end
+	local shown = math.max(0, hp.Value - math.max(0, amount))
+	data.fake += hp.Value - shown -- solo cuenta lo que la barra bajo de verdad
+	hp.Value = shown
+	phantomHitEffects(data, false)
+	if shown <= 0 then fallPhantom(data) end
 	return true
+end
+
+-- [S61 · FIX "el clon va lageado"] ESPEJO DEL FANTASMA (manejado por el
+-- servidor, como pide la duena). El bucle antiguo de los dos King Crimson
+-- capturaba TODAS las partes del personaje cada Heartbeat y reescribia el
+-- CFrame de todas: eso replica 60 escrituras/seg por parte y se ve lageado.
+-- Este espejo:
+--   · corre a 30 Hz (suficiente para un clon, mitad de trabajo y de trafico),
+--   · la primera vuelta pinta la pose COMPLETA y las siguientes solo las
+--     partes que se MOVIERON (un personaje parado no replica nada),
+--   · la ruta original->clon se resuelve UNA vez y queda cacheada.
+local GHOST_MIRROR_RATE = 1 / 30
+local GHOST_MIRROR_EPSILON = 0.02 -- studs de cambio para considerar que una parte se movio
+
+local function ghostMirrorPairs(sourceChar: Model, decoy: Model): { { src: BasePart, dst: BasePart } }
+	local pairsList = {}
+	for _, part in ipairs(sourceChar:GetDescendants()) do
+		if part:IsA("BasePart") then
+			local path = {}
+			local current: Instance? = part
+			while current and current ~= sourceChar do
+				table.insert(path, 1, current.Name)
+				current = current.Parent
+			end
+			local target: Instance? = decoy
+			for _, name in ipairs(path) do
+				if target then target = target:FindFirstChild(name) else break end
+			end
+			if target and target:IsA("BasePart") then
+				table.insert(pairsList, { src = part, dst = target })
+			end
+		end
+	end
+	return pairsList
+end
+
+local function ghostMirrorCF(sourceChar: Model, part: BasePart): CFrame
+	-- la cabeza de los rigs con Motor6D necesita el C0 guardado (como hacia el
+	-- bucle original de King Crimson)
+	local headC0 = sourceChar:GetAttribute("HeadC0")
+	local cf = part.CFrame
+	if (part.Name == "head" or part.Name == "Head") and headC0 then
+		local torso = sourceChar:FindFirstChild("torso") or sourceChar:FindFirstChild("Torso")
+		local main = torso and torso:FindFirstChild("main")
+		local neck = main and main:FindFirstChild("head")
+		if neck and neck:IsA("Motor6D") then
+			cf = neck.Part0.CFrame * headC0 * neck.C1:Inverse()
+		end
+	end
+	return cf
+end
+
+local function ghostMirrorTrans(part: BasePart): number
+	local trans = part.Transparency
+	local saved = part:GetAttribute("KCTrans")
+	if saved ~= nil then
+		trans = saved
+	elseif trans == 0.999 then
+		trans = 0 -- el original se vuelve invisible: el clon no
+	end
+	return trans
+end
+
+local function startGhostMirror(sourceChar: Model, decoy: Model, delay: number, isHeld: () -> boolean)
+	local controller = { stop = nil, conn = nil, lastT = os.clock(), lastCF = {}, queue = {} }
+	local pairsList = ghostMirrorPairs(sourceChar, decoy)
+
+	controller.stop = function()
+		if controller.conn then
+			controller.conn:Disconnect()
+			controller.conn = nil
+		end
+	end
+
+	controller.conn = RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		if now - controller.lastT < GHOST_MIRROR_RATE then return end
+		controller.lastT = now
+
+		-- 1) capturar solo lo que cambio desde la ultima vuelta
+		local changes = nil
+		for _, pair in ipairs(pairsList) do
+			local cf = ghostMirrorCF(sourceChar, pair.src)
+			local last = controller.lastCF[pair.src]
+			if last == nil or (cf.Position - last.Position).Magnitude > GHOST_MIRROR_EPSILON then
+				controller.lastCF[pair.src] = cf
+				if not changes then changes = {} end
+				table.insert(changes, { dst = pair.dst, cf = cf, trans = ghostMirrorTrans(pair.src) })
+			end
+		end
+		table.insert(controller.queue, { t = now, changes = changes })
+		-- no dejar crecer la cola si el espejo se pausa (fantasma caido)
+		while #controller.queue > 0 and now - controller.queue[1].t > delay + 1 do
+			table.remove(controller.queue, 1)
+		end
+
+		-- 2) aplicar, con el retraso de siempre, en orden y solo si no hay que
+		--    mantener la pose (el fantasma caido se queda quieto donde cayo)
+		if isHeld and isHeld() then return end
+		local target = now - delay
+		while #controller.queue > 0 and controller.queue[1].t <= target do
+			local entry = table.remove(controller.queue, 1)
+			if entry.changes then
+				for _, change in ipairs(entry.changes) do
+					if change.dst.Parent then
+						change.dst.CFrame = change.cf
+						change.dst.Transparency = change.trans
+					end
+				end
+			end
+		end
+	end)
+	return controller
 end
 
 -- Gancho del motor de combate (ApplyStun / ApplyDamage sobre el fantasma)
@@ -555,14 +706,21 @@ end
 
 RunService.Heartbeat:Connect(probePhantoms)
 
-function StandPowers.startPhantom(player: Player, decoy: Model)
+-- Ahora el fantasma incluye su ESPEJO: el clon repite las poses del personaje
+-- con el retraso de siempre (el King Crimson compartido usa 1.5 s y el Prime
+-- 2.5 s), manejado por el servidor y optimizado (ver startGhostMirror).
+function StandPowers.startPhantom(player: Player, decoy: Model, delaySeconds: number?)
 	local char = player.Character
 	if not char then return end
 	char:AddTag("KCPhantom")
 	local display = displayPlayers:FindFirstChild(player.Name)
 	local health = display and display:FindFirstChild("health")
 	health = health and health:IsA("NumberValue") and health or nil
-	phantoms[player] = { decoy = decoy, health = health, fake = 0, fallen = false, last = {}, loop = nil }
+	local data = { decoy = decoy, health = health, fake = 0, fallen = false, last = {}, mirror = nil }
+	phantoms[player] = data
+	data.mirror = startGhostMirror(char, decoy, delaySeconds or 1.5, function()
+		return data.fallen
+	end)
 end
 
 function StandPowers.isPhantomFallen(player: Player): boolean
@@ -574,7 +732,7 @@ function StandPowers.stopPhantom(player: Player)
 	local data = phantoms[player]
 	if not data then return end
 	phantoms[player] = nil
-	if data.loop then data.loop:Disconnect() end
+	if data.mirror then data.mirror.stop() end
 	local char = player.Character
 	if char then char:RemoveTag("KCPhantom") end
 	-- la barra vuelve a su valor real (solo se deshace lo fantaseado)
@@ -639,12 +797,22 @@ local history: { { t: number, players: { [Player]: any }, objects: { [BasePart]:
 local objectFirstSeen = setmetatable({}, { __mode = "k" }) -- [BasePart] = os.clock() de su primera aparicion
 local historyMax = math.ceil(10 / HISTORY_TICK)
 
+local cooldownModuleCache = nil
 local function cooldownModule()
-	local ok, mod = pcall(function()
-		return require(ServerScriptService:WaitForChild("Server"):WaitForChild("modules"):WaitForChild("cooldowns"))
-	end)
-	if ok then return mod end
-	return nil
+	-- [S61 · FIX] La ruta REAL del juego es ServerScriptService.modules (asi lo
+	-- requiren dante/amy/blaze); el WaitForChild anterior se quedaba colgado
+	-- para siempre y el rebobinado se paraba en seco. Aqui nunca se bloquea.
+	if cooldownModuleCache ~= nil then return cooldownModuleCache end
+	local inst = ServerScriptService:FindFirstChild("modules")
+	if not inst then
+		local serverFolder = ServerScriptService:FindFirstChild("Server")
+		inst = serverFolder and serverFolder:FindFirstChild("modules") or nil
+	end
+	local mod = inst and inst:FindFirstChild("cooldowns") or nil
+	if not mod then return nil end
+	local ok, result = pcall(function() return require(mod) end)
+	cooldownModuleCache = ok and result or nil
+	return cooldownModuleCache
 end
 
 local function snapshotCooldowns(player: Player): { [string]: number }

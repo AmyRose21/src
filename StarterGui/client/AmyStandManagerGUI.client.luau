@@ -637,9 +637,12 @@ task.spawn(function()
 		task.wait(0.5)
 		if mainFrame.Visible then
 			refreshStandCards()
+			-- [S61] El boton de retroceso aparece con la ventana del stand GER
+			-- activa O siendo Amy Prime (su GER propio), que es quien lo pide.
 			local char = LocalPlayer.Character
 			local activeGer = char and char:GetAttribute("GER_Active") == true and LocalPlayer:GetAttribute("HasStand") == "GER"
-			gerRewindBtn.Visible = activeGer == true
+			local isPrime = char and (char:GetAttribute("IsAmyPrime") == true or LocalPlayer:GetAttribute("GlobalAmyPrime") == true)
+			gerRewindBtn.Visible = activeGer == true or isPrime == true
 			local myStand = LocalPlayer:GetAttribute("HasStand")
 			if myStand then
 				local cd = ReplicatedStorage:GetAttribute("StandCD_" .. myStand) or 0

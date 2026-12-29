@@ -1,16 +1,33 @@
 --!nonstrict
--- [SESION 54 · DANTE PARTE 2 · S55 LMS] Server/game/abilities/dante.luau ==
+-- [SESION 58 · DANTE · S58] Server/game/abilities/dante.luau ==================
 -- Port de los 2 movimientos de Dante (PursuitCore, dump nucleo.rar:
 -- StarterGui/CharacterMovesets/Users/Dante/Quick Swing.luau + Wingbeat/init.luau)
--- sobre los SISTEMAS PROPIOS del TD. Misma logica y valores que el original;
+-- sobre los SISTEMAS PROPIOS del TD.
 --
--- [S55 · PASIVA LMS (BUFF)] La ficha original de Dante dice: "LMS Ability ·
--- Passive · During Last Man Standing, all stuns Dante inflicts last twice as
--- long". En el TD "Last Man Standing" es el modo LMS del juego (queda UN
--- superviviente vivo y el LMS esta activado). Buff pedido por la duena:
--- durante el LMS los stuns de Dante duran mas -> Golpe Rapido 2.5 s y
--- Golpe de Alas 4.5 s (tabla LMS_STUN de abajo: edita ahi los valores).
--- Fuera del LMS los stuns duran lo del original (1 s / 1.5 s).
+-- [S58 · CAMBIOS PEDIDOS POR LA DUENA] (edita las tablas de abajo para ajustar)
+--   1. DANO: los ataques de Dante ahora si hacen dano al EXE.
+--        Golpe Rapido [E]  : 13..35 segun la distancia (pegado = 35, a 8 studs
+--                            o mas = 13). En LMS: 40 fijo.
+--        Golpe de Alas [Q] : 21..47 segun la distancia recorrida en el vuelo
+--                            (60 studs = maximo) y la altura sobre la victima
+--                            (8 studs = maximo; ambos valen el 50%). En LMS:
+--                            40..85 con la misma cuenta.
+--      El dano entra por stunning.ApplyStun con un NUMERO (misma cadena que el
+--      resto del juego: evasion -> escudo -> vida temporal -> vida, y el
+--      espejo en el senuelo). El iframe del EXE lo bloquea igual que antes.
+--   2. PASIVA DE VELOCIDAD: +5% al correr (31.5) y +10% en LMS (33) usando el
+--      sistema speedsBoosts del TD (tags "dantePassive" / "dantePassiveLMS";
+--      las entradas estan en StarterGui > client > dataStorage y el tag esta
+--      registrado en animator/movement.luau). El WalkSpeed no se toca a mano.
+--   3. COOLDOWNS: Golpe Rapido -30% (22 -> 15.4), Golpe de Alas -25%
+--      (30 -> 22.5; golpe 20 -> 15). Si el Golpe de Alas acierta devuelve el
+--      25% del cooldown (15 -> 11.25) con el mismo metodo que la cancelacion.
+--   4. PUNTERIA: dura 3 s mas antes de cancelarse sola (3.5 -> 6.5 s).
+--   5. REBOTE: el cliente rebota al instante al tocar a una victima (antes
+--      esperaba la respuesta del servidor y ya habia aterrizado). El servidor
+--      valida el golpe; si lo rechaza manda "danteWingbeatMiss".
+--
+-- Historial: S54 port inicial; S55 pasiva LMS (stuns 2.5 s / 4.5 s).
 -- rutas traducidas: Stats/Cooldowns del rig -> cooldowns del TD,
 -- DamageModule.Stun -> stunning.ApplyStun, MightAswellJump -> remote
 -- "abilities", LocalHitbox -> deteccion del cliente validada aqui (patron hitReg).
@@ -18,15 +35,15 @@
 -- ESQUEMA DE MENSAJES (remote "abilities", dispatcher abilities/init.luau):
 --   CLIENTE -> SERVIDOR
 --     danteQuickSwing       (swingNumber)             pulsar E (1|2)
---     danteQuickSwingHit    (targetModel, clientDist) caja 4x5x6 @(0,0,-2)
+--     danteQuickSwingHit    (targetModel, clientDist) caja 4x5x6 @(0,0,-2) o arma ("weapon")
 --     danteWingbeatStart    ()                        pulsar Q (empieza la punteria)
 --     danteWingbeatJump     (confirmed, reason)       fin de la punteria (false,"Cancel")
---     danteWingbeatHit      (targetModel, clientDist) caja 7.5x7x7.5 @(0,-0.5,0)
+--     danteWingbeatHit      (targetModel, clientDist) caja 11.25x10.5x11.25 @(0,-0.5,0)
 --     danteWingbeatLand     ()                        el vuelo termino (aterrizo)
 --   SERVIDOR -> CLIENTE (abilitiesRemote:FireClient)
---     danteWingbeatHit      (victimPos)  golpe validado -> rebote + giro a la victima
---                                       (se envia al ATACANTE, como el original)
---     danteWingbeatEnd      ()           el servidor corto la rafaga (stun/muerte/limite)
+--     danteWingbeatHit      (victimPos)  golpe validado (eco: el cliente ya reboto)
+--     danteWingbeatMiss     ()           [S58] golpe rechazado: se puede volver a reportar
+--     danteWingbeatEnd      (how)        el servidor corto la rafaga (stun/muerte/limite)
 --
 -- DICCIONARIO PursuitCore -> TD (por si hay que tocar esto otra vez):
 --   Stats.IFrames.Value = X        -> tags "iframes"+"invincibility" (lo que leen
@@ -42,10 +59,7 @@
 --                                     vivo con el LMS activado (S55)
 --   Sprinting / CanSprintToggle    -> stats.canRun (servidor + cliente)
 --   Humanoid.JumpPower = 0 (puneria)-> lo hace el CLIENTE con stats.canJump=false
---   DamageModule.Stun(v,d,kb,pos)   -> stunning.ApplyStun(v, d, char, kb, "DanteStun")
---                                     (clave registrada a 0 daño en
---                                     stunning.DAMAGE_VALUES: el stun original no
---                                     quita vida, ni al EXE ni a su senuelo)
+--   DamageModule.Stun(v,d,kb,pos)   -> stunning.ApplyStun(v, d, char, kb, DANO numerico)
 --   AddStatusEffectIndicator        -> el TD no tiene UI de estados: el icono de la
 --                                     habilidad se marca "active" mientras dura
 --   AwardPointsAndXP                -> no existe en el TD (omitido)
@@ -57,6 +71,7 @@ local dante = {}
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
@@ -72,24 +87,31 @@ local isStudio = RunService:IsStudio()
 local stunning = require(serverGameFolder:FindFirstChild("stunning"))
 local cooldowns = require(modules:FindFirstChild("cooldowns"))
 local guiModule = require(serverGameFolder:FindFirstChild("gui"))
+local replication = require(serverGameFolder:FindFirstChild("replication"))
 local abilitiesRemote = ReplicatedStorage:WaitForChild("remotes"):WaitForChild("abilities")
 
-local BUILD = "S55"
+local BUILD = "S58"
 
--- // CONSTANTES (fieles al dump) //
+-- // CONSTANTES //
 local QS_CD = "danteQuickSwingCooldown"
 local WB_CD = "danteWingbeatCooldown"
 
+-- [S58] Reduccion de cooldowns pedida por la duena: -30% Golpe Rapido, -25% Golpe de Alas.
+local QS_CD_SCALE = 0.70
+local WB_CD_SCALE = 0.75
+
 local COOLDOWNS = {
-	QUICK_SWING = 22,          -- original: 22 al usar
-	QUICK_SWING_SUPPORT = 11,  -- original: cooldown /= 2 al golpear la faccion secundaria
-	QUICK_SWING_LOCK = 4,      -- original: durante el vuelo, cd de Quick Swing >= 4
-	WINGBEAT_START = 30,       -- original: 30 al pulsar
-	WINGBEAT_CANCEL = 10,       -- original: 10 si la punteria se cancela
-	WINGBEAT_JUMP = 30,         -- original: 30 otra vez al saltar
-	WINGBEAT_HIT = 20,          -- original: 20 al golpear
-	WINGBEAT_HIT_SUPPORT = 10,  -- original: 20 / 2
+	QUICK_SWING = 22 * QS_CD_SCALE,          -- 15.4 (original: 22 al usar)
+	QUICK_SWING_SUPPORT = 11 * QS_CD_SCALE, -- 7.7 (original: 22 / 2 al golpear a la faccion secundaria)
+	QUICK_SWING_LOCK = 4,                    -- original: durante el vuelo, cd de Quick Swing >= 4
+	WINGBEAT_START = 30 * WB_CD_SCALE,       -- 22.5 (original: 30 al pulsar)
+	WINGBEAT_CANCEL = 10 * WB_CD_SCALE,      -- 7.5 (original: 10 si la punteria se cancela)
+	WINGBEAT_JUMP = 30 * WB_CD_SCALE,        -- 22.5 (original: 30 otra vez al saltar)
+	WINGBEAT_HIT = 20 * WB_CD_SCALE,         -- 15 (original: 20 al golpear)
+	WINGBEAT_HIT_SUPPORT = 10 * WB_CD_SCALE, -- 7.5 (original: 20 / 2)
 }
+-- [S58] Devolucion al acertar el Golpe de Alas: 25% del cooldown de golpe.
+local WINGBEAT_HIT_REFUND = 0.25
 
 -- [S55] STUNS EN LAST MAN STANDING (buff de la pasiva LMS de Dante).
 -- Se aplican cuando isLastManStanding() es true; fuera del LMS mandan
@@ -106,7 +128,12 @@ local QUICK_SWING = {
 	RANGE = 15,       -- validacion servidor (HRP a HRP): la caja llega ~5 al frente + margen
 	CONE_DOT = -0.35, -- validacion servidor: victima delante (cono <= ~110 grados)
 	HIT_WINDOW = 0.4, -- tiempo en el que el cliente puede reportar el golpe
+	-- [S58] DANO: 35 pegado a Dante, 13 a DAMAGE_FAR studs o mas (lineal entre medias)
+	DAMAGE_MIN = 13,
+	DAMAGE_MAX = 35,
+	DAMAGE_FAR = 8,
 }
+local LMS_QUICK_SWING_DAMAGE = 40 -- [S58] en LMS el Golpe Rapido hace 40 fijo
 
 local WINGBEAT = {
 	JUMP_DELAY = 0.2,     -- original: task.wait(0.2) antes de los hitbox
@@ -114,9 +141,24 @@ local WINGBEAT = {
 	IFRAME_REFRESH = 0.5, -- original: IFrames = 0.5 refrescado en cada vuelta
 	IFRAME_TICK = 0.1,
 	MAX_FLIGHT = 5,       -- red de seguridad: el salto del original dura ~1 s
-	AIM_TIMEOUT = 3.5,     -- original: 666 frames de punteria (~2.8 s) + margen
-	HIT_RANGE = 20,        -- validacion servidor (HRP a HRP) de la caja 7.5x7x7.5
+	AIM_TIMEOUT = 6.5,     -- [S58] original 666 frames (~2.8 s) + margen; la duena pidio +3 s
+	HIT_RANGE = 20,        -- validacion servidor (HRP a HRP) de la caja 11.25x10.5x11.25
+	-- [S58] DANO: 21..47. La mitad sube con la distancia recorrida en el vuelo
+	-- (DIST_FULL studs = maximo) y la otra mitad con la altura de Dante sobre la
+	-- victima al golpear (HEIGHT_FULL studs = maximo).
+	DAMAGE_MIN = 21,
+	DAMAGE_MAX = 47,
+	DIST_FULL = 60,
+	HEIGHT_FULL = 8,
 }
+local LMS_WINGBEAT_DAMAGE = { MIN = 40, MAX = 85 } -- [S58] en LMS: 40..85 (misma cuenta)
+
+-- [S58] PASIVA DE VELOCIDAD (sistema speedsBoosts del TD; no se toca el WalkSpeed).
+-- Las entradas {velocidad, tag} viven en StarterGui > client > dataStorage
+-- (speedsBoosts.dantePassiveRunningSpeed = 31.5 / dantePassiveLMSRunningSpeed = 33).
+local PASSIVE_TAG = "dantePassive"       -- +5% al correr, siempre que sea Dante
+local PASSIVE_LMS_TAG = "dantePassiveLMS" -- +10% al correr en Last Man Standing
+local PASSIVE_TICK = 0.5
 
 local KNOCKBACK = 25           -- original: 25 en ambos golpes
 -- Duracion/potencia del knockback = LinearVelocity "StunVelocity" del original
@@ -125,18 +167,8 @@ local KNOCKBACK = 25           -- original: 25 en ambos golpes
 local KNOCK_POWER = Vector3.new(150000, 0, 150000)
 local KNOCK_DURATION = 1
 
-local DAMAGE_KEY = "DanteStun" -- clave con la que el motor de stuns del TD registra estos golpes
--- [original] el stun de Dante NO hace daño al terminator. Con el EXE jugador el
--- motor ya le da 0 a una clave sin daño; para el SENUELO usa floor(duracion) si
--- la clave no esta en DAMAGE_VALUES (1-3 de vida). Se registra a 0 para que sea
--- igual en ambos casos. (Si algun dia quieres que golpear a un senuelo con
--- Dante quite vida, cambia este 0 por el valor que quieras.)
-if type(stunning.DAMAGE_VALUES) == "table" and stunning.DAMAGE_VALUES[DAMAGE_KEY] == nil then
-	stunning.DAMAGE_VALUES[DAMAGE_KEY] = 0
-end
-
 -- // ESTADO //
-local wingbeatState = {}   -- [Player] = { phase = "aim" | "jump", hitDone, startedAt }
+local wingbeatState = {}   -- [Player] = { phase = "aim" | "jump", hitDone, startedAt, launchPos }
 local swingOpenUntil = {}  -- [Player] = os.clock() hasta el que acepta danteQuickSwingHit
 local iframeWindows = {}   -- [Model]  = { ownedIf, ownedInv, expiresAt }
 
@@ -192,6 +224,35 @@ local function isLastManStanding()
 		return false
 	end
 	return soloSurvivor()
+end
+
+-- [S58] Dano del Golpe Rapido: 35 pegado, 13 a DAMAGE_FAR studs (lineal).
+-- En LMS: 40 fijo.
+local function quickSwingDamage(offset: Vector3): number
+	if isLastManStanding() then
+		return LMS_QUICK_SWING_DAMAGE
+	end
+	local flatDistance = Vector3.new(offset.X, 0, offset.Z).Magnitude
+	local t = math.clamp(flatDistance / QUICK_SWING.DAMAGE_FAR, 0, 1)
+	return math.floor(QUICK_SWING.DAMAGE_MAX - (QUICK_SWING.DAMAGE_MAX - QUICK_SWING.DAMAGE_MIN) * t + 0.5)
+end
+
+-- [S58] Dano del Golpe de Alas: 21..47 (40..85 en LMS). 50% por la distancia
+-- horizontal recorrida desde el despegue hasta el golpe y 50% por la altura de
+-- Dante sobre la victima al golpear.
+local function wingbeatDamage(hrpPosition: Vector3, launchPosition: Vector3?, targetPosition: Vector3): number
+	local flown = 0
+	if launchPosition then
+		flown = Vector3.new(hrpPosition.X - launchPosition.X, 0, hrpPosition.Z - launchPosition.Z).Magnitude
+	end
+	local distanceT = math.clamp(flown / WINGBEAT.DIST_FULL, 0, 1)
+	local heightT = math.clamp((hrpPosition.Y - targetPosition.Y) / WINGBEAT.HEIGHT_FULL, 0, 1)
+	local t = (distanceT + heightT) * 0.5
+	local minDamage, maxDamage = WINGBEAT.DAMAGE_MIN, WINGBEAT.DAMAGE_MAX
+	if isLastManStanding() then
+		minDamage, maxDamage = LMS_WINGBEAT_DAMAGE.MIN, LMS_WINGBEAT_DAMAGE.MAX
+	end
+	return math.floor(minDamage + (maxDamage - minDamage) * t + 0.5)
 end
 
 local function flatUnit(from: Vector3, to: Vector3): Vector3
@@ -303,8 +364,10 @@ local function magentaHighlight(character)
 	end)
 end
 
--- Aturde a la victima con el motor del TD. Devuelve true si el stun entro.
-local function stunTarget(character, targetModel, targetHrp, stunTime, origin)
+-- Aturde (y ahora tambien DANa) a la victima con el motor del TD. El dano va
+-- como NUMERO en el 5o argumento de ApplyStun: la cadena evasion -> escudo ->
+-- vida temporal -> vida es la del juego. Devuelve true si el golpe entro.
+local function stunTarget(character, targetModel, targetHrp, stunTime, origin, damage)
 	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
 	local dir = flatUnit(origin, targetHrp.Position)
 	if dir.Magnitude < 0.01 then
@@ -317,9 +380,61 @@ local function stunTarget(character, targetModel, targetHrp, stunTime, origin)
 		duration = KNOCK_DURATION,
 		power = KNOCK_POWER,
 	}
-	local applied = stunning.ApplyStun(targetPlayer or targetModel, stunTime, character, knockbackInfo, DAMAGE_KEY)
-	return applied == true
+	local applied = stunning.ApplyStun(targetPlayer or targetModel, stunTime, character, knockbackInfo, damage)
+	if applied ~= true then
+		return false -- iframe del EXE / evasion / counter: el golpe pasa de largo
+	end
+	if damage and damage > 0 then
+		-- particulas de impacto (ApplyStun solo las lanza con una CLAVE de texto)
+		pcall(function()
+			replication.handleReplication(nil, "regularHitParticles", targetModel)
+		end)
+	end
+	return true
 end
+
+-- [S58] PASIVA DE VELOCIDAD ---------------------------------------------------
+-- Los tags los pone el SERVIDOR (se replican al cliente, donde el guardia de
+-- speedBoosts los lee y sube runningSpeed a 31.5 / 33).
+local function clearPassiveTags(character)
+	if character:HasTag(PASSIVE_TAG) then character:RemoveTag(PASSIVE_TAG) end
+	if character:HasTag(PASSIVE_LMS_TAG) then character:RemoveTag(PASSIVE_LMS_TAG) end
+end
+
+local function refreshPassiveLmsTag()
+	local lms = isLastManStanding()
+	for _, character in ipairs(CollectionService:GetTagged(PASSIVE_TAG)) do
+		if character:IsA("Model") and character.Parent then
+			if lms then
+				if not character:HasTag(PASSIVE_LMS_TAG) then character:AddTag(PASSIVE_LMS_TAG) end
+			elseif character:HasTag(PASSIVE_LMS_TAG) then
+				character:RemoveTag(PASSIVE_LMS_TAG)
+			end
+		end
+	end
+end
+
+local function grantPassiveTag(character)
+	if character:IsA("Model") and not character:HasTag(PASSIVE_TAG) then
+		character:AddTag(PASSIVE_TAG)
+	end
+end
+
+CollectionService:GetInstanceAddedSignal("dante"):Connect(grantPassiveTag)
+CollectionService:GetInstanceRemovedSignal("dante"):Connect(function(character)
+	-- ya no es Dante (re-morph, muerte que limpia tags): la pasiva se va con el
+	clearPassiveTags(character)
+end)
+for _, character in ipairs(CollectionService:GetTagged("dante")) do
+	grantPassiveTag(character) -- personajes que ya eran Dante al cargar el modulo
+end
+refreshPassiveLmsTag()
+task.spawn(function()
+	while true do
+		task.wait(PASSIVE_TICK)
+		refreshPassiveLmsTag()
+	end
+end)
 
 -- // FIN DE WINGBEAT //
 local function finishWingbeat(player, how)
@@ -373,7 +488,7 @@ function dante.quickSwing(player, swingNumber)
 	end)
 end
 
--- Reporte del cliente (caja 4x5x6 delante). Valida y aturde.
+-- Reporte del cliente (caja 4x5x6 delante). Valida, aturde y dana.
 -- [S55 · compatible con ARMA-HITBOX] El cliente del otro chat (FIX 5) puede
 -- informar un golpe con el ARMA (quickSwingHit(target, "weapon")): ese
 -- informe se libera del CONO del cuerpo (la hoja barre mas de 110 grados y
@@ -404,7 +519,8 @@ function dante.quickSwingHit(player, targetModel, source)
 	swingOpenUntil[player] = nil
 
 	local stunTime = isLastManStanding() and LMS_STUN.QUICK_SWING or QUICK_SWING.STUN -- [S55] LMS
-	local applied = stunTarget(character, targetChar, targetHrp, stunTime, hrp.Position)
+	local damage = quickSwingDamage(offset) -- [S58]
+	local applied = stunTarget(character, targetChar, targetHrp, stunTime, hrp.Position, damage)
 	if not applied then return end -- iframe del EXE / counter: el golpe pasa de largo
 
 	playRigSound(character, "Hit")
@@ -424,7 +540,7 @@ function dante.wingbeatStart(player)
 	if isFrozen(character) then return end
 	if cooldowns.isOnCooldown(player, WB_CD) then return end
 
-	local state = { phase = "aim", hitDone = false, startedAt = os.clock() }
+	local state = { phase = "aim", hitDone = false, startedAt = os.clock(), launchPos = nil }
 	wingbeatState[player] = state
 
 	playRigSound(character, "Indicator")
@@ -433,7 +549,7 @@ function dante.wingbeatStart(player)
 	-- Sprinting=false + CanSprintToggle=false (servidor; se replica al cliente)
 	guiModule.changePlayerStats(player, { canRun = false })
 
-	-- vigilancia de la punteria: stun/muerte o cliente mudo -> cancelar (cd 10)
+	-- vigilancia de la punteria: stun/muerte o cliente mudo -> cancelar (cd 7.5)
 	task.spawn(function()
 		while wingbeatState[player] == state and state.phase == "aim" do
 			task.wait(0.1)
@@ -451,7 +567,7 @@ end
 function dante.wingbeatJump(player, confirmed, reason)
 	local state = wingbeatState[player]
 	if not state or state.phase ~= "aim" then return end
-	local character = getDanteCharacter(player)
+	local character, hrp = getDanteCharacter(player)
 
 	if not character or confirmed ~= true or reason == "Cancel" or isFrozen(character) then
 		cooldowns.createCooldown(player, WB_CD, COOLDOWNS.WINGBEAT_CANCEL)
@@ -461,6 +577,7 @@ function dante.wingbeatJump(player, confirmed, reason)
 
 	state.phase = "jump"
 	state.startedAt = os.clock()
+	state.launchPos = hrp.Position -- [S58] desde donde despega (para el dano por distancia)
 	cooldowns.createCooldown(player, WB_CD, COOLDOWNS.WINGBEAT_JUMP)
 	-- TD: whitelist del anticheat de movimiento + lista de cancelacion del stun
 	if not character:HasTag("flying") then character:AddTag("flying") end
@@ -502,31 +619,48 @@ function dante.wingbeatJump(player, confirmed, reason)
 	end)
 end
 
--- Reporte del cliente (caja 7.5x7x7.5 sobre Dante) durante el vuelo.
+-- Reporte del cliente (caja 11.25x10.5x11.25 sobre Dante) durante el vuelo.
 function dante.wingbeatHit(player, targetModel)
 	local state = wingbeatState[player]
 	if not state or state.phase ~= "jump" or state.hitDone then return end
 	local character, hrp = getDanteCharacter(player)
 	if not character or isFrozen(character) then return end
 	local targetChar, targetHrp = getTargetInfo(targetModel)
-	if not targetChar or targetChar == character then return end
-	if (targetHrp.Position - hrp.Position).Magnitude > WINGBEAT.HIT_RANGE then return end
+	if not targetChar or targetChar == character then
+		-- [S58] objetivo no valido (murio, perdio el tag): el cliente ya reboto,
+		-- que sepa que puede volver a intentarlo
+		abilitiesRemote:FireClient(player, "danteWingbeatMiss")
+		return
+	end
+	if (targetHrp.Position - hrp.Position).Magnitude > WINGBEAT.HIT_RANGE then
+		-- [S58] el cliente ya reboto al detectar la victima: avisar del rechazo
+		abilitiesRemote:FireClient(player, "danteWingbeatMiss")
+		return
+	end
 
 	local stunTime = isLastManStanding() and LMS_STUN.WINGBEAT or WINGBEAT.STUN -- [S55] LMS
 	-- [original] la victima mira al punto hacia donde va Dante (pos + velocidad)
 	local origin = hrp.Position + hrp.AssemblyLinearVelocity
-	local applied = stunTarget(character, targetChar, targetHrp, stunTime, origin)
-	if not applied then return end -- iframe del EXE: Dante sigue volando
+	local damage = wingbeatDamage(hrp.Position, state.launchPos, targetHrp.Position) -- [S58]
+	local applied = stunTarget(character, targetChar, targetHrp, stunTime, origin, damage)
+	if not applied then
+		-- iframe del EXE / evasion: Dante sigue volando y puede volver a reportar
+		abilitiesRemote:FireClient(player, "danteWingbeatMiss")
+		return
+	end
 
 	state.hitDone = true
 	playRigSound(character, "Hit")
 	playRigSound(character, "shriek")
 	pulseWeaponFx(character, 0.1)
-	cooldowns.createCooldown(player, WB_CD,
-		(isSupportUnit(targetChar) and COOLDOWNS.WINGBEAT_HIT_SUPPORT or COOLDOWNS.WINGBEAT_HIT))
+	-- [S58] cooldown de golpe con la devolucion del 25% (mismo metodo que la
+	-- cancelacion: createCooldown reescribe el valor que ya esta contando)
+	local hitCooldown = (isSupportUnit(targetChar) and COOLDOWNS.WINGBEAT_HIT_SUPPORT or COOLDOWNS.WINGBEAT_HIT)
+	cooldowns.createCooldown(player, WB_CD, hitCooldown * (1 - WINGBEAT_HIT_REFUND))
 
 	-- [original] MightAswellJump:FireClient(atacante, modeloVictima): rebote +
-	-- giro hacia la victima en el cliente del ATACANTE
+	-- giro hacia la victima en el cliente del ATACANTE ([S58] el cliente ya
+	-- reboto; este eco solo confirma)
 	abilitiesRemote:FireClient(player, "danteWingbeatHit", targetHrp.Position)
 	-- cierra el vuelo (Quick Swing a 0 por golpe conectado)
 	finishWingbeat(player, "hit")
@@ -545,8 +679,9 @@ Players.PlayerRemoving:Connect(function(player)
 	swingOpenUntil[player] = nil
 	if player.Character then
 		releaseIframes(player.Character)
+		clearPassiveTags(player.Character)
 	end
 end)
 
-print("[DANTE-ABILITIES-SV] " .. BUILD .. " Modulo de habilidades de Dante (Quick Swing + Wingbeat + pasiva LMS: stuns " .. tostring(LMS_STUN.QUICK_SWING) .. " s / " .. tostring(LMS_STUN.WINGBEAT) .. " s en Last Man Standing) cargado en ServerScriptService > game > abilities > dante.")
+print("[DANTE-ABILITIES-SV] " .. BUILD .. " Modulo de habilidades de Dante (Quick Swing + Wingbeat; dano " .. QUICK_SWING.DAMAGE_MIN .. "-" .. QUICK_SWING.DAMAGE_MAX .. " / " .. WINGBEAT.DAMAGE_MIN .. "-" .. WINGBEAT.DAMAGE_MAX .. ", LMS " .. LMS_QUICK_SWING_DAMAGE .. " / " .. LMS_WINGBEAT_DAMAGE.MIN .. "-" .. LMS_WINGBEAT_DAMAGE.MAX .. "; pasiva de velocidad; stuns LMS " .. tostring(LMS_STUN.QUICK_SWING) .. " s / " .. tostring(LMS_STUN.WINGBEAT) .. " s) cargado en ServerScriptService > game > abilities > dante.")
 return dante

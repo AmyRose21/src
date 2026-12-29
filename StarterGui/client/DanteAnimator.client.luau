@@ -123,6 +123,29 @@
 --      avisa UNA vez y el cuerpo sigue animando (como en el S54). Un error
 --   "cosmetico" nunca debe dejar a Dante sin animaciones.
 --
+-- [S58 · ANIMACIONES DE HABILIDAD POR TAGS (arreglo definitivo pedido por la
+-- duena)] Las animaciones del Golpe de Alas ya no se piden por el atributo
+-- DanteAnimOverride: son TAGS de CollectionService sobre el rig visible.
+-- Mientras una tag exista, su animacion se MANTIENE; en cuanto se quita, se
+-- suelta. Asi la animacion vive seguro hasta que se cumple el requisito
+-- (tocar el suelo, morir, quedar aturdido...), que es cuando la habilidad
+-- quita la tag:
+--     DanteAnimPreparar -> wingbeatPrepare  pose de 1 fotograma EN BUCLE
+--     DanteAnimLanzar   -> wingbeatLeap     un solo pase (como el original)
+--     DanteAnimHit      -> wingbeatHit      pose EN BUCLE hasta tocar el suelo
+--   Reglas:
+--   1. Una tag puesta = la capa de habilidad suena ENCIMA de la locomocion
+--      (Action2). Las poses de 1 fotograma se aferran con el bucle del motor
+--      (track.Looped = true en su pista exclusiva; la documentacion oficial
+--      lista AnimationTrack.Looped como ReadWrite) y ademas se re-lanzan cada
+--      frame si el motor terminara la pista. Nunca dependen de Length.
+--   2. Muerte / downed / stun / agarre cortan la capa EN ESE FRAME; si el
+--      cuerpo se recupera y la tag sigue puesta, la capa vuelve sola.
+--   3. Si hay varias tags manda: golpe > lanzar > preparar.
+--   4. El atributo DanteAnimOverride sigue aceptado como respaldo (un modulo
+--      viejo), pero las tags mandan sobre el.
+--   5. rig.DanteAnimState (panel F8) muestra la animacion que SUENA de verdad.
+--
 -- VALIDACION (estados NORMALES): cada estado usa el primer candidato cuya
 -- pista carga. Las ids de OTRO dueño "cargan" pero quedan en Length 0 -> se
 -- re-evalua a los ~2.5s y ~6s y se cambia al siguiente candidato vivo (cambio
@@ -138,7 +161,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S57"
+local BUILD = "S58"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[DANTE-ANIMATOR]"
 
@@ -192,6 +215,16 @@ local ABILITY_POSE_HOLD = {
         wingbeatPrepare = true,
         wingbeatHit = true,
 }
+
+-- [S58] TAGS de animacion (CollectionService) sobre el rig -> estado de
+-- habilidad. Mientras la tag exista la animacion se mantiene (ver cabecera).
+local ABILITY_TAGS = {
+        DanteAnimPreparar = "wingbeatPrepare",
+        DanteAnimLanzar = "wingbeatLeap",
+        DanteAnimHit = "wingbeatHit",
+}
+-- Si hay varias tags a la vez, manda la primera de esta lista.
+local ABILITY_TAG_ORDER = { "wingbeatHit", "wingbeatLeap", "wingbeatPrepare" }
 
 -- Estados que este animador maneja (y su hermano si ningun candidato vive).
 -- [S50] no existe "sprintJump": TODO salto usa "jump"; "fall" solo caidas.
@@ -715,6 +748,17 @@ local function stopOverrideLayer(session, fade)
         end
 end
 
+-- [S58] muerte / downed / stun / agarre cortan la capa de habilidad. Se
+-- recuerda el corte (layerPreempted) para reponer la capa en el heartbeat si
+-- el cuerpo se recupera y la tag (o el atributo) sigue pedida.
+local function cutAbilityLayer(session)
+        session.override = nil
+        session.overrideRequested = nil
+        session.layerPreempted = true
+        stopOverrideLayer(session, 0.1)
+        updateAnimStateAttribute(session)
+end
+
 local function startOverrideLayer(session, requested: string)
         stopOverrideLayer(session, 0.1)
         local t = session.tracks[requested]
@@ -860,7 +904,10 @@ local function computeState(session): string
         end
 
         if humanoid.MoveDirection.Magnitude > 0.1 then
+                -- [S58] con canRun=false el TD camina (aunque isRunning siga true, p. ej.
+                -- durante la punteria del Golpe de Alas): el cuerpo no puede "correr"
                 local isRunning = session.statsGui ~= nil and session.statsGui:GetAttribute("isRunning") == true
+                        and session.statsGui:GetAttribute("canRun") ~= false
                 if isRunning then
                         return "run"
                 end
@@ -948,14 +995,29 @@ RunService.Heartbeat:Connect(function(deltaTime)
                 -- de 0.1 s): si el cuerpo pasa a muerte / downed / stun / agarre,
                 -- la capa se corta en ese frame (misma prioridad que su animacion:
                 -- no deben mezclarse).
+                -- [S55] red de la capa de habilidad, CADA FRAME (no solo al tick
+                -- de 0.1 s): si el cuerpo pasa a muerte / downed / stun / agarre,
+                -- la capa se corta en ese frame (misma prioridad que su animacion:
+                -- no deben mezclarse). [S58] se recuerda el corte para reponer la
+                -- capa si el cuerpo se recupera y la tag sigue puesta.
                 if session.override and session.overrideTrack then
                         local okState, physical = pcall(computeState, session)
                         if okState and physical and PREEMPT_STATES[physical] then
-                                session.override = nil
-                                session.overrideRequested = nil
-                                stopOverrideLayer(session, 0.1)
+                                cutAbilityLayer(session)
                                 setBaseState(session, physical)
                         end
+                end
+
+                -- [S58] red por frame de la capa de habilidad: una pose
+                -- SOSTENIDA (preparar / golpe) cuya pista se detuvo (asset sin
+                -- bucle propio, o de un fotograma que el motor termina en el
+                -- acto) se vuelve a lanzar sin fundido mientras su tag exista
+                -- (o el atributo de respaldo). Si el asset trae bucle, la pista
+                -- nunca se detiene sola y esto no dispara. El LANZAMIENTO no
+                -- entra aqui: se reproduce una vez, como en el original.
+                if session.overrideTrack and ABILITY_POSE_HOLD[session.override or ""]
+                        and not session.overrideTrack.IsPlaying then
+                        session.overrideTrack:Play(0)
                 end
 
                 session.accumulator += deltaTime
@@ -1003,24 +1065,26 @@ RunService.Heartbeat:Connect(function(deltaTime)
                 local ok, stateName = pcall(computeState, session)
                 if ok and stateName then
                         -- [S55] muerte / downed / stun / agarre cortan la capa de
-                        -- habilidad (el modulo tambien la quita con cancelWingbeat;
-                        -- esto es la red de seguridad del animador)
+                        -- habilidad (el modulo tambien la quita al cancelar la
+                        -- habilidad; esto es la red de seguridad del animador)
                         if session.override and PREEMPT_STATES[stateName] then
-                                session.override = nil
-                                session.overrideRequested = nil
-                                stopOverrideLayer(session, 0.1)
+                                cutAbilityLayer(session)
                         end
                         setBaseState(session, stateName)
                 end
 
-                -- [S55] estado de habilidad SOSTENIDO (preparar / saltar / golpe)
-                -- cuya pista se detuvo (asset sin bucle propio, o de un fotograma
-                -- que el motor termina en el acto): se vuelve a lanzar sin fundido
-                -- mientras dure el override. Si el asset trae bucle, la pista
-                -- nunca se detiene sola y esto no dispara.
-                if session.overrideTrack and ABILITY_POSE_HOLD[session.overrideRequested or ""]
-                        and not session.overrideTrack.IsPlaying then
-                        session.overrideTrack:Play(0)
+                -- [S58] la tag sigue puesta y el cuerpo ya NO esta en muerte /
+                -- downed / stun / agarre: la capa vuelve (solo si el corte lo
+                -- hizo la muerte/downed/stun/agarre, no el fin natural del pase)
+                if session.layerPreempted and not PREEMPT_STATES[session.baseState or ""] then
+                        session.layerPreempted = false
+                        local requested = session.tagRequested or session.attrRequested
+                        if requested then
+                                startOverrideLayer(session, requested)
+                                session.overrideRequested = requested
+                                session.override = session.overrideTrack and requested or nil
+                                updateAnimStateAttribute(session)
+                        end
                 end
         end
 end)
@@ -1055,50 +1119,19 @@ local function playOverlay(session, name: string)
         end)
 end
 
--- rig.DanteAnimOverride = estado de habilidad | nil
-local function onOverrideAttribute(session, name: any)
-        if name == nil or name == "" then
+-- [S58] Pone en marcha (o detiene) la capa de habilidad PEDIDA: la de la
+-- tag en curso o, si no hay ninguna, la del atributo de respaldo.
+local function applyOverrideRequest(session, requested: string?)
+        session.overrideRequested = requested
+        session.layerPreempted = false
+        if not requested then
                 -- [S55] la capa se detiene con un fundido y la base (que nunca
                 -- se detuvo) queda a la vista: no hay nada que restaurar
                 session.override = nil
-                session.overrideRequested = nil
                 stopOverrideLayer(session, 0.15)
                 updateAnimStateAttribute(session)
                 return
         end
-        local requested = tostring(name)
-        if not ABILITY_STATE_SET[requested] then
-                warn(PREFIX .. " estado de habilidad desconocido '" .. requested .. "': se ignora.")
-                return
-        end
-        local t = session.tracks[requested]
-        if not t then
-                -- [S55] sin pista propia (LoadAnimation fallo): la locomocion sigue
-                -- sonando debajo y se avisa UNA vez por estado y sesion
-                session.missingWarned = session.missingWarned or {}
-                if not session.missingWarned[requested] then
-                        session.missingWarned[requested] = true
-                        warn(string.format(
-                                "%s La animacion de '%s' no tiene pista (id ausente o no cargable). Mientras tanto el cuerpo sigue con su animacion normal. Revisa su id en dataStorage.animations.dante.",
-                                PREFIX,
-                                requested
-                        ))
-                end
-        elseif t.Length == 0 then
-                -- [S55] informativo, UNA vez por estado y sesion: 0 s = pose de un
-                -- fotograma (lo normal en preparar / golpe) o contenido descargandose.
-                -- En ambos casos la pista suena como capa encima de la base.
-                session.zeroNoted = session.zeroNoted or {}
-                if not session.zeroNoted[requested] then
-                        session.zeroNoted[requested] = true
-                        print(string.format(
-                                "%s '%s': la animacion reporta 0 s (pose de 1 fotograma o descarga en curso): se muestra como capa sobre la locomocion.",
-                                PREFIX,
-                                requested
-                        ))
-                end
-        end
-        session.overrideRequested = requested
         stopOverlay(session) -- la capa de cuerpo completo sustituye al tajo
         startOverrideLayer(session, requested)
         -- [S57] solo cuenta como capa activa la que SUENA de verdad: sin pista
@@ -1107,7 +1140,72 @@ local function onOverrideAttribute(session, name: any)
         -- muestra la verdad. Antes el panel decia "wingbeatPrepare" con el
         -- cuerpo en parada.
         session.override = session.overrideTrack and requested or nil
+        -- [S58] pedida con el cuerpo en muerte/downed/stun/agarre: queda
+        -- pendiente y el heartbeat la pone en marcha cuando el cuerpo se recupere
+        if not session.overrideTrack and PREEMPT_STATES[session.baseState or ""] then
+                session.layerPreempted = true
+        end
         updateAnimStateAttribute(session)
+end
+
+-- [S58] recorre las tags de animacion presentes en el rig y pide la de mayor
+-- prioridad (golpe > lanzar > preparar); si no queda ninguna, respeta el
+-- atributo de respaldo (DanteAnimOverride).
+local function refreshTagOverride(session)
+        local requested = nil
+        for _, state in ipairs(ABILITY_TAG_ORDER) do
+                if session.tagHeld[state] then
+                        requested = state
+                        break
+                end
+        end
+        session.tagRequested = requested
+        applyOverrideRequest(session, requested or session.attrRequested)
+end
+
+-- rig.DanteAnimOverride = estado de habilidad | nil
+-- [S58] RESPALDO: las tags (DanteAnim*) mandan sobre este atributo; solo se
+-- aplica cuando no hay ninguna tag puesta.
+local function onOverrideAttribute(session, name: any)
+        local requested = if (name == nil or name == "" or name == false) then nil else tostring(name)
+        if requested and not ABILITY_STATE_SET[requested] then
+                warn(PREFIX .. " estado de habilidad desconocido '" .. requested .. "': se ignora.")
+                return
+        end
+        if requested then
+                local t = session.tracks[requested]
+                if not t then
+                        -- [S55] sin pista propia (LoadAnimation fallo): la locomocion sigue
+                        -- sonando debajo y se avisa UNA vez por estado y sesion
+                        session.missingWarned = session.missingWarned or {}
+                        if not session.missingWarned[requested] then
+                                session.missingWarned[requested] = true
+                                warn(string.format(
+                                        "%s La animacion de '%s' no tiene pista (id ausente o no cargable). Mientras tanto el cuerpo sigue con su animacion normal. Revisa su id en dataStorage.animations.dante.",
+                                        PREFIX,
+                                        requested
+                                ))
+                        end
+                elseif t.Length == 0 then
+                        -- [S55] informativo, UNA vez por estado y sesion: 0 s = pose de un
+                        -- fotograma (lo normal en preparar / golpe) o contenido descargandose.
+                        -- En ambos casos la pista suena como capa encima de la base.
+                        session.zeroNoted = session.zeroNoted or {}
+                        if not session.zeroNoted[requested] then
+                                session.zeroNoted[requested] = true
+                                print(string.format(
+                                        "%s '%s': la animacion reporta 0 s (pose de 1 fotograma o descarga en curso): se muestra como capa sobre la locomocion.",
+                                        PREFIX,
+                                        requested
+                                ))
+                        end
+                end
+        end
+        session.attrRequested = requested
+        if session.tagRequested then
+                return -- [S58] hay una tag de animacion puesta: ella manda
+        end
+        applyOverrideRequest(session, requested)
 end
 
 -- --------------------------------------------------------- ciclo de vida ----
@@ -1145,6 +1243,10 @@ local function stopSession(session)
         stopOverlay(session)
         session.override = nil
         session.overrideRequested = nil
+        session.tagHeld = {} -- [S58]
+        session.tagRequested = nil
+        session.attrRequested = nil
+        session.layerPreempted = false
         sessions[session.rig] = nil
 end
 
@@ -1188,6 +1290,10 @@ local function startSession(rig: Model, label: string)
                 overlayTrack = nil, -- [S54] capa swing1/swing2
                 overlayConn = nil,
                 attrConns = {}, -- [S54] listeners de atributos del rig
+                tagHeld = {}, -- [S58] estados de habilidad cuya tag esta puesta en el rig
+                tagRequested = nil, -- [S58] estado pedido por la tag de mayor prioridad
+                attrRequested = nil, -- [S58] estado pedido por el atributo de respaldo
+                layerPreempted = false, -- [S58] la capa se corto por muerte/downed/stun/agarre
         }
         sessions[rig] = session
 
@@ -1284,6 +1390,27 @@ local function startSession(rig: Model, label: string)
                                 warn(PREFIX .. " error al animar el golpe: " .. tostring(err))
                         end
                 end))
+                -- [S58] TAGS de animacion (abilityBasics/dante/wingbeat -> animador).
+                -- CollectionService emite una señal global por tag: solo se mira
+                -- la instancia que es ESTE rig.
+                for tag, state in pairs(ABILITY_TAGS) do
+                        table.insert(session.attrConns, CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst)
+                                if inst ~= session.rig or not session.alive or not session.ready then
+                                        return
+                                end
+                                session.tagHeld[state] = true
+                                refreshTagOverride(session)
+                        end))
+                        table.insert(session.attrConns, CollectionService:GetInstanceRemovedSignal(tag):Connect(function(inst)
+                                if inst ~= session.rig or not session.alive then
+                                        return
+                                end
+                                session.tagHeld[state] = nil
+                                if session.ready then
+                                        refreshTagOverride(session)
+                                end
+                        end))
+                end
                 refreshProxyMode(session)
                 bindProxyState(session) -- [S50]
 
@@ -1304,6 +1431,17 @@ local function startSession(rig: Model, label: string)
 
                 -- arranque completo: el heartbeat puede animar esta sesion
                 session.ready = true
+
+                -- [S58] tags de animacion puestas ANTES de que la sesion estuviera
+                -- lista (habilidad usada nada mas morphar): se aplican ahora
+                for tag, state in pairs(ABILITY_TAGS) do
+                        if rig:HasTag(tag) then
+                                session.tagHeld[state] = true
+                        end
+                end
+                if next(session.tagHeld) then
+                        refreshTagOverride(session)
+                end
         end)
 end
 
@@ -1395,4 +1533,4 @@ task.spawn(function()
         end
 end)
 
-print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S57] prioridades comparadas por numero (el S56 comparaba enumes y dejaba a Dante sin animar); idle en Core, capas de habilidad en Action2, lanzamiento a un pase como el original.")
+print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S57] prioridades comparadas por numero (el S56 comparaba enumes y dejaba a Dante sin animar); idle en Core, capas de habilidad en Action2, lanzamiento a un pase como el original. [S58] animaciones de habilidad por TAGS (DanteAnimPreparar / DanteAnimLanzar / DanteAnimHit sobre el rig): se mantienen mientras la tag exista.")

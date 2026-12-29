@@ -3,7 +3,29 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 57 — S57: DANTE "STUCK ON SMALL STEPS /
+> Last updated: 2026-12-30 (Session 58 — S58: DANTE BUFF + DAMAGE +
+> ANIMATION TAGS. Owner request (one message, golden rules reconfirmed): (1)
+> animation "definitive fix" with TAGS — preparar / lanzar / hit keep their
+> animation until the tag is removed; (2) Wingbeat must ALWAYS bounce Dante
+> up again when it touches an EXE (it hit but he stayed on the ground) and
+> the hitbox grows +50 %; (3) when the boost hits a wall Dante must fall by
+> gravity instead of staying glued; (4) Dante's attacks now DAMAGE the EXE:
+> Quick Swing 13..35 (40 in LMS), Wingbeat 21..47 by flight distance + height
+> (40..85 in LMS); (5) passive speed +5 % / +10 % in LMS through the TD
+> speedBoost system; (6) Wingbeat must give back the run/walk state it had;
+> (7) Wingbeat impulse grows with the camera aim; cooldowns -30 % / -25 %,
+> Wingbeat refunds 25 % on hit, aim lasts +3 s. ROOT CAUSES: the bounce
+> waited for the server round trip while a ground-level flight lasts only
+> ~0.27 s (scan starts at 0.2 s) → the client had already landed; the
+> BodyVelocity keeps ordering 80 studs/s INTO the wall with MaxForce 50000,
+> the wall friction holds the body; the ability wrote stats.isRunning=false
+> and never restored it; the speedBoost guardian + the movement clamp need
+> the tags/entries (and the clamp must keep working → per-character cap 33).
+> 6 code files; 215 checks on the REAL sources (193 main + 22 passive), each
+> bench fails on the previous code at the exact sites. See §28. NOTE: the
+> parallel chat's S57 animator fix (EnumItem comparison, §27.6) had been
+> overwritten in this cache by the steps S57 — recovered this session.
+> Previous (Session 57, steps): S57: DANTE "STUCK ON SMALL STEPS /
 > MOVES WEIRD" (the owner's video of 29-12: Dante frozen at the foot of a low
 > checkered platform). Two causes found and fixed, both in
 > `Server/game/morphs.server.luau` (build S57): (1) the Roblox engine forces
@@ -447,7 +469,9 @@ for EVERY rig + late parts; was R6-only once), `PlayerHammerSystem`, `remove unu
 ### 5.4 Workspace/ (28 files)
 
 - `characters/init.meta.json` — container is a **Configuration**.
-- `characters/dante/` — Model meta + `Animate.client.luau` = **2-line dump
+- `characters/dante/` — Model meta + `Animate.client.luau` [S58: now the owner's 290-line
+  "REVIVIDO" Animate with the id drawers, commit `81dcf53`; the morph disables it
+  (§28.12). Before it was a] **2-line dump
   stub at HEAD** (full 434-line version recoverable in git — §9).
 - `characters/maria/` — Model meta + `Footstep.client.luau` [c] (material
   footsteps, 37 lines, functional).
@@ -2338,7 +2362,7 @@ CLIENT → SERVER (first arg = action):
 - `danteWingbeatHit(targetModel)` → `dante.wingbeatHit` — range 20; stun 3 (solo) / 1.5; cd 20 (10 vs support); `FireClient(player,"danteWingbeatHit",victimPos)`; closes the flight (`hitDone` → Quick Swing cd 0).
 - `danteWingbeatLand()` → `dante.wingbeatLand` — closes the flight ("land").
 SERVER → CLIENT (only to the attacker; other abilities' listeners filter by their own action names, verified: no collision):
-- `danteWingbeatHit(victimPos)` → bounce (velocity*(0.5,0,0.5)+(0,100,0)), face the victim, WingbeatHit anim if airborne.
+- `danteWingbeatHit(victimPos)` → bounce (velocity*(0.5,0,0.5)+(0,100,0)), face the victim, WingbeatHit anim if airborne. [S58: the client now bounces AT ONCE when its box touches a victim; this echo only bounces if it had not; new `danteWingbeatMiss` when the server rejects — §28.7]
 - `danteWingbeatEnd(how)` → the client drops the session (nothing sent back).
 
 ### 24.7 Animation ownership (single animator: DanteAnimator, S54)
@@ -2719,7 +2743,7 @@ other chat's `quickSwing.luau` may be installed, but `DanteAnimator` and
 - `FALLBACK_STATE` no longer has ability entries (normal states keep their
   sibling fallback; `stateHasLiveTrack` is still used for THEM).
 
-### 25.3 LMS buff (Server/game/abilities/dante.luau S55)
+### 25.3 LMS buff (Server/game/abilities/dante.luau S55) [S58: the stuns stay; DAMAGE was added in S58 — §28.5]
 
 - Source card: "LMS Ability · Passive · During Last Man Standing, all stuns
   Dante inflicts last twice as long". Owner's numbers: Quick Swing **2.5 s**
@@ -3236,3 +3260,317 @@ after the root became 0.96 (the old formula would have ended the flight
   colision" row; 1259 step diagnosis.
 - `StarterGui/client/abilities/abilityBasics/dante/wingbeat.luau`: 315 ground
   ray (centre → feet).
+
+### 27.6 RECOVERED (S58): the parallel chat's animator fix of "S57" (EnumItem comparison)
+
+Two chats ran as "Session 57" the same day; the steps S57 (§27) replaced the
+other one's text in this cache. Its CODE is in the repo (commit `7cb69d9`,
+`DanteAnimator` BUILD "S57") — the knowledge is recovered here:
+
+- **Report**: with S56 Dante animated NOTHING (player rig and selection dummy).
+- **Root cause**: S56's `applyTrackPriorities` compared two **EnumItems** with
+  `<` (`p < cur`). The engine rejects relational operators on EnumItems
+  ("attempt to compare EnumItem < EnumItem"; DevForum 1978992, 1208990 —
+  compare `.Value`). Her `dataStorage.animations.dante.stunned` = the idle id,
+  so `idle` and `stunned` share ONE cached track → the comparison ran at
+  SESSION START (`pickTracks` → `applyTrackPriorities`) → the startup thread
+  died before `setBaseState("idle")` and before `session.ready = true` → the
+  heartbeat ignored the rig forever.
+- **Fix (in the current animator)**: `PRIORITY_RANK` (line ~470) orders
+  priorities by NUMBER, enums are only assigned; the pass is wrapped in
+  `pcall` + one `warn` (a cosmetic pass can never kill a session);
+  `dataStorageSeen` is set at startup (no double track load on the first
+  tick); `DanteAnimState` only reports a layer that really plays.
+- **Lesson**: a mock must FORBID what the engine forbids (the S56 mock let the
+  comparison pass → "245 green" on a line the engine throws on). The S58
+  harness gives EnumItems `__lt/__le/__gt/__ge` that throw.
+
+---
+
+## 28. SESSION 58 (2026-12-30) — S58: DANTE BUFF · DAMAGE · ANIMATION TAGS · BOUNCE · WALL · SPEED PASSIVE
+
+Owner request (one message, golden rules reconfirmed, repo `81dcf53` = HEAD =
+origin/main before and after the session). Numbers and rules as she asked;
+where she left a rule open I chose one and listed it under 28.9 (ASSUMPTIONS).
+
+### 28.1 Root causes (verified in code, reproduced by the bench)
+
+1. **"It hits the EXE but stays on the ground" (no bounce).** The port detects
+   the hit on the CLIENT, the SERVER validates it and answers
+   `danteWingbeatHit(pos)`, and only then did the client bounce. From flat
+   ground the whole flight lasts ~0.27 s (apex ~2.3 studs) and the box scan
+   starts 0.2 s after the launch → ~0.07 s for a full client→server→client
+   round trip. The answer arrived after the flight loop had ended (the
+   session was already cleaned) → stun applied, no bounce. The original game
+   detects the hit on the SERVER (half a round trip), which is why it works
+   there.
+2. **"Stays glued to the wall and goes down very slowly".** `BodyVelocity`
+   orders a CONSTANT horizontal velocity (direction × 80, never decays; only
+   Y decays) with `MaxForce` 50000 per axis. Against a wall that order is a
+   sustained force pressing the body into the wall; the contact friction
+   (morphs sets friction 2.0 on the proxy parts) then holds the body up
+   ("glued", slow descent) while the Y target keeps going more negative.
+3. **"Forces walking instead of returning to the state".** The aim wrote
+   `stats.isRunning = false` and `restoreControls` only put `canRun` back →
+   `isRunning` stayed false. (A first fix tried to remember the old value and
+   watch for game changes — it cannot work: the TD run mechanic writes
+   `isRunning = false` on Shift-release, but the value was ALREADY false, so
+   no attribute-change event fires. Dropped; see 28.4.)
+4. **Speed passive**: the TD speed system is `speedsBoosts` (client
+   dataStorage) = `{ speed, tag }` entries read by the guardian
+   `animator/speedBoosts.luau` (max of the active tags → `runningSpeed`) PLUS
+   the `movement.luau` Heartbeat clamp (`maxRun = 30` for a survivor, cut
+   every frame unless the character has a tag from its hardcoded `buffTags`
+   list). Two traps found by the bench: (a) without an entry the guardian
+   never raises the value; (b) putting the passive tags into `buffTags` turns
+   the clamp OFF for Dante for good — and the guardian NEVER lowers a value,
+   so any speed left by another ability would stay (the classic "speed bug").
+   Solution: entries in `speedsBoosts` + a per-character cap (`maxRun = 33`
+   for `dante`) in the clamp chain, exactly like `sallytrue`.
+5. **Animations**: the ability asked the animator through the attribute
+   `DanteAnimOverride`. The owner wants TAGS: the animation lives while the
+   tag exists. Same layer engine as S55–S57, new trigger + resume net.
+
+### 28.2 Animation tags (DanteAnimator S58 + wingbeat S58)
+
+Tags of CollectionService on the VISIBLE RIG (`character.DanteRig`):
+
+| Tag | State | Hold |
+|---|---|---|
+| `DanteAnimPreparar` | `wingbeatPrepare` | 1-frame pose in loop |
+| `DanteAnimLanzar` | `wingbeatLeap` | one pass (the asset's own loop), removed at 5 s by the ability |
+| `DanteAnimHit` | `wingbeatHit` | pose in loop until the flight ends (ground) |
+
+Rules (`DanteAnimator.client.luau`, header "[S58]"):
+- A tag present = the ability layer plays ABOVE the locomotion (Action2).
+  Pose states get the engine loop hold (`track.Looped = true` on the
+  EXCLUSIVE track — `AnimationTrack.Looped` is **ReadWrite** in the official
+  reference; the owner's new `Workspace/characters/dante/Animate.client.luau`
+  says it is read-only: that is not what the docs say) and the per-frame
+  re-play if the track stops anyway. Never `Length`.
+- Several tags: hit > lanzar > preparar (`ABILITY_TAG_ORDER`).
+- die / downed / crawl / stunned / grabbed cut the layer in the same frame
+  (`cutAbilityLayer` remembers it); when the body recovers and the tag is
+  still there, the layer comes back by itself (10 Hz resume).
+- `DanteAnimOverride` (attribute) is still accepted as a FALLBACK for an old
+  ability module; tags win over it.
+- Tags added BEFORE the animator session is ready are applied at start.
+- `rig.DanteAnimState` (F8 panel) shows what really plays.
+- `computeState`: `canRun == false` means "not running" (the aim no longer
+  writes `isRunning`, see 28.4; the body must not show the run cycle at
+  walking speed).
+- The ability (`wingbeat.luau`) sets ONE tag at a time (`setAnimTag`):
+  preparar at the aim, lanzar at the launch, hit at the hit, none on
+  landing/cancel. Tags are CLIENT-side only (the animations replicate from
+  the owner's client like every TD character animation).
+
+### 28.3 Bounce, hitbox, wall, camera impulse (wingbeat S58)
+
+- **Bounce prediction**: the moment the box touches a valid victim the client
+  applies the original bounce (`velocity × (0.5, 0, 0.5) + (0, 100, 0)`),
+  faces the victim, sets the hit tag and the 0.5 s grace, and reports the
+  victim. The server still validates (range, iframe, evasion) and applies
+  stun + damage; if it rejects, it answers **`danteWingbeatMiss`** (new) and
+  the client may report again after `REPEAT_DELAY` (0.3 s). The old
+  `danteWingbeatHit(pos)` echo is kept (it only bounces if the client had not
+  predicted). The hit scan now runs BEFORE the ground check of the same loop
+  turn, so a bounce opens the grace in that turn (before, `done` was already
+  true).
+- **Hitbox**: `7.5 × 7 × 7.5 × 1.5 = 11.25 × 10.5 × 11.25` (`HITBOX_SCALE`).
+  Server `HIT_RANGE` stays 20 (box corner ≈ 9.65 studs from the HRP).
+- **Wall**: every loop turn a horizontal ray 1.5 studs ahead (same filter as
+  the ground ray: no characters) OR the real horizontal speed below 50 % of
+  the ordered one, 2 turns in a row (armed 0.1 s after the launch/bounce) →
+  `MaxForce = (0, 50000, 0)` and the horizontal order is zeroed: Dante falls
+  by the Y decay (gravity of the flight). A bounce re-arms the watch.
+- **Camera impulse**: `impulseBoost = 1 + 0.5 × clamp(cameraAim.Y, 0, 1)`
+  (aim read BEFORE the "looking down → Y = 0.2" floor), applied to the whole
+  launch: horizon ×1, zenith ×1.5 (80 → 120 up, 20 → 30). One console line per
+  launch: `[DANTE-ABILITIES] Wingbeat S58: despegue (impulso x1.30, camara 60%
+  hacia arriba)`.
+- **Aim**: time-based `AIM_MAX_TIME = 6.2` (server watchdog 6.5 s): +3 s as
+  requested. Before, the client counted 666 frames (≈ 2.8 s at 240 FPS, 11 s
+  at 60) and the server cut at 3.5 s.
+
+### 28.4 Run state after Wingbeat
+
+The ability no longer writes `stats.isRunning`. It only sets `canRun = false`
+(the TD's own listener drops the speed to `walkingSpeed`) and `canRun = true`
+at the end (the TD listener re-applies running/walking from the untouched
+`isRunning`). Walking → walking, running → running, also when the player
+presses or releases Shift during the ability. The animator uses `canRun` so
+the body does not show the run cycle while the ability forces walking.
+
+### 28.5 Damage, cooldowns, passive (Server/game/abilities/dante.luau S58)
+
+- Damage goes to `stunning.ApplyStun(target, duration, source, kb, NUMBER)`
+  — the engine's chain evasion → shield → temporal → health (and
+  `MirrorDecoyDamage` for decoys). EXE iframe V2 blocks it like any ability.
+  Hit particles are fired by the module (`replication.handleReplication(nil,
+  "regularHitParticles", victim)`) because the engine only fires them for
+  string keys. `DAMAGE_VALUES.DanteStun` is no longer registered (unused).
+- **Quick Swing [E]**: 35 at point blank → 13 at `DAMAGE_FAR = 8` studs
+  (horizontal HRP→HRP), linear; **40 flat in LMS**.
+- **Wingbeat [Q]**: `21..47` = 50 % flight distance (`DIST_FULL = 60` studs
+  from the server-side launch position) + 50 % height of Dante over the
+  victim at the hit (`HEIGHT_FULL = 8` studs); **40..85 in LMS**.
+- Cooldowns: `QS_CD_SCALE = 0.70` (22 → 15.4; support unit 11 → 7.7),
+  `WB_CD_SCALE = 0.75` (30 → 22.5 start and launch, cancel 10 → 7.5, hit
+  20 → 15, support 10 → 7.5). **Refund** `WINGBEAT_HIT_REFUND = 0.25` on a
+  validated hit through `cooldowns.createCooldown` (the existing-value
+  rewrite used by the cancel path): 15 → 11.25 (support 5.625). The Quick
+  Swing pin (≥ 4 s) and "Quick Swing → 0 after a connected flight" stay.
+- Stuns: unchanged (1 s / 1.5 s; LMS 2.5 s / 4.5 s).
+- **Passive speed**: the SERVER puts `dantePassive` on every character tagged
+  `dante` (added/removed signals + a 0.5 s loop) and `dantePassiveLMS` while
+  `isLastManStanding()`; losing the `dante` tag clears both. Client
+  `dataStorage.speedsBoosts` has `dantePassiveRunningSpeed = {31.5,
+  "dantePassive"}` and `dantePassiveLMSRunningSpeed = {33, "dantePassiveLMS"}`
+  (+5 % / +10 % of 30). `movement.luau`: `elseif character:HasTag("dante")
+  then maxRun = 33`. Walking speed is NOT boosted (the TD speedBoost system
+  only governs running; the owner asked not to touch WalkSpeed).
+
+### 28.6 Files (6 code files; the zip carries exactly these + docs)
+
+| File | Change |
+|---|---|
+| `Server/game/abilities/dante.luau` | rewritten header; damage functions; numeric damage; Miss; cooldown scales + refund; `AIM_TIMEOUT 6.5`; `launchPos`; passive tags; BUILD S58 (687 lines, tabs) |
+| `StarterGui/client/abilities/abilityBasics/dante/wingbeat.luau` | tags; bounce prediction; Miss/echo handling; hitbox ×1.5; wall watch; camera impulse; time-based aim; no `isRunning` write; BUILD S58 (548 lines) |
+| `StarterGui/client/DanteAnimator.client.luau` | tag listeners, `applyOverrideRequest` / `refreshTagOverride`, `cutAbilityLayer`, per-frame re-play, resume after preemption, attribute fallback, `canRun` in `computeState`, BUILD S58 (1536 lines) |
+| `StarterGui/client/dataStorage.luau` | +2 `speedsBoosts` entries (lines 234-235), `DANTE_DATASTORAGE_VERSION = "S41-v5 (S58)"` (line 15). HER FILE: based on HEAD `81dcf53`, only these lines added |
+| `StarterGui/client/animator/movement.luau` | ONE line: `elseif character:HasTag("dante") then maxRun = 33` (line 309) |
+| `StarterGui/client/abilities/abilityBasics/dante/init.luau` | wiring print says S58 (line 79) |
+| `CACHE.md`, `LEARNING.md`, `GUIA_INSTALACION_S58.md` | docs (always in the zip) |
+
+Not touched: morphs, DanteDebug, DanteMovementDebug (its "Anim" row reads
+`DanteAnimState`, which the animator keeps updated), quickSwing (one-shot
+overlay stays attribute-based), the abilities dispatcher (no new client→server
+action), rounds, gui, stunning.
+
+### 28.7 Message schema additions (remote `abilities`)
+
+- SERVER → CLIENT `danteWingbeatMiss()` — the reported hit was rejected
+  (invalid target, range > 20, stun not applied); the client clears
+  `hitDone` so it can report again. Only sent to the attacker.
+- `danteWingbeatHit(pos)` — now an echo (the client already bounced).
+- Client → server messages unchanged.
+
+### 28.8 Verification performed (rule 6)
+
+- Official Luau 0.680: `luau-compile --binary` OK on the 6 files;
+  `luau-analyze` → no new diagnostics (only the pre-existing decompiled-local
+  warnings of `movement.luau` and Roblox-type noise). The analyzer CAUGHT a
+  real bug before delivery: `(cond) and nil or tostring(name)` always yields
+  the string → `"nil"` state (now an if-then-else).
+- **Bench on the REAL sources** (`scripts/run_s58.py` + `harness_core.luau` +
+  `harness_services.luau` + `tests_s58.luau` + `tests_speed.luau` in the
+  Session-58 workspace; NOT in the repo): the real `wingbeat.luau`, the real
+  `dante.luau` with the real `cooldowns.luau` and mocks of stunning/gui/
+  replication copied from their real signatures, the real `DanteAnimator`,
+  the real `speedBoosts.luau` guardian with the real `speedsBoosts` table read
+  out of `dataStorage.luau`. Mock rules: unknown member = error, EnumItem
+  relational comparison throws, `task.spawn` synchronous to the first yield,
+  virtual time, ground/wall physics with an emulated wall friction.
+  - A · server: 62 (damage formula at 2/4/8 studs, LMS 40 / 40..85, stun
+    durations, knockback 25, particles, cooldowns 15.4 / 22.5 / 7.5 / 15 →
+    11.25 / 5.625, aim watchdog 6.5 s, flying tag + Quick Swing pin, Miss on
+    the three rejection paths, passive tags + LMS toggle + tag loss).
+  - B · client Wingbeat: 82 (tags per phase, grace, launch vectors, apex
+    ~2.3 + ≥ 0.2 s airborne, camera boost ×1.5 / ×1.3 / none when looking
+    down, run state preserved in 3 scenarios, instant bounce + hit tag +
+    report, bounce height, echo ignored, re-report after a Miss, wall cut +
+    fall, victim 5 studs to the side hit, aim timeout 6.1–6.6 s, cancel in
+    aim/leap, server end, lanzar removed at 5 s).
+  - C · animator: 49 (tags → layer, engine loop hold, re-play net, one-pass
+    leap, priority, preemption cut + resume, death, attribute fallback +
+    precedence, tag before session start, unknown state ignored, no EnumItem
+    comparison).
+  - D · speed passive: 22 (real guardian 30 → 31.5 → 33, re-assert after an
+    external write, stronger buff wins, removal; dataStorage entries; the
+    clamp cap line; the passive tags are NOT in `buffTags`).
+  - Total **215 checks, 0 failed**.
+- **Proven against the previous code** (`--repo <git archive HEAD>`): the
+  server section fails 23/62 at the exact sites (`DanteStun` key instead of
+  numbers, 22 / 30 / 20 without refund, "still aiming at 5.9 s", no Miss, no
+  passive), the client section fails at "preparar tag", "lanzar tag", the
+  ×1.5 impulse, "isRunning NOT forced", "was running → still running" and
+  **"the box touch bounced Dante at once"** (the owner's report), then stops;
+  the passive bench fails at the missing `speedsBoosts` entries.
+- `git diff --check` clean; `dante.luau` and `movement.luau` keep their tabs
+  (tab lines 387 / 498 → the movement diff is ONE line).
+
+### 28.9 ASSUMPTIONS the owner should confirm (easy to change)
+
+1. **Quick Swing 13..35 rule**: she gave the rule only for Wingbeat
+   ("distancia recorrida y altura"); for Quick Swing I chose the horizontal
+   distance to the victim (35 point blank → 13 at 8 studs). For a random
+   13..35 instead, replace `quickSwingDamage` (dante.luau 231).
+2. **"Impulso mayor según la dirección de la cámara"**: implemented as "the
+   more upward the camera, the bigger the impulse" (×1 horizon → ×1.5 zenith,
+   `CAMERA_IMPULSE_BOOST = 0.5`, wingbeat.luau 79).
+3. **"Altura"** of the Wingbeat damage = Dante's height OVER THE VICTIM at
+   the hit (8 studs = maximum); "distancia recorrida" = horizontal distance
+   from the launch point (60 studs = maximum).
+4. **Passive** applies to RUNNING only (the TD speedBoost system does not
+   touch walking; she asked not to modify WalkSpeed).
+5. The 25 % refund is applied to the hit cooldown AFTER the −25 % (15 →
+   11.25). The cancel cooldown (7.5) also took the −25 %.
+
+### 28.10 Studio checklist (what to look for)
+
+- Console: `[DANTE-ABILITIES-SV] S58 …` (server), `[DANTE-ABILITIES]
+  Habilidades de Dante cableadas … S58` (client, at morph), `[DANTE-ANIMATOR]
+  … S58 cargado … [S58] animaciones de habilidad por TAGS`.
+- F8 panel → "Anim": `wingbeatPrepare` while aiming, `wingbeatLeap` at the
+  launch, `wingbeatHit` from the hit until landing, `idle/walk/run` after.
+- Panel → "Stats": `r=31.5` (33 in LMS).
+- Wingbeat at ground level against an EXE: Dante bounces up the instant he
+  touches it; the EXE loses health (13..35 / 21..47 …) and is stunned.
+- Wingbeat into a wall: he stops pushing and falls; one console line
+  `Wingbeat contra un muro`.
+- Hold Shift, use Wingbeat, keep holding: Dante runs again after landing.
+
+### 28.11 Line index (S58 — machine-checked with grep -n)
+
+- `Server/game/abilities/dante.luau` (687): 93 BUILD; 100-101 `QS_CD_SCALE`
+  / `WB_CD_SCALE`; 103 `COOLDOWNS`; 114 `WINGBEAT_HIT_REFUND`; 119 `LMS_STUN`;
+  124 `QUICK_SWING` (damage fields); 136 `LMS_QUICK_SWING_DAMAGE`; 138
+  `WINGBEAT` (144 `AIM_TIMEOUT = 6.5`, damage fields); 154
+  `LMS_WINGBEAT_DAMAGE`; 159-160 passive tags; 231 `quickSwingDamage`; 243
+  `wingbeatDamage`; 370 `stunTarget(…, damage)`; 399-423 passive tag
+  functions + `dante` tag signals; 440 `finishWingbeat`; 471 `quickSwing`;
+  497 `quickSwingHit`; 536 `wingbeatStart`; 567 `wingbeatJump`; 623
+  `wingbeatHit` (632 / 637 / 648 `danteWingbeatMiss`); 670 `wingbeatLand`.
+- `abilityBasics/dante/wingbeat.luau` (548): 70 BUILD; 73 `AIM_MAX_TIME`; 79
+  `CAMERA_IMPULSE_BOOST`; 83 `HITBOX_SCALE`; 93-96 `WALL_*`; 100 `ANIM_TAGS`;
+  125 `setAnimTag`; 150 `restoreControls`; 159 `cleanup`; 186 `onHitConfirm`
+  (prediction); 212 `reportHits`; 234 `runWingbeat` (244 Miss handler, 307
+  `session.upAim`, 357 impulse, 390-416 wall watch, 420 flight loop, 442 hit
+  scan before the ground check); 488 `v0.wingbeat`; 496 `v0.callWingbeat`;
+  523 `v0.cancelWingbeat`; 543 `v0.getLastImpulseBoost`.
+- `DanteAnimator.client.luau` (1536): 164 BUILD; 221 `ABILITY_TAGS`; 227
+  `ABILITY_TAG_ORDER`; 754 `cutAbilityLayer`; 910 `canRun` in `computeState`;
+  986 Heartbeat (1011 per-frame re-play; 1079 resume after preemption); 1124
+  `applyOverrideRequest`; 1154 `refreshTagOverride`; 1169
+  `onOverrideAttribute` (fallback); 1393 tag listeners; 1435 tags present at
+  session start.
+- `dataStorage.luau`: 15 version; 234-235 passive entries.
+- `animator/movement.luau`: 309 dante cap.
+- `abilityBasics/dante/init.luau`: 79 wiring print.
+
+### 28.12 Repo notes for the next session
+
+- `Workspace/characters/dante/Animate.client.luau` (290 lines, owner commit
+  `81dcf53` "e.e", header "[SESION 33] … REVIVIDO") is the rig's Animate with
+  the id drawers. The morph renames it to `Animate_Drawers`, disables it and
+  the external animator reads its drawers as a secondary id source
+  (dataStorage first). Its own comment "AnimationTrack.Looped es de SOLO
+  LECTURA" is wrong per the official reference (ReadWrite). Do not paste it
+  into the rig as a running animator: the external `DanteAnimator` is the
+  only animator (two animators on one rig fight).
+- `Server/game/abilities/dante.luau` requires `replication` (particles) —
+  present in `ServerScriptService.game` (it is the TD FX bridge).
+- The S58 harness is NOT in the repo (the owner never commits `tools/`):
+  rebuild it from §28.8 or copy it from the Session-58 workspace
+  (`scripts/harness_core.luau`, `scripts/harness_services.luau`,
+  `scripts/run_s58.py`, `scripts/tests_s58.luau`, `scripts/tests_speed.luau`).

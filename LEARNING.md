@@ -3,7 +3,20 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 57 — S57: Dante "stuck on small
+> Last updated: 2026-12-30 (Session 58 — S58: Dante buff — animation
+> TAGS on the rig (preparar / lanzar / hit held while the tag exists), the
+> Wingbeat bounce predicted on the client (the server round trip could not
+> fit a 0.27 s flight), the wall push cut so Dante falls, damage 13..35 /
+> 21..47 (LMS 40 / 40..85) through ApplyStun, the +5 % / +10 % speed passive
+> on the TD speedBoost system with a per-character cap, isRunning no longer
+> written, camera impulse, cooldown cuts + 25 % refund, aim +3 s. New
+> lessons: measure the time budget of every round trip; a constant-velocity
+> constraint needs an escape hatch for blocked axes; never fight the system
+> that owns a state (same-value SetAttribute fires nothing); read what a
+> whitelist switches off before joining it; `and nil or`; my output can
+> still degenerate at the end of a long Write; a lost cache section. 215
+> checks on the real sources, proven against the old code. Previous (Session
+> 57, steps): S57: Dante "stuck on small
 > steps / moves weird" finally traced: the ENGINE forces CanCollide=true
 > every frame on every Humanoid's torso/head/root (the S49 Stepped sweep
 > could never win) → collision group for the rig body; and the proxy HRP's
@@ -1236,3 +1249,99 @@
 - **HONESTY**: the runtime effect cannot be tested here. The guide lists the
   three console/panel lines that prove each layer is active and the new
   step-height diagnostic if anything is still stuck.
+
+## Session 58 — S58: Dante buff · damage · animation tags · bounce · wall · speed passive
+
+- **RESULT**: 6 code files (CACHE §28). (1) Ability animations are TAGS on the
+  rig (`DanteAnimPreparar/Lanzar/Hit`): the animator keeps each animation while
+  its tag exists, cuts it on death/stun and brings it back after. (2) Wingbeat
+  bounces the instant the box touches a victim (+50 % box); the server
+  validates and answers `danteWingbeatMiss` on a rejection. (3) Wall: the
+  horizontal push is cut so Dante falls. (4) Damage 13..35 / 21..47 (40 /
+  40..85 in LMS) through `ApplyStun(…, number)`. (5) Passive +5 % / +10 % via
+  `speedsBoosts` + a per-character cap. (6) `isRunning` is no longer written.
+  (7) Camera impulse ×1..×1.5; cooldowns −30 % / −25 %, 25 % refund, aim +3 s.
+- **ROOT CAUSE OF "TOUCHES THE EXE BUT STAYS ON THE GROUND"**: a three-leg
+  design (client detects → server validates → client bounces) inside a flight
+  that lasts 0.27 s at ground level with the scan starting at 0.2 s. The
+  original detects on the SERVER (one leg). Lesson: **measure the time budget
+  of every round trip against the window it must fit** — a port that adds a
+  network leg to a timed mechanic needs a local prediction, and the server
+  keeps the authority over what matters (stun/damage) and says "miss" when it
+  disagrees. Order inside the loop matters too: the hit scan runs BEFORE the
+  ground check, otherwise `done` is already true in the turn of the hit.
+- **ROOT CAUSE OF "GLUED TO THE WALL"**: a BodyVelocity is a sustained force
+  toward a velocity; blocked, it becomes a 50 000 normal force and the wall
+  friction holds the body. Lesson: **a constant-velocity constraint needs an
+  escape hatch for blocked axes** (ray ahead OR real speed ≪ ordered speed for
+  2 turns → drop the horizontal authority). My first bench scenario (flat
+  launch) could not show the fall (the cut happened 0.5 studs above the
+  ground) — the test scene must give the behaviour room to appear.
+- **ERROR (mine, caught while designing the test)**: the run-state fix
+  remembered `isRunning` and watched for "the game changed it". The TD run
+  mechanic writes `isRunning = false` on Shift-release, but the value was
+  already false (we forced it), so NO attribute-changed event fires → the
+  ability would have restored "running" to a player who released Shift.
+  Lesson: **never fight the system that owns a state** — the ability now only
+  uses the owner's own gate (`canRun`), and the owner's listener restores the
+  state by itself. Also: `SetAttribute` with the same value fires nothing.
+- **ERROR (mine, caught by the speed bench)**: my first passive put
+  `dantePassive` into `buffTags` (movement.luau). That list DISABLES the
+  speed clamp; and the `speedBoosts` guardian never lowers a value → a speed
+  left by another ability would stay on Dante forever (the "speed bug" the
+  fiscal was built for). Fix: per-character cap `maxRun = 33` (the `sallytrue`
+  pattern). Lesson: **before registering a character in a shared whitelist,
+  read what the whitelist switches off.**
+- **ERROR (mine, caught by `luau-analyze`)**: `(cond) and nil or tostring(x)`
+  always evaluates to the second branch → `"nil"`. The classic `and-or`
+  pitfall; Luau has `if … then … else` expressions. The analyzer pays for
+  itself on every edit — keep diffing its output against the baseline.
+- **ERROR (mine, output degenerated AGAIN)**: the first Write of the harness
+  ended in junk lines (`register orService`, `registration`), exactly like
+  the S57 test file. I only noticed on re-reading. Rule (again): **write big
+  generated files in parts (core / services / tests) and re-read each part
+  before using it**; a long Write is not a verified Write.
+- **MOCK LESSONS (each cost one run)**: chunks loaded with `loadstring` bind
+  the builtin `typeof` AND the renamed `typeof_mock` must exist in the env;
+  `Name`/`Parent` must be allowed on every class; `Position` and `CFrame` are
+  one transform (write one, update the other); underscore fields are the
+  mock's internal storage; per-instance methods live in `_Name` fields;
+  `AnimationTrack:Stop` flips `IsPlaying` at once (a fade only blends the
+  weight) — otherwise every "cut" check waits 0.1 s; `task.spawn` runs to the
+  first yield; virtual frames = physics step → Heartbeat → due tasks.
+- **TEST-DESIGN LESSONS**: measure from the TRUE start (I captured "start Y"
+  3 frames after the click and read an apex of 1.58 instead of 2.25); cancel
+  the previous session before launching the next (a press during an active
+  session is ignored by design — the test read the OLD BodyVelocity); count
+  remote messages as deltas, never as totals.
+- **PROOF AGAINST THE OLD CODE**: `git archive HEAD` → run the same bench
+  with `--repo`: 23/62 server failures (`DanteStun` key, 22/30/20, 3.5 s
+  aim, no Miss, no passive), the client fails at "preparar tag", the ×1.5
+  impulse, "isRunning NOT forced", "was running → still running" and
+  **"the box touch bounced Dante at once"** (the owner's exact report), the
+  passive bench fails at the missing entries. New code 215/215.
+- **ENGINE FACTS (documented, not assumed)**: `AnimationTrack.Looped` is
+  ReadWrite (create.roblox.com/docs/reference/engine/classes/AnimationTrack
+  — "access": "ReadWrite", official sample assigns it before `Play()`). The
+  owner's new `Workspace/characters/dante/Animate.client.luau` claims the
+  opposite in a comment; the S55–S57 pose hold relies on the property being
+  writable — recorded in CACHE §28.12.
+- **CACHE HYGIENE**: two parallel chats both wrote "Session 57"; the steps
+  S57 replaced the animator S57 (EnumItem comparison) in CACHE/LEARNING while
+  its code stayed in the repo. Recovered as §27.6. Lesson: **when the header
+  says "Previous:", check that the previous section still exists** — a
+  header chain without its section is a lost session.
+- **HONESTY**: not verifiable here — the real wall friction (the mock EMULATES
+  the stick with a 0.1 factor; the fix removes the push either way), the real
+  bounce feel, replication timing of the `dantePassive` tags, real damage
+  numbers against EXE health. Four rules were my choice (CACHE §28.9):
+  Quick Swing damage by distance, "camera direction" = upward aim, "height" =
+  over the victim, passive on running only.
+- Files touched: `Server/game/abilities/dante.luau`,
+  `StarterGui/client/abilities/abilityBasics/dante/wingbeat.luau`,
+  `StarterGui/client/DanteAnimator.client.luau`,
+  `StarterGui/client/dataStorage.luau` (2 entries + version),
+  `StarterGui/client/animator/movement.luau` (1 line),
+  `StarterGui/client/abilities/abilityBasics/dante/init.luau` (print),
+  `GUIA_INSTALACION_S58.md` (NEW), `CACHE.md` (header, §5.4, §24.6, §25.3,
+  §27.6, §28), this file.

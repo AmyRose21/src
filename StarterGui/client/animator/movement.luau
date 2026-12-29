@@ -306,6 +306,7 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 			elseif character:HasTag("tailsdoll") then maxRun = 43
 			elseif character:HasTag("kolossos") then maxRun = 41
 			elseif character:HasTag("sallytrue") then maxRun = 41
+			elseif character:HasTag("dante") then maxRun = 33 -- [DANTE · S58] pasiva: 31.5 / 33 en LMS (speedsBoosts)
 			elseif character:HasTag("exe") then maxRun = 39 end 
 			if currentWalk > maxWalk then
 				correctedStats.walkingSpeed = maxWalk

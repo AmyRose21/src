@@ -12,7 +12,7 @@
 -- "[DANTE] dataStorage S41 v3 activo..." al entrar a una partida, este
 -- archivo NO es la version nueva (pegado fallido / truncado / viejo).
 -- ============================================================================
-local DANTE_DATASTORAGE_VERSION = "S41-v4 (S54)"
+local DANTE_DATASTORAGE_VERSION = "S41-v5 (S58)"
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
@@ -225,7 +225,14 @@ local dataTable = {
 
                 amyDropDashRunningSpeed = { 65, "dropDashing" },
                 
-                ringBladeRunningSpeed = { 175, "ringBlade" }
+                ringBladeRunningSpeed = { 175, "ringBlade" },
+
+                -- [DANTE · S58] Pasiva de velocidad de Dante con el sistema de speedBoosts
+                -- (no se toca el WalkSpeed): +5% al correr (31.5) y +10% en Last Man
+                -- Standing (33). Los tags los pone Server/game/abilities/dante.luau y
+                -- estan registrados en animator/movement.luau (buffTags).
+                dantePassiveRunningSpeed = { 31.5, "dantePassive" },
+                dantePassiveLMSRunningSpeed = { 33, "dantePassiveLMS" }
         },
 
         characterIcons = {

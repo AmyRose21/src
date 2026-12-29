@@ -76,7 +76,7 @@ v0.setDanteVariables = function(v0hud, v1, v2, v3, v4, v5, v6, _, v8, _, v10)
         -- require(script[<boton>])["cancel"..Nombre] — por eso `script` y no otro)
         v8.setAbilityCooldowns(playerDisplayFolder, cooldownsFolder, buttons, cooldownPairs, script, nil)
 
-        print("[DANTE-ABILITIES] Habilidades de Dante cableadas (quickSwing E + wingbeat Q) · S54")
+        print("[DANTE-ABILITIES] Habilidades de Dante cableadas (quickSwing E + wingbeat Q) · S58 (tags de animacion, rebote local, impulso de camara, pasiva de velocidad)")
 end
 
 return v0

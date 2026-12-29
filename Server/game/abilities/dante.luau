@@ -10,10 +10,7 @@
 -- ESQUEMA DE MENSAJES (remote "abilities", dispatcher abilities/init.luau):
 --   CLIENTE -> SERVIDOR
 --     danteQuickSwing       (swingNumber)             pulsar E (1|2)
---     danteQuickSwingHit    (targetModel, source)     caja 4x5x6 @(0,0,-2); si el
---                                      golpe lo reporto el ARMA del rig
---                                      (DanteRig.Weapon pisando la hitbox), el
---                                      tercer argumento es "weapon"
+--     danteQuickSwingHit    (targetModel, clientDist) caja 4x5x6 @(0,0,-2)
 --     danteWingbeatStart    ()                        pulsar Q (empieza la punteria)
 --     danteWingbeatJump     (confirmed, reason)       fin de la punteria (false,"Cancel")
 --     danteWingbeatHit      (targetModel, clientDist) caja 7.5x7x7.5 @(0,-0.5,0)
@@ -343,13 +340,8 @@ function dante.quickSwing(player, swingNumber)
 	end)
 end
 
--- Reporte del cliente (caja 4x5x6 delante o el ARMA pisando la hitbox).
--- Valida y aturde. source == "weapon" marca los reportes del arma del rig
--- (S54 · ARMA-HITBOX): a esos no se les exige el cono frontal del cuerpo
--- porque el arco del hacha barre mas alla de 110 grados — la geometria del
--- arma pisando la hitbox de la victima ES la validacion (la distancia HRP a
--- HRP se sigue acotando con RANGE).
-function dante.quickSwingHit(player, targetModel, source)
+-- Reporte del cliente (caja 4x5x6 delante). Valida y aturde.
+function dante.quickSwingHit(player, targetModel)
 	local deadline = swingOpenUntil[player]
 	if not deadline or os.clock() > deadline then return end
 	local character, hrp = getDanteCharacter(player)
@@ -360,11 +352,9 @@ function dante.quickSwingHit(player, targetModel, source)
 
 	local offset = targetHrp.Position - hrp.Position
 	if offset.Magnitude > QUICK_SWING.RANGE then return end
-	-- la victima delante de Dante (cono amplio: la caja llega 5 studs al
-	-- frente; no aplica a los golpes del arma)
-	local weaponHit = source == "weapon"
+	-- la victima delante de Dante (cono amplio: la caja llega 5 studs al frente)
 	local flat = Vector3.new(offset.X, 0, offset.Z)
-	if not weaponHit and flat.Magnitude > 0.05 then
+	if flat.Magnitude > 0.05 then
 		local look = hrp.CFrame.LookVector
 		look = Vector3.new(look.X, 0, look.Z)
 		if look.Magnitude > 0.01 and look.Unit:Dot(flat.Unit) < QUICK_SWING.CONE_DOT then

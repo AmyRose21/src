@@ -10,8 +10,11 @@
 > zip shipped a DEAD wiring (found by the owner's screenshot) — lessons below.
 > FIX 2 + FIX 3 after her second report (idle → pose T; Wingbeat dead in
 > 0.07 s) — more lessons below. FIX 4 after her third report (prepare played
-> as idle; hit never played / never held) — more lessons below. Previous:
-> Session 45 — 3rd
+> as idle; hit never played / never held) — more lessons below. FIX 5 =
+> ARMA-HITBOX (her 4th request: the quick attack's hitbox now also uses her
+> weapon) — notes below. FIX 6 after her 5th report + rig card (1-frame looped
+> poses: Length-0 tracks are valid; hold them engine-side) — notes below.
+> Previous: Session 45 — 3rd
 > jump report was a FALSE ALARM: screenshots ran v4/S43, the S44 zip was
 > never installed; S45 = same fix + visible builds + cross install
 > validation).
@@ -909,9 +912,43 @@
   ASSET owns (Looped, Priority-by-asset), do not write it "to be safe" —
   port the code, let the asset speak; add a safety net (heartbeat re-play)
   that only fires when the asset does not provide the behaviour.
-- **VERIFICATION**: 386/386 bench (incl. real wiring + FIX 2/3 + FIX 4
-  regressions), proven against her current ccfd53e (9 failures at the exact
-  sites of her two reports),
+- **CONFIRMED PATTERN — the owner commits my zips VERBATIM every time**:
+  first zip → 28c8a9a, v3 → 9818f77 + ccfd53e, v4 → b5bb63d (she played the
+  animation fix and reported no further animation issues). After every fetch,
+  `git diff origin/main --stat` tells me exactly what is new in her tree — and
+  what my NEXT zip must contain: only the files that still differ.
+- **FEATURE PORT (ARMA-HITBOX)**: she asked for the Quick Swing hitbox to ALSO
+  use her weapon. Design that kept both worlds faithful: (a) the dump's box
+  scan runs FIRST (unchanged — the original has no weapon hitbox, so this is
+  purely additive); (b) the weapon scan uses `workspace:GetPartsInPart` on
+  every BasePart of `DanteRig.Weapon` — the TD's own convention (thief/blaze
+  abilities) — so the axe connects where it physically passes mid-swing;
+  (c) the report carries a `"weapon"` marker so the server can exempt it
+  from the BODY cone while KEEPING the HRP range as the anticheat bound.
+  Lesson: when extending a validated client→server hit report with a new
+  source, pass the source as an extra remote argument and relax ONLY the
+  check that the new source makes invalid — never widen the generic bounds.
+- **ERROR (5th report): a 1-keyframe animation has `Length == 0`.** Her
+  prepare/hit assets are 1-frame looped POSES — single keyframe → Length 0 →
+  my "live track" check (`Length > 0`) classified them as DEAD and lent the
+  idle sibling, so the pose never showed (grounded aim). And when it did
+  resolve, I relied on the ASSET's loop flag — which publishing a
+  KeyframeSequence can drop — so the pose played 1 frame and faded (my 0.1 s
+  re-play net cannot hold a 0.03 s pose). Lessons: **Length 0 ≠ dead** (it is
+  a perfectly valid held-pose animation); **a re-play net is not a loop** —
+  to HOLD a pose set `track.Looped = true` on the exclusive track; and read
+  the owner's asset card BEFORE designing the fallback ("dura 1 frame y esta
+  en loop" was in her message: the asset IS the loop).
+- **VERIFICATION**: 401/401 bench (incl. real wiring + FIX 2/3 + FIX 4 +
+  FIX 5 + FIX 6 regressions), proven against her current b5bb63d (20
+  failures: 4 weapon + 16 pose, all at the exact sites of her reports; all
+  earlier fixes pass there),
+- **RIG CARD (re-sent by the owner)**: `Weapon` is a thin Part
+  (0.23×3.8×0.23) whose REAL shape is the MeshParts inside (axe2..axe11,
+  guitar, blade). A weapon hitbox that only scanned the named part would
+  cover the HANDLE; scanning all descendant BaseParts makes the axe's real
+  shape the hitbox. Also: a 0-depth part (Blade) is degenerate for spatial
+  queries — never rely on a single flat part for a geometry-based hitbox.
   luau-compile on the 13 shipped files,
   luau-analyze clean (Roblox-type noise only), `git diff -w` shows only the
   intentional re-indent, tabs preserved, `origin/main` = HEAD `6d45371`.

@@ -9,22 +9,30 @@
 > StarterGui/client/abilities/abilityBasics/dante/{init,quickSwing,wingbeat};
 > the rig's "Hurtbox" becomes TD's "collision" at morph time (morphs
 > validatePursuitCoreHurtbox) so every TD hit detector can hit Dante.
-> Behaviour bench on the real sources: 386/386 green (incl. the REAL router +
-> shortcuts wiring, group H; PROVEN to fail on the previous code — 9 failures
-> on her current ccfd53e, see 24.10). FIX 1 after the owner's screenshot: the
-> first zip carried a DEAD wiring ("[Abilities] Nativa sin cablear") — dante/init
-> resolves its children from its own `script` (§24.9-7). FIX 2 + FIX 3 after her
-> second report: pose T (Looped=false on a SHARED track) and Wingbeat dead in
-> ~0.07 s (the dump's 0.1 s launch hold, not ported). FIX 4 after her third
-> report: (a) wingbeatPrepare played as IDLE and wingbeatHit never played —
-> validateTracks lent ability states a sibling PERMANENTLY on the tick 25/60
-> Length-0 race; (b) the hit track was forced `Looped=false` so it played one
-> pass and froze instead of "holding until touching the ground" (the original
-> NEVER writes Looped — verified in the dump's AnimHandler; the ASSET carries
-> the loop). NOTE: the owner committed the first zip AND my v3 verbatim
-> (origin/main `9818f77` + `ccfd53e`) and published the 5 animation ids in
-> dataStorage (NEVER overwrite that file). See §24. Remaining Studio TODO:
-> icons only.
+> Behaviour bench on the real sources: 394/394 green (incl. the REAL router +
+> shortcuts wiring, group H; PROVEN to fail on the previous code, see 24.10).
+> FIX 1 after the owner's screenshot: the first zip carried a DEAD wiring
+> ("[Abilities] Nativa sin cablear") — dante/init resolves its children from
+> its own `script` (§24.9-7). FIX 2 + FIX 3 after her second report: pose T
+> (Looped=false on a SHARED track) and Wingbeat dead in ~0.07 s (the dump's
+> 0.1 s launch hold, not ported). FIX 4 after her third report: (a)
+> wingbeatPrepare played as IDLE and wingbeatHit never played — validateTracks
+> lent ability states a sibling PERMANENTLY on the tick 25/60 Length-0 race;
+> (b) the hit track was forced `Looped=false` so it played one pass and froze
+> instead of "holding until touching the ground" (the original NEVER writes
+> Looped — verified in the dump's AnimHandler; the ASSET carries the loop).
+> FIX 5 = ARMA-HITBOX (owner's request, 4th round): Quick Swing's hitbox now
+> ALSO uses the rig's WEAPON geometry (DanteRig.Weapon), on top of the dump's
+> original 4x5x6 box; weapon reports are marked "weapon" so the server exempts
+> them from the body cone (§24.9-12). FIX 6 (5th round, her rig card confirmed
+> it: prepare/hit are 1-frame looped poses): (a) a Length-0 track is a VALID
+> 1-frame pose, so the own track wins even at Length 0 ("no hace esa animacion
+> cuando esta en el suelo" — the aim is grounded); (b) exclusive SUSTAINED
+> tracks get `Looped = true` engine-side so the pose HOLDS even if the asset's
+> loop flag was lost at publish ("dura 1 frame"). NOTE: the owner commits every
+> zip VERBATIM (first zip → 28c8a9a, v3 → 9818f77+ccfd53e, v4 → b5bb63d) and
+> published the 5 animation ids in dataStorage (NEVER overwrite that file).
+> See §24. Remaining Studio TODO: icons only.
 > Previous: Session 53 — PART 2 ARCHITECTURE DECISION
 > (analysis only, no code): native slots via setupAbilitySlot + logic in NEW
 > files; Dante's skills do NOT ride the thief/loadout pool. See §23. Previous:
@@ -2170,9 +2178,9 @@ changes while working).
 
 | file | type | lines | role |
 |---|---|---|---|
-| `Server/game/abilities/dante.luau` | [m] | 513 | server: cooldowns, validation of client hits, stuns via `stunning.ApplyStun`, iframes, flight watchdog, server→client messages |
+| `Server/game/abilities/dante.luau` | [m] | 523 | server: cooldowns, validation of client hits (box + `"weapon"` source), stuns via `stunning.ApplyStun`, iframes, flight watchdog, server→client messages |
 | `StarterGui/client/abilities/abilityBasics/dante/init.luau` | [m] | 82 | `setDanteVariables(hud, displayPlayers, character, stats, humanoid, hrp, _, shortcuts, _, collectionService)`: buttons, `cooldownPairs`, `shared.wingbeatActive`, `require(script.quickSwing)` / `require(script.wingbeat)`, `setAbilityCooldowns(..., script, nil)` — children resolve from the module's OWN `script` (FIX 1, 24.9-7); position 10 is ignored |
-| `.../dante/quickSwing.luau` | [m] | 118 | E press → `danteQuickSwing`(n) + 15-frame box scan → `danteQuickSwingHit`(target); `cancelQuickSwing` |
+| `.../dante/quickSwing.luau` | [m] | 186 | E press → `danteQuickSwing`(n) + 15-frame box scan → `danteQuickSwingHit`(target[, "weapon"]); the rig's WEAPON also scans (ARMA-HITBOX); `cancelQuickSwing` |
 | `.../dante/wingbeat.luau` | [m] | 411 | Q press → aim loop → `danteWingbeatJump` → BodyVelocity flight + box reports → `danteWingbeatLand`; listens `danteWingbeatHit`/`danteWingbeatEnd`; `cancelWingbeat`, `getPhase` |
 
 ### 24.4 Shared files modified (minimal edits; 9 tracked files, +395/−29)
@@ -2209,7 +2217,7 @@ changes while working).
   "sin-hitbox")` + `[MORPHS][DANTE] [S54] …` print/warn; 779 attach log text.
 - `Server/game/misc/DanteDebug.server.luau`: `SCRIPT_BUILD = "S54"`, tolerant
   cross-check (`morphsNum == nil or < 45` → alert; S45+ accepted), banner text.
-- `StarterGui/client/DanteAnimator.client.luau` (S50 → S54, 1229 lines): see 24.7.
+- `StarterGui/client/DanteAnimator.client.luau` (S50 → S54, 1243 lines): see 24.7.
 - `StarterGui/client/healthbars/shortcuts.luau`: `dante = {"danteQuickSwing",
   "danteWingbeat", nil, UDim2.new(-0.03,0,0,0)}` (67).
 - `StarterGui/client/CharacterLoadoutGUI.client.luau`: 360
@@ -2263,16 +2271,17 @@ Ability modules never touch tracks. They write rig attributes:
 - `rig.DanteAnimOverride = "wingbeatPrepare" | "wingbeatLeap" | "wingbeatHit"` (full body; nil = release). Death/downed/stun/grab still win over it.
 - `rig.DanteAnimOverlay = "swing1" | "swing2"` (one-shot layer, priority Action4; the animator resets the attribute to nil to re-arm).
 - Ids: `dataStorage.animations.dante` with the SAME key names (dataStorage.luau 1448-1452). No live id → live sibling: wingbeatLeap → `jump`, the others → `idle` (never T-pose). [FIX 4] a state whose track is dead (Length 0: still downloading or truly dead id) resolves its sibling DYNAMICALLY at every ask (`resolveAbilityState`); when the asset finishes loading, the NEXT ask uses the own track (the original loads its ability animations exactly at use time; a permanent borrow is the port's own bug). A borrow diagnostic warns once per state per session naming the state + fallback.
-- Animator rules (after FIX 2 + FIX 4): ability tracks get their priority ONLY
-  when they are EXCLUSIVE to their state (`session.exclusive[state]`, computed by
-  `refreshAbilityTracks` after every `pickTracks`/`validateTracks`); a shared
-  track is never touched, never overlaid. `track.Looped` is NEVER written on
-  ability tracks — the original's AnimHandler only does LoadAnimation, so the
-  loop belongs to the published ASSET (the hit asset loops, which is exactly
-  why it "holds until touching the ground": the module clears the override on
-  the ground ray). Sustained states (`ABILITY_SUSTAINED`: prepare, leap, hit)
-  get a heartbeat re-play ONLY as the safety net for a non-looped asset. S50
-  never touched `Looped` at all — keep it that way for normal states.
+- Animator rules (after FIX 2 + FIX 4 + FIX 6): ability tracks get their
+  priority ONLY when they are EXCLUSIVE to their state
+  (`session.exclusive[state]`, computed by `refreshAbilityTracks` after every
+  `pickTracks`/`validateTracks`); a shared track is never touched, never
+  overlaid. `track.Looped = true` IS written on exclusive SUSTAINED tracks
+  (`ABILITY_SUSTAINED`: prepare, leap, hit — her assets are 1-frame looped
+  POSES whose loop flag can be lost at publish; the engine-side loop holds the
+  pose no matter what). NEVER on a shared track (a normal jump must stay
+  one-shot) and never on the one-shot swing layers. Downed/dead/stunned/
+  grabbed still outrank any held pose (setCurrentState exemption list). S50
+  never touched `Looped` for normal states — unchanged.
 - Animator line index: 88 BUILD "S54"; 125 `ABILITY_STATES`; 134
   `ABILITY_SUSTAINED` (prepare, leap, hit — heartbeat re-play net); 348
   `ABILITY_STATE_SET`; 356 `applyTrackSettings` (priority, NORMAL states only);
@@ -2392,15 +2401,50 @@ Ability modules never touch tracks. They write rig attributes:
     `v4:Stop()` sits in the ground-ray branch — that IS "se mantiene hasta
     tocar el suelo"). Fix: Looped is never written on ability tracks;
     `ABILITY_SUSTAINED` (prepare/leap/hit) feeds only the heartbeat re-play
+    "se mantiene hasta tocar el suelo"). Fix: Looped is never written on ability
+    tracks; `ABILITY_SUSTAINED` (prepare/leap/hit) feeds only the heartbeat re-play
     net for non-looped assets. Regressions F19/F20 (fail on ccfd53e).
+12. **ARMA-HITBOX (owner's 4th request): "la hitbox del quick ahora tomara
+    de hitbox su arma tambien".** The original's Quick Swing hitbox is the
+    client-side 4x5x6 box (LocalHitboxHandler scans `Hurtbox` parts); the
+    weapon is NOT part of it in PursuitCore — this is an owner-requested
+    extension, so BOTH hitboxes run: the box scan (unchanged, faithful) and,
+    every frame of the same 15-frame window, a scan of every BasePart of
+    `DanteRig.Weapon` (cap 24 parts) via `workspace:GetPartsInPart` (the TD's
+    own convention — thiefAbilities/blaze use it). The axe is Motor6D-driven,
+    so it connects WHERE THE AXE PASSES mid-swing; the weapon itself is
+    excluded by the character filter. Weapon reports carry a third remote
+    argument `"weapon"`; the server (`quickSwingHit(player, target, source)`)
+    exempts them from the BODY cone (the arc sweeps past 110°; the geometry
+    overlap IS the validation) but keeps the HRP-to-HRP RANGE bound as the
+    anticheat limit. Regressions A5 + C9 (4 failures on b5bb63d).
+13. **1-FRAME POSES DID NOT HOLD (owner's 5th report, anticipated by her rig
+    card: "wingbeatprepare dura 1 frame y esta en loop", "el Hit tambien dura
+    1frame").** Her prepare/hit assets are 1-keyframe looped POSES. Two
+    consequences my animator got wrong: (a) a 1-keyframe animation has
+    `AnimationTrack.Length == 0`, and my `stateHasLiveTrack` demanded
+    `Length > 0` → `resolveAbilityState` lent those states the idle sibling →
+    prepare showed as IDLE during the (grounded) aim ("no hace esa animacion
+    cuando esta en el suelo"); (b) if the pose track did resolve, its loop
+    flag — which the ORIGINAL relies on the ASSET carrying — can be lost when
+    publishing the KeyframeSequence, so the 1-frame track played once and
+    faded ("dura 1 frame"), with my heartbeat re-play at 0.1 s far too slow
+    to hold a 0.03 s pose. Fix: `resolveAbilityState` returns the OWN track
+    whenever it exists (even Length 0; sibling only with NO own track) and
+    `refreshAbilityTracks` forces `Looped = true` on EXCLUSIVE sustained
+    tracks (never shared, never the swing layers). reportSummary's `MUERTA`
+    tag became `LEN0` (a Length-0 track is a pose or unloaded content — not
+    necessarily dead). Regressions F7/F9/F13/F18/F19/F20/F21 (16 failures on
+    b5bb63d; the downed/death priority cut F21 was already right).
 
 ### 24.10 Verification performed (rule 6)
 
 - **Behaviour bench on the REAL sources** (`scripts/run_s54_tests.py` in the
   session workspace; bundles harness `scripts/tests/s54_harness.luau` + the
   repo files + `scripts/tests/s54_tests.luau` because the Luau CLI has no
-  `io`): **386 checks, 0 failed, 0 runtime errors** (321 before FIX 1 + group H
-  = 30 + FIX 2/3 regressions = 18 + FIX 4 regressions = 17). Groups: H REAL
+  `io`): **401 checks, 0 failed, 0 runtime errors** (321 before FIX 1 + group H
+  = 30 + FIX 2/3 regressions = 18 + FIX 4 regressions = 17 + FIX 5 weapon
+  regressions = 8 + FIX 6 pose regressions = 7). Groups: H REAL
   wiring (see 24.9-7), A server Quick
   Swing (cooldowns, gates, hit validation, solo/support, iframes ownership),
   B server Wingbeat (start/cancel/flight/hit/land/interrupt/aim watchdog/
@@ -2422,11 +2466,15 @@ Ability modules never touch tracks. They write rig attributes:
   group H at the dead wiring (`require(nil)`, like the game); with the FIX 1
   wiring but the old wingbeat/animator, 8 checks fail at the exact sites
   (D1 "first cut at +0.000 s / body clears 0.00 studs", F16–F18 "the idle track
-  KEEPS its loop"). On her CURRENT ccfd53e (= my v3, what she played) the 9
-  FIX 4 regressions fail at the exact sites: F7/F9/F18 the forced `Looped`
-  writes, F13×2 the missing borrow diagnostic, F19×2 the permanent sibling
-  alias, F20 the hit track not relaunched ("se mantiene hasta tocar el
-  suelo"); D1/F16–F18 PASS there (the v3 fixes are intact).
+  KEEPS its loop"). On her ccfd53e (= my v3) the 9 FIX 4 regressions failed at
+  the exact sites; on her CURRENT b5bb63d (= my v4, installed and played: the
+  animation states worked) the 4 FIX 5 weapon regressions fail at the exact
+  the exact sites: A5 the weapon-reported hit behind Dante rejected by the body cone,
+  C9×3 the weapon never scanned / never reported / no "weapon" marker. On
+  b5bb63d + the FIX 6 animator regressions: 16 failures at the exact sites of
+  her 5th report (F7/F9/F18/F20 "held in loop", F13/F19/F21 "resolves as
+  ITSELF on the ground"). D1, F16–F17 and the priority cuts all PASS there
+  (every earlier fix is intact in her tree).
 - Mocks mirror the real TD APIs that were read this session: `cooldowns`
   (10 Hz, existing → value update), `stunning.ApplyStun(target, dur, source,
   kb, key)` → `true` / `false[, "iframe"]`, `gui.changePlayerStats(player,
@@ -2466,13 +2514,14 @@ Ability modules never touch tracks. They write rig attributes:
 
 ### 24.12 Line index (S54)
 
-- `Server/game/abilities/dante.luau`: 119 damage key; 129 `getDanteCharacter`;
-  142 `isFrozen`; 148 `isSupportUnit`; 153 `soloSurvivor`; 173 `getTargetInfo`;
-  186 `playRigSound`; 197 `setWeaponFx`; 210 `pulseWeaponFx`; 221 `grantIframes`;
-  249 `releaseIframes`; 255 `magentaHighlight`; 274 `stunTarget`; 292
-  `finishWingbeat`; 311 `endWingbeatFromServer`; 323 `quickSwing`; 344
-  `quickSwingHit`; 381 `wingbeatStart`; 412 `wingbeatJump`; 467 `wingbeatHit`;
-  497 `wingbeatLand`; 504 `PlayerRemoving`; 512 boot print.
+- `Server/game/abilities/dante.luau` (523 lines): 119 damage key; 129
+  `getDanteCharacter`; 142 `isFrozen`; 148 `isSupportUnit`; 153 `soloSurvivor`;
+  173 `getTargetInfo`; 186 `playRigSound`; 197 `setWeaponFx`; 210 `pulseWeaponFx`;
+  221 `grantIframes`; 249 `releaseIframes`; 255 `magentaHighlight`; 274
+  `stunTarget`; 292 `finishWingbeat`; 311 `endWingbeatFromServer`; 323
+  `quickSwing`; 352 `quickSwingHit` (365 `weaponHit` cone exemption); 387
+  `wingbeatStart`; 418 `wingbeatJump`; 473 `wingbeatHit`; 503 `wingbeatLand`;
+  510 `PlayerRemoving`; 518 boot print.
 - `abilityBasics/dante/init.luau` (82 lines): 36 `setDanteVariables` (signature
   ignores positions 7, 9 and 10); 42-51 buttons; 54-57 `cooldownPairs`; 60-61
   display folder + cooldowns; 69 `require(script.quickSwing)`; 70
@@ -2484,6 +2533,37 @@ Ability modules never touch tracks. They write rig attributes:
   loop, 251 `hitScanStart`, 262 BodyVelocity, 279 launch hold, 297-303 flight
   loop); 362 `v0.wingbeat`; 370 `callWingbeat`; 391 `cancelWingbeat`; 406
   `getPhase`.
-- `abilityBasics/dante/quickSwing.luau`: 38 `setQuickSwing`; 51
-  `findTargetInBox`; 70 `scan`; 87 `v0.quickSwing`; 102 `callQuickSwing`; 112
+- `abilityBasics/dante/quickSwing.luau` (186 lines): 37 `WEAPON_NAME`/
+  `WEAPON_MAX_PARTS`; 59 `validVictim` (shared by both hitboxes); 73
+  `findTargetInBox`; 93 `findTargetWithWeapon` (ARMA-HITBOX: every BasePart of
+  rig.Weapon via `GetPartsInPart`); 129 `scan` (box first, then the weapon,
+  `"weapon"` marker); 155 `v0.quickSwing`; 170 `callQuickSwing`; 180
   `cancelQuickSwing`.
+
+### 24.13 Rig card cross-check vs ARMA-HITBOX (owner re-sent §20's card)
+
+After ARMA-HITBOX the owner re-sent the full `Workspace.characters.dante`
+card (same data as §20 + KeyframeSequence lengths). Cross-check, NO code
+change needed:
+- **Weapon structure**: `Weapon` is a Part **0.23 × 3.80 × 0.23** (thin
+  handle, CanCollide false, Motor6D `Weapon` from RightHand) containing a
+  Model with the MeshParts `axe2..axe11`, `HerosbladeGuitar` (1.1×3.1×0.1)
+  and `Blade` (1.1×2.6×**0.0** — zero depth, degenerate for spatial queries).
+  `findTargetWithWeapon` scans the Weapon part + ALL descendant BaseParts
+  (MeshParts are BaseParts; ~13 parts < cap 24) → the AXE'S REAL SHAPE is
+  the hitbox, not just the 0.23-thick handle; the zero-depth Blade is
+  covered by the axe meshes. The weapon sweeps with the swing (RightHand
+  Motor6D), so the per-frame scan catches mid-sweep positions.
+- **Sounds** (all found by `playRigSound`, FindFirstChild recursive):
+  Weapon.Swing1/Swing2, Weapon.Hit (×2), Weapon.shriek, HRP.Leap,
+  HRP.Indicator ✓ — Quick Swing and Wingbeat sound with this rig as-is.
+- **Empty `Animate` script**: the card's "T-pose cause" (§20 already
+  recorded it) is exactly what the S47 external DanteAnimator replaces in
+  TD — nothing to recreate; the ids in dataStorage ARE the "assign them"
+  step, already published by the owner.
+- **Stats folder / Anchored HRP / Hurtbox 3×6×3**: all already handled (§20,
+  §24.8: morph un-anchors, Hurtbox → `collision`, rig Stats inert in TD).
+- KeyframeSequence lengths (context): wingbeatprepare 16, wingbeatleap 50,
+  wingbeathit 19, swing1 595, swing2 956, dante_DIE 195, dante_idle 7028,
+  dante_downidle 68 (still unpublished → `downed`), 507765644_Climb 3049
+  (no climb ability in TD — unused).

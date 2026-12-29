@@ -367,11 +367,17 @@ end
 -- compartida nunca se toca. Antes el hermano "idle" recibia Looped=false (por
 -- un override resuelto a hermano, o por un tajo superpuesto) y, al terminar su
 -- ciclo de parada, el cuerpo quedaba en pose T para siempre.
--- [S54 · FIX 4] El bucle (track.Looped) NUNCA se escribe aqui: el juego de
--- origen no lo escribe (AnimHandler del dump = solo LoadAnimation) y el asset
--- publicado trae el suyo (la de golpe es en bucle y por eso "se mantiene
--- hasta tocar el suelo"). El que un estado sostenido no se caiga si su asset
--- no trae bucle lo cubre el re-play del heartbeat (ABILITY_SUSTAINED).
+-- [S54 · FIX 4 + FIX 6] El bucle (track.Looped): el juego de origen no lo
+-- escribe (AnimHandler del dump = solo LoadAnimation) y el asset publicado
+-- trae el suyo. PERO prepare e hit son poses de 1 frame EN LOOP y ese flag
+-- puede perderse al publicar el asset (el tajo se veia 1 frame y se apagaba).
+-- Regla final: las pistas de habilidad EXCLUSIVAS y SOSTENIDAS
+-- (ABILITY_SUSTAINED: punteria / salto / golpe) reciben Looped = true del lado
+-- del track — asi la pose se sostiene SIEMPRE ("se mantiene mientras dure la
+-- fase de apuntado" / "hasta tocar el suelo", que es cuando el modulo corta
+-- el override). Nunca en una COMPARTIDA (un salto normal no puede volverse
+-- bucle) ni en las de un solo pase (swing1/swing2 no estan en
+-- ABILITY_SUSTAINED). El re-play del heartbeat queda como red para lo demas.
 local function refreshAbilityTracks(session)
         local owners = {} -- [track] = cuantos estados la usan
         for _, state in ipairs(STATE_KEYS) do
@@ -387,6 +393,9 @@ local function refreshAbilityTracks(session)
                 session.exclusive[state] = exclusive
                 if t and exclusive then
                         t.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+                        if ABILITY_SUSTAINED[state] then
+                                t.Looped = true -- [FIX 6] sostiene la pose de 1 frame
+                        end
                 end
         end
 end
@@ -535,7 +544,9 @@ local function reportSummary(session, liveCheck: boolean?)
                                 table.insert(parts, state .. ":sin ids")
                         end
                 elseif liveCheck and not stateHasLiveTrack(session, state) then
-                        table.insert(parts, state .. ":MUERTA(" .. tostring(list[1] and list[1].id) .. ")")
+                        -- [FIX 6] LEN0 = Length 0: pose de 1 frame (valida, se
+                        -- sostiene en bucle) o contenido que no llego a cargar
+                        table.insert(parts, state .. ":LEN0(" .. tostring(list[1] and list[1].id) .. ")")
                 else
                         table.insert(parts, state .. ":" .. tostring(session.trackSource[state]))
                 end
@@ -859,13 +870,16 @@ RunService.Heartbeat:Connect(function(deltaTime)
 end)
 
 -- ----------------------------------------------- habilidades (S54) ----
--- Estado de habilidad con pista viva (o su hermano vivo si no hay id).
--- [S54 · FIX 4] se resuelve CADA VEZ que la habilidad pide el estado: la
--- propia pista puede estar a 0 de Length porque el contenido aun baja y volverse
--- viva segundos despues (el original carga sus animaciones justo al usarlas y
--- aqui el equivalente es no dejar nunca un hermana prestado fijo).
+-- Estado de habilidad: la pista PROPIA manda; hermano vivo solo si no hay
+-- pista propia (id no publicada). [S54 · FIX 4] se resuelve CADA VEZ que la
+-- habilidad pide el estado (nunca un hermano prestado fijo).
+-- [S54 · FIX 6] la pista propia manda TAMBIEN con Length == 0: las poses de
+-- 1 frame del rig original (prepare, hit) tienen un solo keyframe -> Length 0,
+-- y son perfectamente validas; exigir Length > 0 las mandaba al hermano idle
+-- ("no hace esa animacion cuando esta en el suelo" — la punteria ocurre en
+-- el suelo). El hermano solo entra sin pista propia.
 local function resolveAbilityState(session, name: string): string?
-        if stateHasLiveTrack(session, name) then
+        if session.tracks[name] ~= nil then
                 return name
         end
         local fb = FALLBACK_STATE[name]

@@ -3,23 +3,16 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-29 (Session 57 — S57: "S56 broke Dante's
-> animations" — the S56 animator compared two EnumItems with `<`, an
-> operation the Roblox engine REJECTS ("attempt to compare EnumItem < EnumItem"
-> — verified on the DevForum, accepted answer: compare `.Value`); with her
-> `stunned` = idle id that line ran at SESSION START, killed the startup
-> thread before the session was marked ready and the heartbeat ignored the
-> rig forever: zero animations on the player rig AND the selection dummy.
-> Fix: priorities ordered by an explicit number table (enums only assigned),
-> the priority pass in pcall + one warn, plus what the new bench exposed (a
-> double track load on the first tick, a misleading `DanteAnimState`).
-> New lessons: a mock must FORBID what the engine forbids (the S56 mock let
-> the comparison pass → a false "245 green"); a startup error is silent for
-> the player; hash the reported file across commits to find the known-good
-> tree and cross-validate the mock on it; a mock's forward references; the
-> Luau CLI keeps chunk globals and `_G` apart. 121-check bench on the real
-> sources: S57 121/121, S56 36/121 at the exact site, S54 v6 animates with
-> 0 errors. Previous: Session 56 — S56: Dante arms (a SHARED animation
+> Last updated: 2026-12-30 (Session 57 — S57: Dante "stuck on small
+> steps / moves weird" finally traced: the ENGINE forces CanCollide=true
+> every frame on every Humanoid's torso/head/root (the S49 Stepped sweep
+> could never win) → collision group for the rig body; and the proxy HRP's
+> base sat at 1.68 while the visible legs are 2.68 → the invisible root is
+> shortened to the rig root's height so HipHeight = the real hip (2.2), same
+> mass. New lessons: a test DESIGN can expose a logic bug before any code
+> runs (my step scanner detected walls, not steps); verify every CACHE claim
+> against the repo (the S55 harness was never committed); never leave a
+> half-written test file unreviewed. Previous: Session 56 — S56: Dante arms (a SHARED animation
 > track inherited the highest priority of its states: idle ran at Action and
 > tied with the ability layer — rule: shared track = lowest priority, layers
 > strictly above every base state), still-camera height stabiliser, Trophy
@@ -1162,93 +1155,84 @@
   `StarterGui/client/GrabClient.client.luau`, `Server/other/collisions.server.luau`,
   `GUIA_INSTALACION_S56.md` (NEW), `CACHE.md` (header, §5.3, §5.5, §26), this file.
 
-## Session 57 — S57: "S56 broke Dante's animations" — root cause, fix, and the mock lesson
+## Session 57 — S57: Dante stuck on small steps / moves weird (video of 29-12)
 
-- **RESULT**: `StarterGui/client/DanteAnimator.client.luau` BUILD "S57" is
-  the only code file. Root cause of "ya no reproduce las animaciones": S56's
-  `applyTrackPriorities` compared two EnumItems with `<`. The engine throws
-  `attempt to compare EnumItem < EnumItem`; with `stunned` = idle id (her
-  dataStorage AND the defaults) the line ran at session start, the startup
-  thread died before `setBaseState("idle")` and before `session.ready =
-  true`, the heartbeat skipped the session forever → no animation on the
-  player rig nor on the selection dummy. S54 v6 only ASSIGNED priorities,
-  never compared them, so it animated. Details: CACHE §27.
-- **ERROR (SHIPPED BY SESSION 56, the worst kind: reported as "245 checks
-  green")**: the fix for the arms-in-prepare added a comparison the engine
-  rejects, and I did not know the rule nor look it up.
-- **LESSON 1 — THE ENGINE REJECTS, THE MOCK ACCEPTED (the lesson of this
-  session)**: the S56 mock represented enums as values that CAN be compared,
-  so the bench "confirmed" a line the engine throws on. Rule: **a mock must
-  forbid what the engine forbids** — every rejection the engine has is a
-  feature of the mock. The S57 mock gives EnumItem `__lt/__le/__gt/__ge`
-  that throw the engine's message (Luau supports `__lt`, so tables alone
-  would not reproduce it faithfully). Rule 2: when a fix uses an operation
-  you have not seen working in this repo, ask "does the engine allow it?" and
-  check the public docs / DevForum BEFORE shipping — a 10-second search would
-  have caught it.
-- **LESSON 2 — A STARTUP ERROR IS SILENT FOR THE PLAYER**: the thread dies
-  with one red line in Output and the player only sees "nothing animates".
-  Rule: in a startup path, bookkeeping must be non-fatal — wrap it (pcall) and
-  warn once; the "ready" flag must be reachable even if a cosmetic step
-  fails. `applyTrackPriorities` now works that way (verified: the S56 line
-  inside it would now only warn, and the body animates).
-- **LESSON 3 — WHEN THE OWNER SAYS "IT WORKED IN X"**: hash the file across
-  commits (`for c in …; git show $c:<file> | md5sum`) — one command gave the
-  timeline: S54 v6 bytes = `b5bb63d` = the `d32b97f` rollback she made after
-  S56, S55 = `1a30437`, S56 = `1a4858b` = `0fa7046`. It tells which tree is
-  the KNOWN-GOOD baseline.
-- **LESSON 4 — CROSS-VALIDATE THE MOCK ON BOTH KNOWN TREES**: the same
-  suite on the known-good tree (S54 v6: animates, 0 errors) and the
-  known-bad tree (S56: dead at the exact site). A mock consistent with the
-  owner's observations on both makes the green run on the fix meaningful; a
-  regression test I have not seen fail proves nothing (S54 rule, applied).
-- **FOUND BY THE BENCH (pre-existing, nobody reported them)**: (a)
-  `dataStorageSeen` was never set at startup → the first heartbeat tick
-  re-harvested dataStorage and loaded EVERY track a second time, and the idle
-  restarted 0.1 s after morph; (b) `DanteAnimState` named a layer that was
-  not playing (id unpublished / body dead). Both fixed and tested; the late
-  dataStorage path ("no" → retry up to 15 s) is untouched and tested.
-- **MOCK LESSONS (each one produced a false failure or a false pass)**:
-  a `local` declared AFTER a closure is invisible to it → a global nil at
-  call time (three times: the Enum table, `anim`, `Track`) — declare forward
-  references first; the Luau CLI keeps chunk globals and `_G` apart (`game =
-  x` at top level is NOT visible to `loadstring` chunks → sources get an env
-  whose `__index` is the mock's own `G` table; `_G.x = ` is readonly);
-  `os.exit` does not exist (a raised error = non-zero status); a NONE
-  sentinel for "property exists, default nil" must be normalised wherever raw
-  props are read (Parent chains crashed); `Instance` metatable local must
-  never share a name with the global the reset assigns; `Enum.__index`
-  closures need their table declared before; `ofId` helpers return lists.
-- **TEST-SHAPE LESSONS**: `SetAttribute` to the same value fires no signal —
-  after a preempt the animator clears ITS override but not the rig attribute,
-  so a test that sets the same attribute again silently does nothing (reset
-  it first); "count lines" is not "count occurrences" (one summary line has
-  two matches); after a re-pick the NEWEST track of an asset is the live one;
-  re-play nets fire on the 10 Hz tick, so sample per step, not at the end.
-- **DELETED BY THE OWNER (not by me)**: every install guide
-  (GUIA_INSTALACION_S41…S56), EXPLICACION_ANIMACION_DANTE.md and src.rar went
-  out in `0d75994`. My reading: she wants that clutter out of the repo → no
-  guide shipped from S57 on; instructions live in CACHE §27.4 and the
-  reply. Ask her if she wants a guide again.
-- **VERIFICATION**: `scripts/tests/dante_animator.luau` = 121 checks on the
-  REAL `DanteAnimator` + REAL `dataStorage` (ids read from the module):
-  startup, shared idle/stunned track, locomotion (walk/run/jump/fall), layers
-  (prepare held by the engine loop, leap played once, hit pose, swing
-  overlay at Action4), preempt on dead/downed/stunned/grabbed/health 0,
-  re-validation at tick 25/60, robustness (unknown state, missing asset,
-  dummy, destroy), late dataStorage, "sin-entrada", no runtime error. S57
-  121/121; S56 36/121; S54 v6 86/121 with 0 errors. `luau-compile` OK;
-  `luau-analyze` no new diagnostics; all 14 S56 files compile and none of
-  the others compares EnumItems.
-- **HONESTY**: the mock proves the animator runs and every state switches;
-  it cannot show the arms-in-prepare look (S56's purpose) or real rendering —
-  only she can confirm that in Studio.
-- **RULE FOR THE NEXT "it broke after version X" REPORT**: (1) fetch, hash
-  the file across commits → known-good tree; (2) diff known-good → broken;
-  (3) run the REAL file on a mock that REJECTS engine-forbidden operations;
-  (4) read the red Output line if she pastes it; (5) cross-validate on both
-  trees before trusting a green run.
-- Files touched: `StarterGui/client/DanteAnimator.client.luau`, `CACHE.md`
-  (header, §5.6 note, §9, §27), this file. Harness in the Session-57
-  workspace: `scripts/harness/{mock.luau,run.py}`,
-  `scripts/tests/dante_animator.luau`, `scripts/baseline/`.
+- **REPORT**: "otra vez tiene el error que habíamos solucionado: se atasca
+  con cosas pequeñas y empieza a moverse rara, es como si el tamaño de las
+  piernas no fuera suficiente o el hip". Video: 62 frames, 336x280; first
+  15 s = Windows properties flyout (ignore), then Studio: Dante walks up to a
+  low checkered platform and stays frozen at its foot, slightly tilted.
+- **WHAT THE VIDEO COULD AND COULD NOT SHOW**: at that resolution the platform
+  height is unreadable, so the video proves the SYMPTOM (stuck with input,
+  tilt) but not the step height. I did not guess a number from pixels.
+- **ROOT CAUSES** (CACHE §27.1): (1) the engine forces CanCollide=true every
+  frame on Torso/Head/HRP of every Humanoid — Dante's rig has its own
+  Humanoid, so the S49 client sweep (Stepped = before the physics step)
+  never worked; (2) the proxy HRP base sat at 1.68 (HRP 2.0 tall) while the
+  visible legs reach 2.68 — the engine only walks over what passes under the
+  HRP base, so steps 1.68–2.2 blocked him; (3) bonus: the hitbox had
+  CanTouch=false, so buzzsaw/pinball (Touched on "collision") never fired.
+- **FIX** (CACHE §27.2): collision group `DanteBodyGhost` (collides with
+  nothing) on the rig body except the hitbox; proxy HRP shortened to the rig
+  root's height without moving its centre → HipHeight = body hip 2.2, density
+  compensated; hitbox CanTouch=true; client debug verifies the group instead
+  of fighting the engine, and measures the real step height when stuck.
+- **DECISION REVERSED WITH EVIDENCE**: S49 rejected collision groups because
+  "attacks could miss the body". I read the Roblox docs: raycasts/overlaps DO
+  respect groups (RaycastParams/OverlapParams.CollisionGroup) — but TD only
+  queries parts NAMED collision/blockHitbox, and Touched ignores groups. So
+  the hitbox stays out of the group and the risk disappears. Lesson: a
+  recorded "rejected because unverifiable" decision is a TODO, not a verdict —
+  re-check it when the evidence becomes available.
+- **LESSON — the owner's intuition was data**: "legs not enough / hip" was
+  literally the geometry (base of the only collider 0.5 studs below the
+  visible hip). Earlier sessions explained the 1.7 away as "correct physics
+  avatar" (S41) instead of asking what that height DOES. When a user describes
+  a feeling in body terms, translate it into the physics quantity.
+- **ERROR CAUGHT BY TEST DESIGN (before running anything)**: my first step
+  scanner looked for "all rays hit up to the top" = a WALL; a step always lets
+  the upper rays pass, so it would have reported "nothing ahead" for every
+  step. Writing the expected numbers for H=1.5 exposed it. Lesson: write the
+  expected value table BEFORE the algorithm.
+- **ERROR CAUGHT BY THE ANALYZER**: FORMULA log had 9 placeholders and 10
+  arguments (Luau would have silently ignored the extra arg). Run
+  `luau-analyze` on every edit and diff its output against the baseline
+  (ignore "Unknown global" noise).
+- **ERROR — MY OWN OUTPUT DEGENERATED**: while writing the test file, the
+  lower half came out as repetitive junk (nonsense lines like `T7 late =
+  nil`). I noticed on re-reading and rewrote the whole file from scratch with
+  computed expectations. Lesson: re-read every generated file before using it;
+  a long Write is not a verified Write.
+- **CACHE CLAIM THAT WAS FALSE**: §5.6 said the S55 harness "LIVE IN THE
+  REPO under tools/s55_harness/" — `git ls-files` shows no `tools/` at HEAD
+  (never committed). Corrected in CACHE. Lesson: the cache is a map, not the
+  territory; `git ls-files` / `ls` before trusting any "lives in the repo".
+- **MOCK LESSONS (each cost a run)**: the Luau CLI's `_G` is read-only →
+  build the environment with `for k,v in pairs(_G)` and `loadstring` +
+  `setfenv`; a local declared at file scope AFTER a closure shadows the
+  closure's upvalue only for LATER code (T2's `local character/humanoid/rig`
+  vs the closures defined earlier → nil upvalues): name test locals
+  uniquely per section; `function T.Prop:get()` sugar does not exist in Luau
+  (compute Magnitude/Unit inside `__index`); a metatable table and the global
+  constructor must be different tables (assigning the global inside the chunk
+  overwrote the local metatable); `.Parent = x` must be routed through the
+  parenting helper or signals never fire.
+- **REAL CODE BUGS THE MOCK TESTS FOUND** (both fixed before delivery): a
+  late part NAMED "collision" was put in the ghost group (the handler only
+  compared the hitbox object) → name guard added; the DescendantAdded handler
+  requires `rig.Parent` (correct in the real flow: block [5] parents the rig
+  before [6c]) — the first test scene had skipped that order.
+- **OPS**: `luau-compile --binary` writes bytecode to stdout → capture bytes
+  in Python; contact sheets with ffmpeg (`tile=4x3`, drawtext frame numbers)
+  are still the way to read the owner's videos; the devforum threads and the
+  docs markdown (`create.roblox.com/docs/reference/engine/.../*.md`) are
+  fetchable with curl for exact wording.
+- Files touched: `Server/game/morphs.server.luau` (S57),
+  `StarterGui/client/DanteMovementDebug.client.luau` (S57),
+  `StarterGui/client/abilities/abilityBasics/dante/wingbeat.luau`,
+  `GUIA_INSTALACION_S57.md` (NEW), `CACHE.md` (header, §5.6, §12.4, §19.3,
+  §20.1, §27), this file. Verification: `scripts/test_s57.py` = 29 + 99
+  checks green; `scripts/apply_s57.py` reproduces the files from clean HEAD.
+- **HONESTY**: the runtime effect cannot be tested here. The guide lists the
+  three console/panel lines that prove each layer is active and the new
+  step-height diagnostic if anything is still stuck.

@@ -34,7 +34,59 @@ local morphsRemote = remotes:WaitForChild("morphs")
 -- [S45] build visible: el debug del cliente compara este atributo con su
 -- propia version y avisa si hay archivos de Dante mezclados (cliente nuevo
 -- + morphs viejo = guardianes de servidor desactivados sin darse cuenta).
-workspace:SetAttribute("DanteMorphsBuild", "S54")
+workspace:SetAttribute("DanteMorphsBuild", "S57")
+
+-- [S57 · ESCALONES] GRUPO FANTASMA DEL CUERPO DE DANTE ======================
+-- El motor de Roblox fuerza CanCollide=true CADA FRAME en el Torso, la
+-- Cabeza y el HumanoidRootPart de TODO Humanoid, y el rig de Dante trae el
+-- suyo propio (DanteRig.Humanoid). Ningun script puede ganarle a esa
+-- escritura: el barrido de la S49 corria ANTES del paso de fisica y el motor
+-- la deshacia dentro del paso. Resultado: el cuerpo del lobo chocaba con el
+-- mundo -> se atascaba en escalones pequenos, se ladeaba a cada paso y
+-- deslizaba inclinado en las escaleras.
+-- Solucion a prueba de motor: TODAS las partes del rig van a un grupo de
+-- colision que no choca con nada. El motor puede poner CanCollide=true mil
+-- veces por segundo: el grupo manda.
+-- LA HITBOX ("collision", la ex-Hurtbox) SE QUEDA FUERA del grupo: los
+-- raycasts y overlaps del juego respetan los grupos (documentacion de
+-- RaycastParams / OverlapParams.CollisionGroup) y en un grupo que no choca
+-- con "Default" los ataques de los EXE no la verian. Ella no colisiona
+-- porque no es una extremidad con nombre de rig: el motor no la toca.
+local PhysicsService = game:GetService("PhysicsService")
+local DANTE_GHOST_GROUP = "DanteBodyGhost"
+
+local function refreshDanteGhostGroup(): boolean
+        pcall(function()
+                PhysicsService:RegisterCollisionGroup(DANTE_GHOST_GROUP)
+        end)
+        local groups = {}
+        pcall(function()
+                groups = PhysicsService:GetRegisteredCollisionGroups()
+        end)
+        local ready = false
+        for _, group in ipairs(groups) do
+                if group.name == DANTE_GHOST_GROUP then
+                        ready = true
+                end
+        end
+        if not ready then
+                return false
+        end
+        -- no choca con NINGUN grupo (mundo "Default", "Player",
+        -- "PlayersNoCollide"...). Se refresca en cada morph para cubrir los
+        -- grupos que otros scripts registren despues del arranque.
+        for _, group in ipairs(groups) do
+                pcall(function()
+                        PhysicsService:CollisionGroupSetCollidable(DANTE_GHOST_GROUP, group.name, false)
+                end)
+        end
+        return true
+end
+
+local danteGhostGroupReady = refreshDanteGhostGroup()
+if not danteGhostGroupReady then
+        warn("[MORPHS][DANTE] [S57] No se pudo registrar el grupo de colision '" .. DANTE_GHOST_GROUP .. "': el cuerpo de Dante recae en el barrido por frame del cliente (menos a prueba del motor).")
+end
 
 local characterNames = {
         "sonicexe", "kolossos", "tailsdoll",
@@ -273,10 +325,29 @@ local function validatePursuitCoreHurtbox(rigModel: Model, rigRoot: BasePart): B
         hurtbox.Transparency = 1
         hurtbox.CanCollide = false
         hurtbox.CanQuery = true
-        hurtbox.CanTouch = false
+        -- [S57] CanTouch=true: las sierras/pinball del juego detectan al personaje
+        -- por el evento Touched de una parte llamada "collision" (mechanics.luau),
+        -- y Touched solo salta si AMBAS partes tienen CanTouch=true. Con false
+        -- (valor heredado de S54) Dante era inmune a esos mecanismos.
+        hurtbox.CanTouch = true
         hurtbox.Massless = true
         hurtbox.Anchored = false
         return hurtbox
+end
+
+-- [S57] Si un mismo personaje fue Dante (HRP del proxy acortado, bloque [7])
+-- y luego se morfa en otro personaje sin respawn, el HRP vuelve a su alto
+-- original: los demas personajes calculan su HipHeight con el root de 2.0.
+local function restoreDanteProxyRoot(characterModel: any)
+        local root = characterModel:FindFirstChild("HumanoidRootPart")
+        local originalY = characterModel:GetAttribute("DanteRootOrigY")
+        if root and root:IsA("BasePart") and typeof(originalY) == "number" and math.abs(root.Size.Y - originalY) > 0.01 then
+                root.Size = Vector3.new(root.Size.X, originalY, root.Size.Z)
+                print(string.format("[MORPHS][DANTE] [S57] HRP del proxy devuelto a %.2f de alto para el nuevo personaje (antes era Dante: root acortado).", originalY))
+        end
+        characterModel:SetAttribute("DanteRootOrigY", nil)
+        characterModel:SetAttribute("DanteBodyGhost", nil)
+        characterModel:SetAttribute("DanteGhostParts", nil)
 end
 
 local function resolveDanteRig(): Model?
@@ -416,6 +487,11 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         -- [DANTE PARTE 1] Resolucion del rig R15 (no es un dummy TD normal):
         -- nunca pasa por la migracion de juntas ni por las tablas del TD.
         local danteRigClone = nil
+        -- [S57] densidad compensada del HRP del proxy (se calcula en el bloque [7])
+        local danteProxyRootDensity = nil
+        if characterName ~= "dante" then
+                restoreDanteProxyRoot(currentCharacter)
+        end
         if characterName == "dante" then
                 local danteRig = resolveDanteRig()
                 if not danteRig then
@@ -696,7 +772,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                         newHurtbox.CFrame = rigRoot.CFrame
                         newHurtbox.Transparency = 1
                         newHurtbox.CanCollide = false
-                        newHurtbox.CanTouch = false
+                        newHurtbox.CanTouch = true -- [S57] ver validatePursuitCoreHurtbox
                         newHurtbox.CanQuery = true
                         newHurtbox.Massless = true
                         local hurtWeld = Instance.new("WeldConstraint")
@@ -715,18 +791,65 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 else
                         warn("[MORPHS][DANTE] [S54] El rig no trae Hurtbox y no se pudo crear: Dante NO es golpeable. Revisa el rig en Studio.")
                 end
+                -- [6c · S57] CUERPO SIN COLISION A PRUEBA DEL MOTOR: todo el rig,
+                -- menos la hitbox del TD, va al grupo fantasma (ver
+                -- refreshDanteGhostGroup). El atributo DanteBodyGhost le dice al
+                -- debug del cliente que proteccion esperar.
+                danteGhostGroupReady = refreshDanteGhostGroup() or danteGhostGroupReady
+                local ghostCount = 0
+                for _, part in ipairs(danteRigClone:GetDescendants()) do
+                        if part:IsA("BasePart") and part ~= tdHitbox and part.Name ~= "collision" then
+                                if danteGhostGroupReady then
+                                        part.CollisionGroup = DANTE_GHOST_GROUP
+                                        ghostCount += 1
+                                end
+                        end
+                end
+                if danteGhostGroupReady then
+                        -- piezas que aparezcan despues dentro del rig (FX, hitboxes
+                        -- de habilidad) entran al grupo en cuanto se parenten
+                        danteRigClone.DescendantAdded:Connect(function(obj)
+                                if obj:IsA("BasePart") and obj ~= tdHitbox and obj.Name ~= "collision" and danteRigClone.Parent then
+                                        obj.CollisionGroup = DANTE_GHOST_GROUP
+                                end
+                        end)
+                end
+                currentCharacter:SetAttribute("DanteBodyGhost", danteGhostGroupReady and DANTE_GHOST_GROUP or nil)
+                currentCharacter:SetAttribute("DanteGhostParts", ghostCount)
 
                 -- [7] HipHeight del PROXY: pies de Dante exactamente sobre el piso.
                 -- pies (HRP del rig -> suelo) = Hip del CUERPO del rig + mitad del alto
                 -- del root del rig (semantica R15). El proxy R15 apoya la BASE de su
                 -- HRP a 'HipHeight' del piso; el proxy R6 apoya la BASE del Torso
                 -- (su HRP queda a HipHeight + 1.0 del piso).
-                -- [S41] NOTA para el dueño: este HipHeight del proxy NUNCA es el 2.2
-                -- del cuerpo de Dante: es la altura del avatar INVISIBLE que lleva la
-                -- fisica. Ejemplo real: cuerpo 2.2 + root 1.0 -> pies 2.7 -> proxy R15
-                -- (root 2.0) queda en 1.7. El cuerpo visible conserva su 2.2.
+                -- [S41] NOTA para el dueño: este HipHeight es el del avatar INVISIBLE
+                -- que lleva la fisica (no el del Humanoid del rig).
+                -- [S57 · ESCALONES] "como si las piernas no alcanzaran": del personaje
+                -- solo choca el HRP del proxy (el cuerpo del lobo va en el grupo
+                -- fantasma) y el motor solo deja caminar por encima de lo que pasa
+                -- por debajo de la BASE de ese HRP, que queda a HipHeight del piso.
+                -- Con el HRP estandar (2.0 de alto, centro a 2.68) la base quedaba a
+                -- 1.68: todo escalon entre 1.68 y la cadera real (2.2) frenaba a
+                -- Dante aunque sus piernas visibles llegan a 2.68 (Amy 1.75,
+                -- Knuckles 2.4: por eso "a los normales no les pasa").
+                -- Fix: el HRP invisible toma el ALTO del root del rig (0.96) SIN
+                -- mover su centro -> su base sube a la cadera real y HipHeight pasa
+                -- a ser exactamente el Hip del CUERPO (2.2). Misma masa (densidad
+                -- compensada en el bucle de friccion, al final del morph).
                 local feetOffset = rigHumanoid.HipHeight + (rigRoot.Size.Y * 0.5)
                 local proxyRoot = currentCharacter:FindFirstChild("HumanoidRootPart")
+                if humanoid.RigType == Enum.HumanoidRigType.R15 and proxyRoot and proxyRoot:IsA("BasePart") then
+                        local targetRootY = math.clamp(rigRoot.Size.Y, 0.5, 2)
+                        if proxyRoot.Size.Y > targetRootY + 0.01 then
+                                local oldVolume = proxyRoot.Size.X * proxyRoot.Size.Y * proxyRoot.Size.Z
+                                currentCharacter:SetAttribute("DanteRootOrigY", proxyRoot.Size.Y)
+                                proxyRoot.Size = Vector3.new(proxyRoot.Size.X, targetRootY, proxyRoot.Size.Z)
+                                local newVolume = proxyRoot.Size.X * proxyRoot.Size.Y * proxyRoot.Size.Z
+                                if newVolume > 0 then
+                                        danteProxyRootDensity = 0.7 * (oldVolume / newVolume)
+                                end
+                        end
+                end
                 local proxyRootY = (proxyRoot and proxyRoot.Size.Y) or 2
                 local targetHip
                 if humanoid.RigType == Enum.HumanoidRigType.R15 then
@@ -776,7 +899,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 humanoid.JumpHeight = 8.5
 
                 print(string.format(
-                        "[MORPHS][DANTE] [S54] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f) -> Hip %.2f. El Hip del proxy es el avatar INVISIBLE (fisica); el CUERPO de Dante conserva su %.2f. Bypass anti-R15 activo. Legs TD creadas (flujo del cliente ya no se cuelga en playerSounds) + stats normalizados (walk 16 / run 30 / salto 60 + stats de ronda anterior limpiados) + Hurtbox validada como hitbox del TD.",
+                        "[MORPHS][DANTE] [S57] Rig R15 adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f de alto) -> Hip %.2f (= cadera real: el proxy sube escalones de hasta %.2f sin saltar). Cuerpo en grupo fantasma '%s' (%s partes, sin colision a prueba del motor; hitbox fuera del grupo). Legs TD creadas + stats normalizados (walk 16 / run 30 / salto 60) + Hurtbox = hitbox del TD.",
                         player.Name,
                         rigHumanoid.HipHeight,
                         rigRoot.Size.Y,
@@ -784,7 +907,9 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                         tostring(humanoid.RigType),
                         proxyRootY,
                         humanoid.HipHeight,
-                        rigHumanoid.HipHeight
+                        humanoid.HipHeight,
+                        danteGhostGroupReady and DANTE_GHOST_GROUP or "SIN GRUPO",
+                        tostring(currentCharacter:GetAttribute("DanteGhostParts"))
                 ))
         end
 
@@ -1201,11 +1326,17 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         local danteRigRef = danteRigClone and currentCharacter:FindFirstChild("DanteRig") or nil
         for Index, Value: BasePart in currentCharacter:GetDescendants() do
                 if Value:IsA('BasePart') then
-                        Value.CollisionGroup = 'Player'
                         local isDanteRigPart = danteRigRef ~= nil and Value:IsDescendantOf(danteRigRef)
+                        -- [S57] el cuerpo de Dante se queda en su grupo fantasma (sin
+                        -- colision a prueba del motor); solo su hitbox va a 'Player'
+                        if not isDanteRigPart or Value.CollisionGroup ~= DANTE_GHOST_GROUP then
+                                Value.CollisionGroup = 'Player'
+                        end
                         if not isDanteRigPart and (Value.Name == "HumanoidRootPart" or string.find(string.lower(Value.Name), "leg") or Value.Name == "collision") then
+                                -- [S57] HRP del proxy mas bajo (base en la cadera real):
+                                -- densidad compensada para conservar la masa de siempre
                                 Value.CustomPhysicalProperties = PhysicalProperties.new(
-                                        0.7,
+                                        danteProxyRootDensity or 0.7,
                                         2.0,
                                         0.0,
                                         100,

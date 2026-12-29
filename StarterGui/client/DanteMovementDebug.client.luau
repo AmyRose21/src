@@ -30,8 +30,9 @@
 -- v2 (S41): arreglos tras el reporte "dice 1.7 y el cuerpo de Dante es 2.2":
 --   * El panel ahora muestra AMBOS valores por separado:
 --       - "Hip proxy (fisica)": HipHeight del avatar invisible que lleva la
---       fisica (NUNCA es 2.2: se calcula para dejar los pies de Dante en el
---       piso; con rig Hip 2.2 + root 1.0 -> pies 2.7 -> proxy R15 1.7).
+--       fisica (se calcula para dejar los pies de Dante en el piso; desde S57
+--       el HRP del proxy lleva el alto del root del rig, asi que coincide con
+--       el Hip del cuerpo: 2.2. Antes era 1.7 porque el root media 2.0).
 --       - "Cuerpo (rig)": HipHeight del Humanoid del rig R15 de Dante (el
 --       2.2 de la spec). Si alguien lo toca: alerta CUERPO ALTERADO.
 --       - "Pies": la formula completa (rig Hip + root/2) para verificar.
@@ -110,7 +111,22 @@ local PREFIX = "[DANTE-DEBUG]"
 -- frame). Sintomas que perseguia: al caminar el cuerpo se desplazaba un
 -- poco de lado a cada paso y en escalones se atrancaba con inclinaciones y
 -- deslizamiento lento (los personajes normales de TD no lo hacen).
-local SCRIPT_BUILD = "S50"
+-- [S57] ESCALONES Y MOVIMIENTO RARO (video del 29-12): dos causas, dos fixes.
+--   (1) El motor fuerza CanCollide=true CADA FRAME en Torso/Cabeza/HRP del
+--       Humanoid del rig; el barrido de la S49 corria ANTES del paso de fisica
+--       y el motor lo deshacia dentro del paso -> el cuerpo del lobo chocaba
+--       con el mundo. Ahora morphs mete todo el rig (menos la hitbox) en el
+--       grupo de colision "DanteBodyGhost", que no choca con nada: el grupo
+--       manda sobre cualquier CanCollide. Aqui se VERIFICA el grupo; el
+--       barrido por frame queda solo como respaldo si el grupo faltara.
+--   (2) El HRP del proxy (lo unico que choca) tenia la base a 1.68 del piso:
+--       el motor no deja caminar por encima de lo que pasa por debajo de esa
+--       base, asi que todo escalon entre 1.68 y la cadera real (2.2) frenaba
+--       a Dante ("como si las piernas no alcanzaran"). morphs S57 acorta el
+--       HRP sin mover su centro: base en la cadera, HipHeight = 2.2.
+--   Nuevo: diagnostico de ESCALON cuando esta atascado (altura real del
+--   obstaculo delante, medida con rayos) y fila "Cuerpo colision" en el panel.
+local SCRIPT_BUILD = "S57"
 
 local connections = {}
 local heartbeatConn = nil
@@ -127,6 +143,7 @@ local latest = {
         cuerpo = "-",
         pies = "-",
         rigOffset = "-",
+        ghost = "-",
         anim = "-",
         stuck = "-",
         flujo = "-",
@@ -169,6 +186,11 @@ local function classifySlope(slope: number): (string, string)
         return "SUELO", " - SUELO CAMINABLE: BUG REAL (cuna), revisar"
 end
 
+-- [S57] ESCALON: alturas (studs sobre los pies) a las que se lanzan los rayos
+-- horizontales cuando Dante esta atascado. La altura del escalon que lo frena
+-- queda entre la mas alta que SI golpea y la mas baja que NO.
+local OBSTACLE_HEIGHTS = { 0.2, 0.5, 0.8, 1.0, 1.2, 1.5, 1.75, 2.0, 2.2, 2.5, 3.0, 3.5, 4.0 }
+
 -- ------------------------------------------------------------- panel HUD ---
 local panelGui = nil
 local panelLabels = {}
@@ -192,7 +214,7 @@ local function buildPanel()
 
         local frame = Instance.new("Frame")
         frame.Name = "Panel"
-        frame.Size = UDim2.new(0, 270, 0, 305)
+        frame.Size = UDim2.new(0, 270, 0, 324)
         frame.Position = UDim2.new(0, 10, 0, 120)
         frame.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
         frame.BackgroundTransparency = 0.25
@@ -212,7 +234,7 @@ local function buildPanel()
         header.TextSize = 13
         header.Parent = frame
 
-        local keys = { "state", "speed", "target", "jump", "ground", "slope", "hip", "cuerpo", "pies", "rigOffset", "anim", "stuck", "flujo", "statsLine" }
+        local keys = { "state", "speed", "target", "jump", "ground", "slope", "hip", "cuerpo", "pies", "rigOffset", "ghost", "anim", "stuck", "flujo", "statsLine" }
         local titles = {
                 state = "Estado",
                 speed = "Velocidad",
@@ -224,6 +246,7 @@ local function buildPanel()
                 cuerpo = "Cuerpo (rig)",
                 pies = "Pies",
                 rigOffset = "Rig offset",
+                ghost = "Cuerpo colision",
                 anim = "Anim",
                 stuck = "Atasco",
                 flujo = "Flujo TD",
@@ -270,6 +293,7 @@ local function refreshPanel()
                 cuerpo = "Cuerpo (rig)",
                 pies = "Pies",
                 rigOffset = "Rig offset",
+                ghost = "Cuerpo colision",
                 anim = "Anim",
                 stuck = "Atasco",
                 flujo = "Flujo TD",
@@ -344,6 +368,36 @@ local function startMonitoring(character)
         groundRayParams.FilterType = Enum.RaycastFilterType.Exclude
         groundRayParams.FilterDescendantsInstances = { character }
 
+        -- [S57] medicion del escalon que frena a Dante: rayos horizontales en
+        -- la direccion del input, a varias alturas sobre los pies (de abajo
+        -- hacia arriba), excluyendo al propio personaje. Un escalon detiene los
+        -- rayos bajos y deja pasar los altos, asi que su altura esta entre la
+        -- mas alta que SI golpea y la mas baja que NO.
+        --   (-1, -1) nada que frene desde el suelo; (4.0, 4.0) pared (golpea
+        --   hasta arriba); (min, max) escalon entre ambos.
+        local function scanObstacleAhead(): (number, number)
+                local dir = humanoid.MoveDirection
+                if dir.Magnitude < 0.1 then
+                        return -1, -1
+                end
+                local forward = Vector3.new(dir.X, 0, dir.Z).Unit
+                local feetY = hrp.Position.Y - (humanoid.HipHeight + hrp.Size.Y * 0.5)
+                local count = #OBSTACLE_HEIGHTS
+                -- primera altura (de abajo arriba) cuyo rayo NO golpea: el
+                -- escalon mide entre la anterior y esa. Si todas golpean es una
+                -- pared; si la mas baja ya pasa, no hay escalon desde el suelo.
+                for i, h in ipairs(OBSTACLE_HEIGHTS) do
+                        local origin = Vector3.new(hrp.Position.X, feetY + h, hrp.Position.Z)
+                        if not Workspace:Raycast(origin, forward * 3.0, groundRayParams) then
+                                if i == 1 then
+                                        return -1, -1
+                                end
+                                return OBSTACLE_HEIGHTS[i - 1], OBSTACLE_HEIGHTS[i]
+                        end
+                end
+                return OBSTACLE_HEIGHTS[count], OBSTACLE_HEIGHTS[count]
+        end
+
         -- [v2] baseline: el morph escribe DanteBaselineHip AL FINAL del attach
         -- (despues del tag). Como este monitor se activa CON el tag, el atributo
         -- aun no existe: se espera de forma asincrona y se actualiza al aparecer.
@@ -372,6 +426,17 @@ local function startMonitoring(character)
         end
         local morphsNum = buildNumber(morphsBuild)
         local svDebugNum = buildNumber(svDebugBuild)
+        -- [S57] el fix de escalones/colision vive en morphs S57 (grupo fantasma
+        -- + HRP acortado): con un morphs mas viejo el cuerpo vuelve a chocar y
+        -- el proxy vuelve a subir solo hasta 1.68.
+        if morphsNum ~= nil and svDebugNum ~= nil and morphsNum >= 45 and svDebugNum >= 45 and morphsNum < 57 then
+                alert(string.format(
+                        "INSTALACION INCOMPLETA (S57): cliente %s, morphs %s, debug-servidor %s. El fix de ESCALONES y del CUERPO SIN COLISION vive en morphs S57 (grupo fantasma + HRP acortado): reemplaza Server/game/morphs.server.luau por el del zip S57. Mientras tanto corre el barrido por frame de respaldo.",
+                        SCRIPT_BUILD,
+                        tostring(morphsBuild),
+                        tostring(svDebugBuild)
+                ))
+        end
         if morphsNum == nil or morphsNum < 45 or svDebugNum == nil or svDebugNum < 45 then
                 alert(string.format(
                         "INSTALACION INCOMPLETA: cliente %s, morphs %s, debug-servidor %s (nil = archivo viejo sin reemplazar). Los fixes de salto/movilidad (S43-S45) NO estan corriendo: reemplaza los scripts del zip en sus rutas (morphs y debug-servidor minimo S45).",
@@ -423,8 +488,8 @@ local function startMonitoring(character)
         end))
 
         -- [v2] HipHeight del PROXY (fisica invisible): desviaciones respecto al
-        -- baseline calculado por el morph. Este NUNCA tiene que ser 2.2: es la
-        -- altura del avatar invisible para que los PIES de Dante toquen el piso.
+        -- baseline calculado por el morph. Es la altura del avatar invisible para
+        -- que los PIES de Dante toquen el piso (desde S57 = Hip del cuerpo, 2.2).
         track(humanoid:GetPropertyChangedSignal("HipHeight"):Connect(function()
                 -- releer baseline: el morph escribe Hip y atributo en el mismo frame
                 -- del servidor; si la propiedad llega antes que el atributo al
@@ -456,6 +521,15 @@ local function startMonitoring(character)
         -- y todos los watchers del rig se enganchan al aparecer el modelo.
         local rigRef, rigRootRef, rigHumanoidRef = nil, nil, nil
         local rigSpecHip = nil
+        -- [S57] estado compartido bindRig -> Heartbeat sobre la proteccion del
+        -- cuerpo: grupo esperado, partes protegidas, partes sin proteger (para
+        -- el barrido de respaldo) y la hitbox del TD (nunca en el grupo).
+        local ghostInfo = {
+                group = character:GetAttribute("DanteBodyGhost") or "DanteBodyGhost",
+                protectedCount = 0,
+                unprotected = {},
+                hitbox = nil,
+        }
 
         local function bindRig(rig)
                 rigRef = rig
@@ -530,31 +604,29 @@ local function startMonitoring(character)
                         end))
                 end
 
-                -- [S49] BARRIDO: todas las partes del rig, sin colision, siempre
-                -- (tambien en el cliente, que es quien simula el personaje).
-                local rigParts = {}
-                local lastCollisionAlert = 0
-                local collisionReverts = 0
+                -- [S57] CUERPO SIN COLISION, A PRUEBA DEL MOTOR. El motor fuerza
+                -- CanCollide=true cada frame en Torso/Cabeza/HRP del Humanoid del
+                -- rig; el barrido de la S49 (antes del paso de fisica) no podia
+                -- ganarle. Ahora morphs mete el rig en el grupo fantasma
+                -- "DanteBodyGhost" (no choca con nada). Aqui se VERIFICA:
+                --   - partes en el grupo -> protegidas, no se tocan (0 escrituras);
+                --   - partes SIN grupo (morphs viejo, registro fallido) -> barrido
+                --     de respaldo de la S49 para esas partes;
+                --   - la hitbox "collision" nunca entra al grupo (los raycasts del
+                --     juego deben verla) y se mantiene sin colision por barrido.
+                ghostInfo.group = character:GetAttribute("DanteBodyGhost") or ghostInfo.group
+                ghostInfo.protectedCount = 0
+                ghostInfo.unprotected = {}
+                ghostInfo.hitbox = nil
                 for _, part in ipairs(rig:GetDescendants()) do
                         if part:IsA("BasePart") then
-                                table.insert(rigParts, part)
-                                track(part:GetPropertyChangedSignal("CanCollide"):Connect(function()
-                                        if part.CanCollide and part.Parent then
-                                                -- [S49] desactivar EN CLIENTE (hasta S47 solo se avisaba)
-                                                collisionReverts += 1
-                                                pcall(function()
-                                                        part.CanCollide = false
-                                                end)
-                                                if os.clock() - lastCollisionAlert > 3 then
-                                                        lastCollisionAlert = os.clock()
-                                                        alert(string.format(
-                                                                "COLISION ON en parte del rig '%s' -> desactivada en cliente [S49] (%d reversiones; cuna potencial en pendientes/escalones).",
-                                                                part.Name,
-                                                                collisionReverts
-                                                        ))
-                                                end
-                                        end
-                                end))
+                                if part.Name == "collision" then
+                                        ghostInfo.hitbox = part
+                                elseif part.CollisionGroup == ghostInfo.group then
+                                        ghostInfo.protectedCount += 1
+                                else
+                                        table.insert(ghostInfo.unprotected, part)
+                                end
                                 track(part:GetPropertyChangedSignal("Transparency"):Connect(function()
                                         if part.Transparency >= 0.5 and part.Name ~= "Hurtbox" then
                                                 log("parte del rig '" .. part.Name .. "' ahora transparencia " .. tostring(part.Transparency))
@@ -567,14 +639,58 @@ local function startMonitoring(character)
                                 end))
                         end
                 end
-                -- [S49] barrido por frame (antes del paso de fisica): aunque
-                -- una senal de cambio llegue tarde, ninguna parte del rig
-                -- entra a la simulacion con la colision activada.
+                if #ghostInfo.unprotected == 0 then
+                        log(string.format(
+                                "[S57] Cuerpo de Dante protegido por el grupo fantasma '%s' (%d partes, sin colision a prueba del motor). Hitbox 'collision' fuera del grupo (visible para los ataques).",
+                                ghostInfo.group,
+                                ghostInfo.protectedCount
+                        ))
+                else
+                        alert(string.format(
+                                "CUERPO SIN GRUPO FANTASMA: %d partes del rig NO estan en '%s' (%d si). Causa: morphs anterior a S57 o registro del grupo fallido. Activo el barrido por frame de respaldo (S49) - reemplaza morphs.server.luau por el del zip S57.",
+                                #ghostInfo.unprotected,
+                                ghostInfo.group,
+                                ghostInfo.protectedCount
+                        ))
+                end
+                -- [S57] barrido por frame SOLO para lo no protegido por el grupo
+                -- (la hitbox siempre; el resto solo si el grupo fantasma fallo).
+                -- Las partes del grupo fantasma no se tocan: el grupo ya impide
+                -- la colision aunque el motor ponga CanCollide=true.
+                local lastCollisionAlert = 0
+                local collisionReverts = 0
                 track(RunService.Stepped:Connect(function()
-                        for _, part in ipairs(rigParts) do
+                        local hitbox = ghostInfo.hitbox
+                        if hitbox and hitbox.Parent and hitbox.CanCollide then
+                                hitbox.CanCollide = false
+                        end
+                        if #ghostInfo.unprotected == 0 then
+                                return
+                        end
+                        for _, part in ipairs(ghostInfo.unprotected) do
                                 if part.CanCollide and part.Parent then
                                         collisionReverts += 1
                                         part.CanCollide = false
+                                end
+                        end
+                        if collisionReverts > 0 and os.clock() - lastCollisionAlert > 3 then
+                                lastCollisionAlert = os.clock()
+                                alert(string.format(
+                                        "COLISION ON en el cuerpo del rig -> desactivada por el BARRIDO DE RESPALDO [S49] (%d reversiones; sin grupo fantasma el motor la vuelve a activar dentro del paso de fisica).",
+                                        collisionReverts
+                                ))
+                        end
+                end))
+                -- piezas anadidas mas tarde dentro del rig: protegidas si traen el
+                -- grupo (morphs las mete por DescendantAdded), barrido si no
+                track(rig.DescendantAdded:Connect(function(obj)
+                        if obj:IsA("BasePart") and obj.Parent then
+                                if obj.Name == "collision" then
+                                        ghostInfo.hitbox = obj
+                                elseif obj.CollisionGroup ~= ghostInfo.group then
+                                        table.insert(ghostInfo.unprotected, obj)
+                                else
+                                        ghostInfo.protectedCount += 1
                                 end
                         end
                 end))
@@ -600,7 +716,7 @@ local function startMonitoring(character)
                         end
                         local ok = math.abs(humanoid.HipHeight - expectedProxyHip) <= 0.05
                         log(string.format(
-                                "FORMULA: cuerpo rig Hip %.3f + root %.2f/2 = PIES %.3f | proxy %s root %.2f -> Hip %.3f (esperado %.3f) -> %s. El %.3f del panel es el proxy INVISIBLE (fisica); el CUERPO de Dante sigue en %.3f.",
+                                "FORMULA [S57]: cuerpo rig Hip %.3f + root %.2f/2 = PIES %.3f | proxy %s root %.2f de alto -> Hip %.3f (esperado %.3f) -> %s. HipHeight = Hip del CUERPO (%.3f): el proxy sube escalones de hasta esa altura sin saltar; el CUERPO de Dante sigue en %.3f.",
                                 rigHip,
                                 rigRootY,
                                 feetOffset,
@@ -1025,6 +1141,18 @@ local function startMonitoring(character)
                         latest.statsLine = "sin stats"
                 end
 
+                -- [S57] fila Cuerpo colision: grupo fantasma (proteccion real) o
+                -- barrido de respaldo
+                if rigRef then
+                        if #ghostInfo.unprotected == 0 then
+                                latest.ghost = string.format("grupo fantasma (%d partes)", ghostInfo.protectedCount)
+                        else
+                                latest.ghost = string.format("SIN GRUPO: barrido (%d partes)", #ghostInfo.unprotected)
+                        end
+                else
+                        latest.ghost = "-"
+                end
+
                 latest.ground = tostring(humanoid.FloorMaterial)
 
                 local ray = Workspace:Raycast(hrp.Position, Vector3.new(0, -8, 0), groundRayParams)
@@ -1124,17 +1252,39 @@ local function startMonitoring(character)
                 -- atasco: input activo pero velocidad ~0 (la cuna de pendientes)
                 if moving and hSpeed < 1 and not isFrozen then
                         stuckAccumulator += 0.1
+                        -- [S57] ESCALON: altura real del obstaculo delante (rayos
+                        -- horizontales a varias alturas sobre los pies). Si el
+                        -- obstaculo es MAS BAJO que HipHeight y aun asi se atasca,
+                        -- el que choca es el CUERPO (grupo fantasma ausente).
+                        local lowBound, highBound = scanObstacleAhead()
+                        local maxStep = humanoid.HipHeight
                         latest.stuck = string.format("%.1fs", stuckAccumulator)
+                        if lowBound >= 0 then
+                                latest.stuck = string.format("%.1fs (obstaculo %.1f-%.1f, sube hasta %.1f)", stuckAccumulator, lowBound, highBound, maxStep)
+                        end
                         if stuckAccumulator > 1.5 then
                                 local clase, extra = classifySlope(slope)
+                                local stepText
+                                if lowBound < 0 then
+                                        stepText = " | ESCALON: ningun obstaculo delante a la altura del cuerpo (no es un escalon: revisa friccion, suelo o otra fuerza)"
+                                elseif lowBound >= OBSTACLE_HEIGHTS[#OBSTACLE_HEIGHTS] then
+                                        stepText = " | ESCALON: pared o escalon de MAS de 4 studs delante (salta o rodea)"
+                                elseif lowBound >= maxStep then
+                                        stepText = string.format(" | ESCALON: obstaculo de %.2f a %.2f studs, MAS ALTO que el paso del proxy (%.2f): es normal, hay que saltar", lowBound, highBound, maxStep)
+                                elseif highBound <= maxStep then
+                                        stepText = string.format(" | ESCALON: obstaculo de %.2f a %.2f studs, mas BAJO que el paso del proxy (%.2f) -> BUG REAL: el CUERPO esta chocando (revisa 'Cuerpo colision' en el panel)", lowBound, highBound, maxStep)
+                                else
+                                        stepText = string.format(" | ESCALON: obstaculo de %.2f a %.2f studs, justo en el limite del paso del proxy (%.2f)", lowBound, highBound, maxStep)
+                                end
                                 alert(string.format(
-                                        "ATASCADO/%s: input moviendo, velocidad %.2f, suelo %s, pendiente %.1f, estado %s%s",
+                                        "ATASCADO/%s: input moviendo, velocidad %.2f, suelo %s, pendiente %.1f, estado %s%s%s",
                                         clase,
                                         hSpeed,
                                         tostring(humanoid.FloorMaterial),
                                         slope,
                                         tostring(humanoid:GetState()),
-                                        extra
+                                        extra,
+                                        stepText
                                 ))
                                 stuckAccumulator = 0
                         end
@@ -1184,4 +1334,4 @@ if LocalPlayer.Character then
         watchCharacter(LocalPlayer.Character)
 end
 
-print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v6 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). S47: fila Anim para el animador EXTERNO (StarterGui > client > DanteAnimator — ya no se pega nada dentro del rig; muestra S47-ext / S46 / SIN ANIMADOR). S50: TODO salto usa la animacion jump (corriendo incluido; fall solo en caidas reales: resortes/bordes y la parte final del salto). S49: la colision de las partes del rig se desactiva TAMBIEN en el cliente (antes solo se avisaba). S44: el Humanoid del rig se neutraliza EN CLIENTE (era el pin que mataba el salto). El GUARDIAN de stats, el SPRINT DE RESPALDO, el GUARDIAN DE SALTO y la NEUTRALIZACION DEL RIG siguen activos aunque el debug este apagado.")
+print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v6 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). S57: el cuerpo del rig va en el grupo fantasma (verificado aqui; barrido de respaldo solo si falta), el HRP del proxy tiene la base en la cadera real (HipHeight = Hip del cuerpo) y el aviso de ATASCADO mide la altura real del escalon delante. S50: todo salto usa la animacion jump. S44: el Humanoid del rig se neutraliza EN CLIENTE (era el pin que mataba el salto). El GUARDIAN de stats, el SPRINT DE RESPALDO, el GUARDIAN DE SALTO y la NEUTRALIZACION DEL RIG siguen activos aunque el debug este apagado.")

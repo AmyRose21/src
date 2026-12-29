@@ -3,31 +3,33 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 57 — S57: "S56 BROKE DANTE'S
-> ANIMATIONS". Owner report: with S56 Dante animated NOTHING (nor the
-> selection dummy); S54 v6 did. ROOT CAUSE: S56's new `applyTrackPriorities`
-> compared two EnumItems with `<` — the Roblox engine FORBIDS relational
-> operators on EnumItems ("attempt to compare EnumItem < EnumItem"); with
-> her `stunned` = idle id the comparison ran at SESSION START, killed the
-> startup thread before `session.ready` → the heartbeat ignored the rig
-> forever. Fix in DanteAnimator S57 (1 code file): priorities ordered by an
-> explicit number table (`PRIORITY_RANK`, enums only assigned), the priority
-> pass wrapped in pcall + one warn (a cosmetic pass can never kill a session),
-> plus two things the bench exposed: the double track load on the first tick
-> (dataStorageSeen never set at startup) and a misleading `DanteAnimState`.
-> Verification: 121-check bench on the REAL sources — S57 121/121, S56
-> 36/121 with the exact error, S54 v6 animates with 0 errors (matches her
-> report). The S56 mock PASSED a comparison the engine rejects: a mock must
-> forbid what the engine forbids. See §27. Previous: Session 56 — S56: DANTE
-> ARMS (shared-track
+> Last updated: 2026-12-30 (Session 57 — S57: DANTE "STUCK ON SMALL STEPS /
+> MOVES WEIRD" (the owner's video of 29-12: Dante frozen at the foot of a low
+> checkered platform). Two causes found and fixed, both in
+> `Server/game/morphs.server.luau` (build S57): (1) the Roblox engine forces
+> `CanCollide = true` EVERY FRAME on the Torso/Head/HumanoidRootPart of every
+> Humanoid, and Dante's rig has its own Humanoid → the S49 client sweep (which
+> runs BEFORE the physics step) could never win, so the wolf's body was
+> colliding with the world. Fix = collision group `DanteBodyGhost` (collides
+> with nothing) on every rig part EXCEPT the TD hitbox `collision` (queries
+> respect groups: docs of RaycastParams/OverlapParams.CollisionGroup). (2) The
+> proxy's HRP (the only collider) had its base at 1.68 while Dante's visible
+> legs reach 2.68: every step between 1.68 and the real hip (2.2) blocked him
+> ("como si las piernas no alcanzaran"). Fix = the invisible HRP takes the
+> rig root's height (0.96) WITHOUT moving its centre → base at the hip,
+> `HipHeight` = the body's hip (2.2), same mass (density compensated). Also:
+> hitbox `CanTouch = true` (buzzsaw/pinball detect through `Touched`), new
+> STUCK diagnostic that measures the real step height. Verification: official
+> `luau-compile`, `luau-analyze` (no new diagnostics), 29 static checks +
+> 99 behaviour checks running the REAL new code under a strict mock.
+> See §27. Previous: Session 56 — S56: DANTE ARMS (shared-track
 > priority bug: the idle track ran at Action because `stunned` shares its id,
 > tying with the ability layer → fixed with the lowest-priority rule + layers
 > at Action2 + single-play leap), STILL CAMERA v6 (height stabilizer), TROPHY
 > V2.5 (carried trophies massless + non-colliding, up to 6 minis, Swap/Rotate,
 > statues animated, cards selectable because the Roblox backpack is HIDDEN
 > by default.luau, new client section "Guardados"), LOBBY NO-COLLIDE for every
-> rig (collisions.server rewritten). 245-check mock bench on the real files
-> (which MISSED the fatal comparison — see §27.3).
+> rig (collisions.server rewritten). 245-check mock bench on the real files.
 > See §26. Previous: Session 55 — S55: DANTE FIX 5 + LMS BUFF +
 > "VOID GLASS" GUIS. (1) The 4th "prepare/hit do not show" report is
 > solved at the root: those poses are ONE-frame looped animations and
@@ -489,15 +491,16 @@ for EVERY rig + late parts; was R6-only once), `PlayerHammerSystem`, `remove unu
 - `Test de movimiento martillo.client.luau` [c] + meta — hammer C0 debugger
   (**disabled**, buggy past line 141).
 
-> S57 NOTE: `tools/s55_harness/` was NEVER committed by the owner (it is not
-> in the repo). The S57 harness lives in the Session-57 workspace:
-> `scripts/harness/{mock.luau,run.py}` + `scripts/tests/dante_animator.luau`
-> + `scripts/baseline/DanteAnimator.{S54v6,S56}.luau` (§27.3). Its mock
-> REJECTS what the engine rejects (EnumItem relational comparison throws).
-
 ### 5.6 tools/s55_harness/ (Session 55 — assistant test infrastructure, NOT for Studio)
 
-Nothing in this folder is pasted into Studio. It runs the REAL repo scripts
+**[S57 CORRECTION — verified with `git ls-files` at HEAD `0fa7046`: this folder
+is NOT in the repo.** It was never committed (the S55 zip did not carry it).
+Treat the table below as the DESCRIPTION of a harness you must rebuild, not as
+files you can run. S57 rebuilt its own (`scripts/apply_s57.py`,
+`scripts/test_s57.py` + `scripts/s57_harness/` in that session's sandbox):
+splices exact regions of the REAL sources into a Luau-CLI bundle with a strict
+Roblox mock, run through `loadstring` + `setfenv` (the CLI's `_G` is
+read-only). Nothing in this folder is pasted into Studio. It runs the REAL repo scripts
 inside the official Luau CLI through a Roblox mock (strict on member names).
 
 | Path | Role |
@@ -695,10 +698,8 @@ Place-file-only (NOT in repo): `Assets.Remotes.Ability/FX`,
 
 **Current state at HEAD (updated 2026-12-29, Session 54): INTEGRATED as
 "Part 1" (see §12) + "Part 2" SHIPPED — skills Quick Swing [E] / Wingbeat [Q]
-and a valid TD hitbox (see §24). Animator timeline: S54 v6 (worked) → S55
-(layer design) → S56 (BROKE all animations: EnumItem comparison at session
-start, §27) → **S57 = the fix; install DanteAnimator S57**. The text below
-this line keeps the Session-39 historical record.**
+and a valid TD hitbox (see §24). The text below this line keeps the
+Session-39 historical record.**
 
 **Historical state at Session 39 (2026-12-27): NOT integrated.**
 - `Workspace/characters/dante/` = Model meta + 2-line stub Animate only.
@@ -825,7 +826,9 @@ monitor desyncs ("defases") and where errors generate.
   `DanteRigAttached` + child model "DanteRig"; RigConverter excludes the
   whole rig subtree from BOTH destroy loops AND the Heartbeat transparency
   enforcer, and KEEPS morphs' HipHeight (its default 1.75 would float/sink
-  Dante).
+  Dante). **[S57: the proxy HRP now takes the rig root's height, so the proxy
+   HipHeight EQUALS the body's hip (2.2) and the HRP base sits at the hip — see
+   §27.2; the 1.7/1.68 value below is the pre-S57 history.]**
 
 ### 12.2 Files touched this session (the zip contains exactly these)
 
@@ -1781,9 +1784,12 @@ inclinaciones y se desliza lento; no pasa con los personajes normales de TD".
   RaycastParams/OverlapParams have a CollisionGroup filter; a group that
   does not collide with "Default" could make attack hitboxes miss Dante's
   body (TD hit detection uses GetPartsInPart/raycasts). Not verifiable here.
-- HipHeight knob: NOT added. The proxy's HipHeight (1.7) is within 0.05 of
-  what RigConverter gives a normal character (amy 1.75, default 1.75; sonic
-  1.9), so HipHeight alone cannot explain "normal TD characters don't do
+- HipHeight knob: NOT added **in S49**. **[S57 SUPERSEDES THIS: the problem
+  was not the HipHeight NUMBER but the HRP HEIGHT — its base sat at 1.68
+  because the root is 2.0 tall; the fix shortens the root (§27.2).]** The S49
+  reasoning was: the proxy's HipHeight (1.7) is within 0.05 of what RigConverter
+  gives a normal character (amy 1.75, default 1.75; sonic 1.9), so HipHeight
+  alone cannot explain "normal TD characters don't do
   this"; the rig is the difference. If the wobble persists WITHOUT the new
   collision alerts, the next suspect is Root-joint translation in the
   user's walk animation (fix would be a per-frame root translation lock).
@@ -1903,7 +1909,7 @@ data, not inferred):
   exists in the rig) → removes the last `MUERTA` warnings.
   wingbeat*/swing* are for Part 2 (abilities), already in the place file.
 
-### 20.1 The "hip not enough" question — new angle
+### 20.1 The "hip not enough" question — new angle **[resolved in S57, §27]**
 
 Leg meshes are 1.49 + 2.34 studs tall while HipHeight is 2.2. That does NOT
 prove the feet sink (the boxes may be angled/bent legs); it must be
@@ -3066,133 +3072,167 @@ rounds — never overwritten). Existing players at boot also get the
   `applyToCharacter`; 63 `setupCharacter` (+ DescendantAdded); 89 boot loop
   through `onPlayerAdded`.
 
-## 27. SESSION 57 (2026-12-29) — S57: "S56 BROKE DANTE'S ANIMATIONS" — ENUM COMPARISON KILLED THE SESSION
+## 27. SESSION 57 (2026-12-30) — S57: DANTE STUCK ON SMALL STEPS + WEIRD MOVEMENT
 
-Owner request (one message, golden rules reconfirmed; repo `0fa7046` "s56" =
-HEAD = origin/main before and after the session): "la s56 rompio las
-animaciones de dante ya no las reproduce; las producia antes de la S54 v6 o
-creo que fue despues".
+Owner's report (video `bandicam 2026-12-29 11-47-42-147.mp4`, 336x280, 19 s;
+the first 15 s are a Windows file-properties flyout, the game is visible from
+~14.7 s): "otra vez tiene el error que habíamos solucionado: se atasca con
+cosas pequeñas y empieza a moverse rara, es como si el tamaño de las piernas
+no fuera suficiente o el hip". The video shows Dante (Studio, grayscale
+lighting) walking up to a low checkered platform and staying frozen at its
+foot for ~3.5 s, slightly tilted. Same picture as the S49 report (§19) — so
+the S49 fix did NOT solve it.
 
-Repo timeline (built by hashing `DanteAnimator` at every recent commit):
-`b5bb63d` S54 → `ccfd53e`/`687a7b5` S54 iterations → `7d453dd` back to
-b5bb63d's bytes = **S54 v6, the version that animated for her** → `1a30437`
-S55 → `1a4858b` S56 → `d32b97f` she ROLLED BACK to S54 v6's bytes →
-`0d75994` deleted every guide (GUIA_INSTALACION_S41…S56, EXPLICACION_ANIMACION
-_DANTE.md, src.rar) → `0fa7046` "s56" = S56 re-applied for debugging.
+### 27.1 Root causes (verified against Roblox documentation + devforum, not guessed)
 
-### 27.1 Root cause (verified in code, reproduced by the bench, engine rule confirmed)
+1. **The engine forces `CanCollide = true` every frame** on the
+   HumanoidRootPart, Torso (UpperTorso/LowerTorso) and Head of EVERY Humanoid,
+   and sets the limbs' collision on state changes (devforum: "The only parts
+   that have their collisions forced on every frame are the HumanoidRootPart,
+   Torso and Head"; "The only solution I think will work is CollisionGroups").
+   Dante's rig carries its own Humanoid (`DanteRig.Humanoid`), so the rig's
+   torso/head/root are collidable on the simulating client no matter what a
+   script writes. The S49 sweep ran in `RunService.Stepped` = BEFORE the physics
+   step; the engine re-applied its write inside the step. Consequence: the
+   wolf's visible body collided with the world (sideways nudge per step,
+   tilting/sliding on stairs).
+2. **The proxy HRP's base was at 1.68 studs.** The proxy HRP is the only
+   physical collider (2 x 2 x 1, centre at 2.68 = Dante's feet offset). The
+   Humanoid walks over only what passes UNDER the HRP base = `HipHeight`
+   (devforum "root part extension trick": lowering the HRP base disables
+   step-up). With the base at 1.68, every step between 1.68 and the real hip
+   (rig HipHeight 2.2) blocked Dante although his visible legs are 2.68 long.
+   TD comparison: amy 1.75, sonic 1.9, knuckles 2.4, vanilla 2.5 — which is
+   why "normal characters don't do it" (she compared with taller-hip
+   characters). The owner's intuition ("legs/hip not enough") was literally
+   right.
+3. Found on the way: `validatePursuitCoreHurtbox` (S54) set `CanTouch = false`
+   on the hitbox, but `mechanics.luau` detects buzzsaw/pinball through
+   `hitbox.Touched` + `part.Name == "collision"` (Touched needs BOTH parts
+   `CanTouch = true`) → Dante was immune to those client-side mechanics.
 
-- S56's new `applyTrackPriorities` ("shared track = lowest priority") chose
-  the lowest with `if cur == nil or p < cur then` where `p` / `cur` are
-  **EnumItem** values (`Enum.AnimationPriority.*`). The engine does NOT
-  allow `< <= > >=` on EnumItems → runtime error
-  **"attempt to compare EnumItem < EnumItem"**. Sources: DevForum 1978992
-  (2022, "attempt to compare EnumItem <= EnumItem", accepted answer: compare
-  `.Value`), DevForum 1208990 (2021, "You can't use Less than or equal to on
-  Enums"). The official Enums page lists only Name/Value on an EnumItem; no
-  release note says relational operators were added.
-- Her `dataStorage.animations.dante.stunned = { 114242084724321 }` = the
-  **idle** id → `idle` and `stunned` resolve to ONE cached track → the
-  comparison is reached on the FIRST call: `startSession` → `pickTracks` →
-  `applyTrackPriorities` → throws inside the `task.spawn`ed startup thread →
-  `setBaseState("idle")`, `reportSummary` and **`session.ready = true` never
-  run** → the global heartbeat skips that session forever (`if not
-  session.ready then continue`) → **zero animations** on the player rig AND on
-  the selection dummy (two red errors in Output, one per session).
-  `DanteAnimateBuild` is written BEFORE the crash, so the F8 panel could read
-  "S56-ext" while nothing animated.
-- Independent of her ids: `DEFAULT_IDS.stunned` is the idle id too → the
-  crash was deterministic for EVERY Dante session. Without the shared id it
-  would have crashed later (tick 25: downed/crawl are lent the idle track).
-- Why S54 v6 animated: it only ASSIGNED priorities (`track.Priority =
-  TRACK_PRIORITY[state]`), never compared them.
+### 27.2 The S57 fix — 3 files (all Dante-scoped; shared TD files untouched)
 
-### 27.2 The fix — `StarterGui/client/DanteAnimator.client.luau` BUILD "S57" (the only code file, +81/−15)
+`Server/game/morphs.server.luau` → build **S57**:
+- `DANTE_GHOST_GROUP = "DanteBodyGhost"` + `refreshDanteGhostGroup()` at file
+  scope: registers the group (server-only API), then sets it NON-collidable
+  with every registered group (`GetRegisteredCollisionGroups()`), so it also
+  covers groups other scripts register later (collisions.server). Called at
+  boot and again at every morph. If registration fails → `warn` + the client
+  falls back to the S49 sweep.
+- Block **[6c]** (after the hurtbox validation): every `BasePart` of
+  `DanteRigClone` EXCEPT the TD hitbox (`~= tdHitbox` and name ~= "collision")
+  gets `CollisionGroup = DANTE_GHOST_GROUP`; `DescendantAdded` on the rig
+  does the same for late parts. Attributes `DanteBodyGhost` (group name) and
+  `DanteGhostParts` (count) tell the client what to expect.
+- Block **[7]**: for an R15 proxy the HRP takes the RIG ROOT's height
+  (`math.clamp(rigRoot.Size.Y, 0.5, 2)`, = 0.96 on her rig) WITHOUT moving its
+  centre: `Size = (X, 0.96, Z)`. Then the existing formula
+  `targetHip = feetOffset - proxyRootY/2` yields exactly the body's hip
+  (2.68 - 0.48 = 2.2). Attribute `DanteRootOrigY` remembers 2.0. R6 proxies
+  are untouched (their collider is the Torso).
+- Friction loop (end of the morph): rig parts already in the ghost group KEEP
+  it (everything else still goes to `'Player'`, hitbox included); the proxy
+  HRP gets `PhysicalProperties.new(danteProxyRootDensity or 0.7, 2.0, 0, 100,
+  1)` where the density is `0.7 * oldVolume / newVolume` (1.458 for 0.96) so
+  the assembly mass is unchanged.
+- `restoreDanteProxyRoot(character)`: a non-Dante morph on a character that
+  was Dante restores the HRP height (a re-morph without respawn would
+  otherwise sink the next character 0.5 studs).
+- `validatePursuitCoreHurtbox`: `CanTouch = true` (and the defensive Hurtbox
+  creation).
+- Final print now reads: `... proxy R15 (root 0.96 de alto) -> Hip 2.20 (=
+  cadera real: el proxy sube escalones de hasta 2.20 sin saltar). Cuerpo en
+  grupo fantasma 'DanteBodyGhost' (N partes ...)`.
 
-1. `PRIORITY_RANK` — an explicit number per AnimationPriority item (Idle 0
-   … Action4 6); `priorityRank(p)` = table lookup → fallback `.Value` (pcall)
-   → 1 (Core). Enums are only ASSIGNED afterwards, never compared.
-2. `applyTrackPriorities` runs its body in `pcall`; a failure warns ONCE
-   (`[DANTE-ANIMATOR] no se pudieron ordenar las prioridades (el cuerpo anima
-   igual): …`) and the session keeps animating with the asset priorities (the
-   S54 behaviour). A cosmetic pass can no longer kill a session.
-   `session.priorityErrorNoted` added to the session table.
-3. Exposed by the bench while proving the fix: `session.dataStorageSeen` was
-   never set at startup, so the FIRST heartbeat tick re-harvested dataStorage
-   and loaded every track a SECOND time (two tracks per animation; the idle
-   restarted 0.1 s after morph). Now set when `buildSessionCandidates` returns
-   "ok" at startup. The late-dataStorage path ("no" → retry up to 15 s,
-   rebuild on arrival) is untouched and tested.
-4. `DanteAnimState` (F8 panel) only names a layer that is really playing:
-   `session.override` used to be set even when the layer could not start (id
-   unpublished / body dead-downed-stunned) and the panel said "wingbeatPrepare"
-   over an idle body.
-5. Docs inside the file: header block [S57], stale `ABILITY_SUSTAINED` →
-   `ABILITY_POSE_HOLD`, BUILD "S57", load print. **Unchanged**: the whole S56
-   design (shared track = lowest priority, sustained layers at Action2, leap
-   played once, engine loop + re-play net for the 1-frame poses), the rig
-   attribute contract (`DanteAnimOverride` / `DanteAnimOverlay`), dataStorage,
-   the ability modules, `Server/game/abilities/dante.luau`.
+`StarterGui/client/DanteMovementDebug.client.luau` → build **S57**:
+- bindRig no longer fights the engine: it classifies every rig part
+  (`ghostInfo`: protectedCount / unprotected / hitbox). Protected parts get
+  ZERO writes (also a perf win: the old per-part `CanCollide` listeners and
+  the per-frame sweep over thousands of parts are gone). Parts WITHOUT the
+  group (old morphs, failed registration) get the old S49 sweep + alert
+  "CUERPO SIN GRUPO FANTASMA"; the hitbox is always kept `CanCollide = false`
+  by a 1-part sweep.
+- `scanObstacleAhead()` + `OBSTACLE_HEIGHTS`: when Dante is stuck with input,
+  13 horizontal rays (0.2 → 4.0 studs above the feet, direction = input,
+  excludes the character) measure the real step: the step is between the
+  highest ray that HITS and the lowest that MISSES. The ATASCADO alert and the
+  panel row "Atasco" now say e.g. "obstaculo 2.20-2.50, sube hasta 2.20" and
+  classify it: taller than HipHeight = normal (jump), shorter = REAL bug (the
+  body is colliding → check the group).
+- Panel: new row "Cuerpo colision" = `grupo fantasma (N partes)` or `SIN
+  GRUPO: barrido (N partes)` (15 rows, 324 px). Install check now requires
+  morphs ≥ S57 (alert "INSTALACION INCOMPLETA (S57)" otherwise).
+- Comments that said "the proxy hip is NEVER 2.2" corrected (it IS now).
 
-### 27.3 Verification (rule 6) — `scripts/tests/dante_animator.luau` (121 checks)
+`StarterGui/client/abilities/abilityBasics/dante/wingbeat.luau`: ground ray
+length = `hrp.Size.Y/2 + HipHeight` (centre → feet) instead of the
+hard-coded `1 + HipHeight`; identical result before S57 (2.68), still 2.68
+after the root became 0.96 (the old formula would have ended the flight
+0.5 studs above the ground).
 
-- Harness (Session-57 workspace, NOT in the repo): `scripts/harness/mock.luau`
-  = strict Roblox mock with virtual time for the official Luau CLI 0.680;
-  `scripts/harness/run.py` bundles mock + REAL sources + one test into a
-  single script (the CLI has no `io`); the test's `-- needs:` line lists the
-  sources. Run: `python3 scripts/harness/run.py scripts/tests/dante_animator.luau
-  --repo <repo> [--src <name>=<other tree's file>]`.
-  The mock REJECTS what the engine rejects: EnumItem `__lt/__le/__gt/__ge`
-  throw the engine's message; unknown member, read-only write, unknown class
-  and Instance.new of a class the mock does not know all error.
-- World = the owner's: ids read from the REAL `dataStorage` (the module is
-  executed in the mock), stunned = idle id, downed/crawl = dead PursuitCore
-  ids (Length 0 forever), prepare/hit = 1-keyframe poses, leap multi-frame.
-- Results: **S57 = 121/121, 0 errors. S56 as committed = 36/121 (85
-  failures) with `DanteAnimator.client.luau:482: attempt to compare EnumItem
-  < EnumItem` for every session (player + dummy), idle never plays,
-  `DanteAnimState` nil. S54 v6 = 86/121, 0 errors: startup + locomotion +
-  late-dataStorage green (matches her "S54 v6 animated"); its 35 failures are
-  exactly the S55/S56 features (layer over the base, Action2, shared idle at
-  Core, leap once, truthful state).** The mock is consistent with reality on
-  both known trees, which is what makes the green run on S57 meaningful.
-- `luau-compile` OK; `luau-analyze` no diagnostics beyond Roblox-type noise
-  (same count as S56). All 14 S56 files compile; none of the other S56 files
-  compares EnumItems (direct/indirect patterns + sort comparators).
-- Not verifiable here: real rendering, the arms-in-prepare look (the purpose
-  of S56) — unchanged by S57; only she can confirm it in Studio.
+### 27.3 Decision record
 
-### 27.4 Install (ONE file) + what to expect in Output
+- Collision groups were REJECTED in S49 ("attacks could miss the body").
+  Resolved: TD hit detection only reads parts NAMED `collision`/
+  `blockHitbox` (`abilities/shortcuts.luau` 425/430/573) or "any part of the
+  player's model" (hazardWatchdog `playersInHitbox`, DarkFlash); the hitbox
+  part stays in the normal group and the proxy HRP covers the "any part"
+  case. `GetPartsInPart(weaponPart)` in Quick Swing uses the weapon as the
+  QUERY shape, so its group is irrelevant. Touched events ignore collision
+  groups (devforum, several threads) → springs/rings still fire from the rig.
+- Why not only the group, or only the HRP? The group alone leaves the 1.68
+  step limit (the owner's actual complaint); the HRP alone leaves the rig's
+  forced-collidable torso/head catching on walls, rails and steps ≥ 2.0.
+  Both ship.
+- Why not raise `HipHeight` and offset the rig? That moves the HRP centre
+  (camera, grab anchors, spawn maths). Shortening the root keeps the centre
+  at 2.68: nothing else in TD sees a difference.
+- R6 avatars: unchanged (the Torso is the collider there); the R6 formula
+  suspicion from §19.7 stays open.
+- `Server/game/misc/DanteDebug.server.luau` NOT modified: its FORMULA log
+  reads the live `pRoot.Size.Y`, so it already reports 2.2 as CORRECTO.
 
-- Paste `StarterGui/client/DanteAnimator.client.luau` over StarterGui >
-  client > DanteAnimator (LocalScript). Nothing else (dante.luau server,
-  quickSwing, wingbeat, dataStorage stay as they are).
-- Output: `[DANTE-ANIMATOR] Animador EXTERNO de Dante S57 cargado …` and
-  `[DANTE-ANIMATOR] S57 externo activo (jugador <name>). idle:dataStorage,
-  walk:dataStorage, …` once per rig (dummy: "dummy de seleccion"). Panel F8:
-  `idle · S57-ext`. At 2.5 s: `crawl`/`downed` lent to idle (dead old ids) —
-  normal since S49.
-- If Output shows `DanteAnimator.client.luau:407: attempt to compare
-  EnumItem < EnumItem`, the S56 file is still installed (paste failed).
-- From S57 on NO install guide is shipped (the owner deleted them all in
-  `0d75994`); instructions live in this section and in the reply.
+### 27.4 Verification performed (rule 6)
 
-### 27.5 Line index (S57 — every number machine-checked with grep -n)
+- Official Luau 0.680: `luau-compile --binary` OK on the 3 files;
+  `luau-analyze --mode=nonstrict` → the only new diagnostics are "Unknown
+  global Enum/Vector3/game/warn" (Roblox globals unknown to the analyzer; the
+  baseline has the same kind). The analyzer CAUGHT a real error in my first
+  patch (FORMULA log: 9 placeholders, 10 args) — fixed before delivery.
+- `scripts/test_s57.py` (29 checks + 99 behaviour checks, all green):
+  compiles, 17 content markers, format-string arity of both new prints,
+  `git status` = exactly the 3 edited `.luau` files, `git diff --check`, and
+  the REAL code regions (`refreshDanteGhostGroup`, the validator, the restore
+  helper, blocks [6c]+[7], the friction loop, the debug's bind/Stepped/
+  DescendantAdded block and `scanObstacleAhead`) executed under a strict
+  mock (unknown member = error): group matrix incl. late groups + failure
+  path; 5 rig parts protected / hitbox excluded / late parts; HRP 2→0.96 with
+  centre fixed, HipHeight 2.2, attributes, density 1.458 (mass constant);
+  R6 untouched; rig root 2.5 clamped; already-short root no-op; friction loop
+  keeps the group and compensates density; restore helper; validator
+  CanTouch + idempotent + weld paths; client classification + fallback sweep
+  (protected parts are NOT written even when the engine flips them); step
+  scan for steps 1.5/2.0/2.2/2.3, wall, lip, no input, ray geometry.
+- `scripts/apply_s57.py` re-applied on clean `HEAD` copies reproduces the
+  working files byte-for-byte (26 edits).
+- NOT verifiable here (no Roblox): the engine behaviour at runtime. The
+  panel + console give the proof: "Cuerpo colision: grupo fantasma (N partes)",
+  "Hip proxy: 2.200 (base 2.200)", and the ATASCADO alert now measures the
+  step. Guide: `GUIA_INSTALACION_S57.md`.
 
-- `StarterGui/client/DanteAnimator.client.luau` (1 398 lines): 141 BUILD
-  "S57"; 191 `ABILITY_POSE_HOLD`; 219 `TRACK_PRIORITY`; 419 `PRIORITY_RANK`;
-  429 `priorityRank`; 444 `applyTrackPriorities` (pcall + warn at 465);
-  523 `pickTracks`; 559 `validateTracks`; 700 `PREEMPT_STATES`; 710
-  `stopOverrideLayer`; 718 `startOverrideLayer`; 745 `setBaseState`; 788
-  `computeState`; 939 heartbeat; 980 heartbeat late-dataStorage branch;
-  1023 heartbeat re-play net; 1030 `playOverlay`; 1059 `onOverrideAttribute`
-  (1109 truthful `session.override`); 1151 `startSession` (1174
-  `priorityErrorNoted`, 1298 `dataStorageSeen` at startup).
+### 27.5 Line index (S57 — machine-checked with grep -n)
 
-### 27.6 Open items
-
-- Studio: confirm that the arms stay put during the Wingbeat preparation
-  (S56's purpose) now that the animator runs again — the mock cannot show it.
-- `wingbeat.luau` clears the rig attribute when the ability ends; after a
-  preempt the animator clears ITS override but the attribute stays until the
-  module does — module flow unchanged since S54, noted, not changed.
+- `Server/game/morphs.server.luau`: 37 build S57; 55 `PhysicsService`;
+  56 `DANTE_GHOST_GROUP`; 58 `refreshDanteGhostGroup`; 86 boot call (+ warn
+  87-89); 332 hitbox `CanTouch = true`; 341 `restoreDanteProxyRoot`; 491
+  `danteProxyRootDensity` local (restore call 493-495); 794 block [6c]; 827
+  block [7] S57 comment; 842 `targetRootY` (HRP resize 842-853); 1326 friction
+  loop (ghost group kept; 1339 density).
+- `StarterGui/client/DanteMovementDebug.client.luau`: 129 `SCRIPT_BUILD
+  "S57"`; 192 `OBSTACLE_HEIGHTS`; 378 `scanObstacleAhead`; 432 install check
+  S57; 527 `ghostInfo`; 617 bind classification; 644 group log; 662 Stepped
+  (hitbox + fallback); 686 DescendantAdded; 719 FORMULA log; 1148 "Cuerpo
+  colision" row; 1259 step diagnosis.
+- `StarterGui/client/abilities/abilityBasics/dante/wingbeat.luau`: 315 ground
+  ray (centre → feet).

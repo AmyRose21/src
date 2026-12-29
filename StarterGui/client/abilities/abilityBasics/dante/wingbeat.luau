@@ -307,7 +307,12 @@ v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRe
                         local count = floorCount
                         local done
                         if not inGrace then
-                                if Workspace:Raycast(hrp.Position, Vector3.new(0, -(1 + humanoid.HipHeight), 0), rayParams) then
+                                -- [S57] largo del rayo = centro del HRP -> pies (mitad del
+                                -- root + HipHeight). Antes era 1 + HipHeight porque el
+                                -- root media 2.0; con el root acortado de S57 la formula
+                                -- vieja pasaria 0.5 studs por debajo de los pies y
+                                -- cortaria el vuelo antes de tocar suelo.
+                                if Workspace:Raycast(hrp.Position, Vector3.new(0, -((hrp.Size.Y * 0.5) + humanoid.HipHeight), 0), rayParams) then
                                         rayHit = true
                                         if session.hitAnim then
                                                 -- original: v4:Stop() al tocar suelo

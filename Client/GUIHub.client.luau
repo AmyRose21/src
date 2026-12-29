@@ -1,38 +1,46 @@
 --[=[
 ................................................................................
- GUIHub v4.1 · Centro de menús AUTOCONSTRUIDO (reemplaza al v2 y v3)
+ GUIHub v5.0 · S55 · Centro de menús AUTOCONSTRUIDO (diseño «Void Glass»)
 ................................................................................
  UBICACIÓN: StarterPlayer > StarterPlayerScripts > GUIHub_v4  (LocalScript)
- ARGON:      Client/GUIHub_v4.client.luau — REEMPLAZA al v2/v3
-             (borrá Client/GUIHub.client.luau y GUIHub_v3 si los tenés)
+ ARGON:      Client/GUIHub.client.luau — REEMPLAZA al v4.1 (y a los v2/v3)
 
- ARREGLA (respecto al v2/v3 — lo que reportó la dueña):
-   1) GUARDA EL ESTADO: si cerrás «Habilidades» o «Skins de Amy» y reaparecés
-      (cada ronda te teletransporta = respawn), el GUIHub vuelve a cerrar
-      solas las GUIs que dejaste cerradas. También se guarda EN LA NUBE
-      (clave GUIHub_On_<id> con el sistema SaveGUIConfig del juego), así
-      al reentrar al juego siguen como las dejaste.
-   2) SKINS DE AMY ya no esconde el «Control de cara»: el v2 buscaba la
-      GUI por el patrón «amy», que también matchea a AmyExpressionsSelector.
-      Ahora cada opción tiene NOMBRE EXACTO + patrones + lista de exclusión.
-   3) EL MARTILLO ABRE AL PRIMER TOQUE: la píldora ahora es un TextButton
-      de verdad (evento Activated, un solo disparo garantizado) y el umbral
-      de arrastre subió de 6 a 12 px (antes, un toque táctil con 6 px de
-      temblor contaba como «arrastre» y no abría nada). En táctil la
-      píldora es más grande (54 px) para que el dedo no falle.
-   4) AJUSTADO A MÓVILES: el ancho del menú se calcula de la pantalla
-      (máx. 300 px, mínimo 220, 92% en pantallas chicas), los botones son
-      más altos en táctil, la lista hace SCROLL si no entra, el toast y la
-      ventana Nombres se acortan solos, y al rotar el teléfono todo se
-      re-encuadra dentro de la pantalla.
-   5) Posición de la píldora guardada en la nube (GUIHub_PillX/Y).
+ QUÉ CAMBIA EN LA v5.0 (rediseño visual; el comportamiento es el mismo):
+   1) La píldora es un botón redondo con degradado violeta y el glifo «☰».
+      Sigue siendo un TextButton (Activated = UN disparo por toque) y se
+      arrastra igual (umbral de 12 px; en táctil mide 54 px).
+   2) El menú es un panel de cristal oscuro: barra de título de 40 px con el
+      botón «✕» a la derecha y filas redondeadas (glifo a la izquierda, nombre
+      en GothamBold y, en los modos, una pastilla ON/OFF verde a la derecha).
+      Hover/prensado en cada fila, animación suave al abrir, scrollbar fina y
+      SCROLL si la lista no entra en la pantalla.
+   3) Las opciones solo-dueña llevan un borde dorado sutil.
+   4) NUEVA opción «Trofeos» (solo dueña): OPCIÓN-PUERTO (esPuerto). No busca
+      ninguna ScreenGui; dispara GUIHub_Toggle con (id, estado) y el menú de
+      trofeos se abre/cierra solo. Se guarda como GUIHub_On_trofeos y el estado
+      se re-envía por el puente tras cada respawn. El estado inicial asumido es
+      ABIERTO (el menú de trofeos se abre solo en el lobby) salvo que la nube
+      diga otra cosa.
+   5) La ventana «Nombres» (diagnóstico, solo dueña) usa el mismo estilo y se
+      puede arrastrar desde su barra de título.
 
- OPCIONES SOLO DUEÑA: «Martillo», «Música», «Skins de Amy», «Control de cara» y
- «Diagnóstico» solo existen para la dueña (ownerSolo = true en OPCIONES).
+ SE MANTIENE (contrato con el resto del juego):
+   • ScreenGui «GUIHub_v4» (ResetOnSpawn = false, DisplayOrder = 100), píldora
+     «Pildora», panel «PanelMenu», botones «Op_<id>», toast «Toast».
+   • OPCIONES (id, texto, ownerSolo, nombre, patrones, excluir, esModo), el
+     resolutor de GUIs (nombre exacto → patrones, respetando «excluir») y
+     aplicarEstadoA (ScreenGui → Enabled; Frame → Visible + su ScreenGui).
+   • Estados en la nube (GUIHub_On_<id>, GUIHub_PillX/Y, LowResourceMode_Active,
+     LowResourceMode_Prompted con SaveGUIConfig / GetGUIConfigs) y su
+     re-aplicación tras cada respawn.
+   • Puente ReplicatedStorage.GUIHub_Toggle (BindableEvent): se dispara con el
+     id de la opción al pulsarla (y con el estado, en las opciones-puerto).
+   • Motor «Bajos Recursos» intacto (sombras, posprocesado, partículas, luces y
+     agua reducidos mientras esté activo; 100 % reversible).
+   • ESC cierra el menú; la píldora guarda su posición en la nube.
 
- PUENTE para tus scripts (igual que antes):
-   ReplicatedStorage.GUIHub_Toggle (BindableEvent) se dispara con el id
-   de la opción al pulsarla.
+ OPCIONES SOLO DUEÑA: «Trofeos», «Martillo», «Música», «Skins de Amy»,
+ «Control de cara» y «Diagnóstico» (ownerSolo = true en OPCIONES).
 ]=]
 
 local Players = game:GetService("Players")
@@ -52,22 +60,26 @@ local DUENOS_USERIDS = { 9052988857 } -- roblox.com/users/9052988857
 -- nombre  = nombre EXACTO de la ScreenGui (prioridad máxima, a prueba de cruces)
 -- patrones = respaldo por texto parcial (minúsculas)
 -- excluir  = si el nombre contiene alguno de estos textos, NO es esta opción
+-- esPuerto = opción-puerto: no hay ScreenGui; se avisa por el puente con (id, estado)
 local OPCIONES = {
-	{ id = "martillo", texto = "Martillo",        icono = ">", ownerSolo = true, nombre = "PlayerHammerGUI",       patrones = { "playerhammer", "martillo", "hammer" },      excluir = { "notification" } },
-	{ id = "loadout",  texto = "Habilidades",         icono = ">", ownerSolo = false, nombre = "CharacterLoadoutGUI",    patrones = { "loadout", "arsenal", "armario" },           excluir = {} },
-	{ id = "camara",   texto = "Cámara",          icono = ">", ownerSolo = false, nombre = "OM_Reticle",             patrones = { "reticle", "camara", "camera" },             excluir = {} },
-	{ id = "bajos",    texto = "Bajos Recursos",  icono = ">", ownerSolo = false, esModo = true }, -- anti-lag: motor integrado más abajo, para todos
-	{ id = "musica",   texto = "Música",          icono = ">", ownerSolo = true,  nombre = "EnhancedMusicTestGUI",   patrones = { "musica", "music", "jukebox", "radio" },     excluir = {} },
-	{ id = "skins",    texto = "Skins de Amy",    icono = ">", ownerSolo = true,  nombre = "AmyVariantSelector",     patrones = { "amyvariant" },                              excluir = { "expression", "express" } },
-	{ id = "cara",     texto = "Control de cara", icono = ">", ownerSolo = true,  nombre = "AmyExpressionsSelector", patrones = { "amyexpression", "expresion", "face" },      excluir = { "variant" } },
-	{ id = "diag",     texto = "Diagnóstico",     icono = ">", ownerSolo = true,  nombre = "HitboxDebugGUI",         patrones = { "hitboxdebug", "diagnostico" },              excluir = {} },
+	{ id = "trofeos",  texto = "Trofeos",         icono = "♥", ownerSolo = true,  esPuerto = true },
+	{ id = "martillo", texto = "Martillo",        icono = "🔨", ownerSolo = true, nombre = "PlayerHammerGUI",       patrones = { "playerhammer", "martillo", "hammer" },      excluir = { "notification" } },
+	{ id = "loadout",  texto = "Habilidades",     icono = "⚔", ownerSolo = false, nombre = "CharacterLoadoutGUI",    patrones = { "loadout", "arsenal", "armario" },           excluir = {} },
+	{ id = "camara",   texto = "Cámara",          icono = "📷", ownerSolo = false, nombre = "OM_Reticle",             patrones = { "reticle", "camara", "camera" },             excluir = {} },
+	{ id = "bajos",    texto = "Bajos Recursos",  icono = "⚡", ownerSolo = false, esModo = true }, -- anti-lag: motor integrado más abajo, para todos
+	{ id = "musica",   texto = "Música",          icono = "♪", ownerSolo = true,  nombre = "EnhancedMusicTestGUI",   patrones = { "musica", "music", "jukebox", "radio" },     excluir = {} },
+	{ id = "skins",    texto = "Skins de Amy",    icono = "★", ownerSolo = true,  nombre = "AmyVariantSelector",     patrones = { "amyvariant" },                              excluir = { "expression", "express" } },
+	{ id = "cara",     texto = "Control de cara", icono = "☺", ownerSolo = true,  nombre = "AmyExpressionsSelector", patrones = { "amyexpression", "expresion", "face" },      excluir = { "variant" } },
+	{ id = "diag",     texto = "Diagnóstico",     icono = "⌖", ownerSolo = true,  nombre = "HitboxDebugGUI",         patrones = { "hitboxdebug", "diagnostico" },              excluir = {} },
 }
 
 --════════════════════════════ MÓVIL / TAMAÑOS ════════════════════════════
 local ES_TACTIL = UserInputService.TouchEnabled
-local TAM_PILDORA    = ES_TACTIL and 54 or 46
-local ALTO_BOTON     = ES_TACTIL and 46 or 42
-local TAM_TEXTO      = ES_TACTIL and 15 or 14
+local TAM_PILDORA     = ES_TACTIL and 54 or 46
+local ALTO_FILA       = ES_TACTIL and 48 or 44 -- alto de cada fila de opción
+local TAM_TEXTO       = 14 -- GothamBold
+local ANCHO_GLYPH     = 28 -- columna del glifo dentro de la fila
+local ALTO_CABECERA   = 40 -- barra de título del panel
 local UMBRAL_ARRASTRE = 12 -- px; por debajo de esto cuenta como clic, no arrastre
 
 --════════════════════════════ ¿ES LA DUEÑA? ════════════════════════════
@@ -84,24 +96,272 @@ local function esDueno()
 end
 local ES_DUENA = esDueno()
 
---════════════════════════════ COLORES BASE ════════════════════════════
-local COLOR_FONDO   = Color3.fromRGB(20, 16, 31)   -- vacío oscuro
-local COLOR_PANEL   = Color3.fromRGB(27, 21, 40)
-local COLOR_BOTON   = Color3.fromRGB(38, 29, 58)
-local COLOR_BORDE   = Color3.fromRGB(107, 79, 160)
-local COLOR_TEXTO   = Color3.fromRGB(243, 238, 255)
-local COLOR_ACENTO  = Color3.fromRGB(192, 132, 252) -- violeta
-local COLOR_DORADO  = Color3.fromRGB(255, 209, 102) -- opciones de la dueña
+--════════════════════════════ KIT «VOID GLASS» (copia local de scripts/gui_kit.luau) ════════════════════════════
+-- new / corner / stroke / gradient / padding / tween / lighten / interactive / button /
+-- iconButton / section / toast / clampToScreen / makeDraggable / windowAnimator
+local THEME = {
+	Bg = Color3.fromRGB(20, 18, 27), BgTrans = 0.04, -- fondo del panel y su transparencia (cristal)
+	Card = Color3.fromRGB(31, 28, 41), CardHover = Color3.fromRGB(44, 40, 60), -- filas / hover
+	Elevated = Color3.fromRGB(38, 34, 51), Border = Color3.fromRGB(74, 68, 100), -- barra de título / bordes de 1 px
+	Text = Color3.fromRGB(243, 240, 250), TextSoft = Color3.fromRGB(169, 163, 191), -- texto principal / secundario
+	Accent = Color3.fromRGB(167, 139, 250), Accent2 = Color3.fromRGB(124, 92, 255), -- violeta (marca)
+	Pink = Color3.fromRGB(244, 114, 182), Pink2 = Color3.fromRGB(236, 72, 153), -- identidad Trofeos
+	Green = Color3.fromRGB(74, 222, 128), Yellow = Color3.fromRGB(251, 191, 36), -- semánticos
+	Red = Color3.fromRGB(251, 113, 133), Blue = Color3.fromRGB(96, 165, 250),
+	White = Color3.fromRGB(255, 255, 255), Black = Color3.fromRGB(0, 0, 0),
+}
+local FONT_TITLE = Enum.Font.GothamBold
+local FONT_BODY = Enum.Font.GothamMedium
+local RADIUS_PANEL, RADIUS_CARD, RADIUS_BUTTON = 16, 12, 10
 
---════════════════════════════ AYUDANTE DE INSTANCIAS ════════════════════════════
-local function nueva(clase, props, padre)
-	local obj = Instance.new(clase)
-	for k, v in pairs(props) do
-		obj[k] = v
+-- Colores propios del hub
+local COLOR_DORADO  = Color3.fromRGB(255, 209, 102) -- opciones de la dueña (borde al 0.6)
+local COLOR_VERDE   = THEME.Green -- pastilla ON
+local COLOR_APAGADO = Color3.fromRGB(140, 140, 155) -- pastilla OFF
+
+-- create + set properties + parent (properties are applied BEFORE parenting,
+-- so nothing renders half-built)
+local function new(className, props, parent)
+	local inst = Instance.new(className)
+	for k, v in pairs(props or {}) do
+		inst[k] = v
 	end
-	obj.Parent = padre
-	return obj
+	if parent then inst.Parent = parent end
+	return inst
 end
+
+local function corner(inst, radius)
+	return new("UICorner", { CornerRadius = UDim.new(0, radius or RADIUS_BUTTON) }, inst)
+end
+
+local function stroke(inst, color, thickness, transparency)
+	return new("UIStroke", {
+		Color = color or THEME.Border, Thickness = thickness or 1,
+		Transparency = transparency or 0.2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, inst)
+end
+
+local function gradient(inst, c1, c2, rotation)
+	return new("UIGradient", { Color = ColorSequence.new(c1, c2), Rotation = rotation or 90 }, inst)
+end
+
+local function padding(inst, left, top, right, bottom)
+	return new("UIPadding", {
+		PaddingLeft = UDim.new(0, left or 0), PaddingTop = UDim.new(0, top or 0),
+		PaddingRight = UDim.new(0, right or 0), PaddingBottom = UDim.new(0, bottom or 0),
+	}, inst)
+end
+
+local function tween(inst, time, goal, style, direction)
+	local t = TweenService:Create(inst, TweenInfo.new(time or 0.15, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out), goal)
+	t:Play()
+	return t
+end
+
+local function lighten(c, amount)
+	return c:Lerp(THEME.White, amount or 0.12)
+end
+
+-- hover / press feedback for any GuiButton. Returns the button.
+-- variant: "card" (flat card + border), "primary" (accent gradient, no border),
+-- "danger", "success", "warning", "info", "pink" (solid gradients), "ghost", or a
+-- table with the same fields (+ borderTransparency) so a row can keep a custom
+-- border colour after the hover ends.
+local VARIANTS = {
+	card    = { fill = THEME.Card,    border = THEME.Border, text = THEME.Text },
+	ghost   = { fill = THEME.Bg,       border = THEME.Border, text = THEME.TextSoft },
+	primary = { fill = THEME.Accent,   fill2 = THEME.Accent2, text = THEME.White },
+	danger  = { fill = Color3.fromRGB(225, 70, 95),  fill2 = THEME.Red,   text = THEME.White },
+	success = { fill = Color3.fromRGB(40, 170, 100),  fill2 = THEME.Green, text = THEME.White },
+	warning = { fill = Color3.fromRGB(230, 160, 30),  fill2 = THEME.Yellow, text = THEME.White },
+	info    = { fill = Color3.fromRGB(60, 130, 220),  fill2 = THEME.Blue,   text = THEME.White },
+	pink    = { fill = THEME.Pink2,                   fill2 = THEME.Pink,   text = THEME.White },
+}
+local function interactive(btn, variant)
+	local v = VARIANTS[variant] or (type(variant) == "table" and variant) or VARIANTS.card
+	local bordeTrans = v.borderTransparency or 0.25
+	btn.AutoButtonColor = false
+	btn.BackgroundColor3 = v.fill
+	btn.TextColor3 = v.text
+	if v.fill2 then gradient(btn, lighten(v.fill, 0.12), v.fill2, 90) end
+	local border = stroke(btn, v.border or THEME.Border, 1, v.fill2 and 1 or bordeTrans)
+	local scale = new("UIScale", { Scale = 1 }, btn)
+	local function over()
+		if v.fill2 then
+			tween(border, 0.12, { Transparency = 0.35 })
+			tween(btn, 0.12, { BackgroundColor3 = lighten(v.fill, 0.06) })
+		else
+			tween(btn, 0.12, { BackgroundColor3 = THEME.CardHover })
+			tween(border, 0.12, { Transparency = 0, Color = THEME.Accent })
+		end
+		tween(scale, 0.12, { Scale = 1.02 })
+	end
+	local function out()
+		if v.fill2 then
+			tween(border, 0.2, { Transparency = 1 })
+		else
+			tween(btn, 0.2, { BackgroundColor3 = v.fill })
+			tween(border, 0.2, { Transparency = bordeTrans, Color = v.border or THEME.Border })
+		end
+		tween(scale, 0.2, { Scale = 1 })
+	end
+	btn.MouseEnter:Connect(over)
+	btn.MouseLeave:Connect(out)
+	btn.MouseButton1Down:Connect(function() tween(scale, 0.06, { Scale = 0.96 }) end)
+	btn.MouseButton1Up:Connect(function() tween(scale, 0.08, { Scale = 1.02 }) end)
+	btn.SelectionImageObject = nil
+	return btn
+end
+
+-- a full button: new(...) + corner + interactive
+local function button(parent, props, variant)
+	props = props or {}
+	props.Font = props.Font or FONT_TITLE
+	props.TextSize = props.TextSize or 13
+	props.BorderSizePixel = 0
+	props.ZIndex = props.ZIndex or 2
+	local radio = props.Radius -- solo para la esquina (no es una propiedad real)
+	props.Radius = nil
+	local btn = new("TextButton", props, parent)
+	corner(btn, radio or RADIUS_BUTTON)
+	return interactive(btn, variant)
+end
+
+-- round 28x28 window control (close / info)
+local function iconButton(parent, glyph, order)
+	local btn = button(parent, {
+		Name = "Ctl_" .. glyph, Size = UDim2.new(0, 28, 0, 28), AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -(order or 0) * 32 - 8, 0.5, 0), Text = glyph, TextSize = 14, Font = FONT_TITLE,
+		BackgroundTransparency = 1, Radius = 14, ZIndex = 3,
+	}, "ghost")
+	btn.BackgroundTransparency = 1
+	return btn
+end
+
+-- section header: small uppercase label + thin divider. Returns the holder.
+local function section(parent, title, order)
+	local holder = new("Frame", { Name = "Section_" .. title, Size = UDim2.new(1, 0, 0, 26),
+		BackgroundTransparency = 1, LayoutOrder = order }, parent)
+	new("TextLabel", { Name = "Title", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 18), Font = FONT_TITLE,
+		Text = string.upper(title), TextSize = 11, TextColor3 = THEME.TextSoft, TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 2 }, holder)
+	new("Frame", { Name = "Rule", Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -5),
+		BackgroundColor3 = THEME.Border, BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = 2 }, holder)
+	return holder
+end
+
+-- toast pill at the bottom centre of a ScreenGui. Returns show(message).
+-- (kit: «toast»; aquí se llama makeToast para no tapar la función toast del script.
+--  ZIndex 200/201: por encima del panel, que usa 100+)
+local function makeToast(gui)
+	local frame = new("Frame", { Name = "Toast", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -72),
+		Size = UDim2.new(0, 320, 0, 36), BackgroundColor3 = THEME.Elevated, BackgroundTransparency = 1,
+		Visible = false, ZIndex = 200 }, gui)
+	corner(frame, 18)
+	local border = stroke(frame, THEME.Accent, 1, 1)
+	corner(new("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.new(0, 8, 0, 8), BackgroundColor3 = THEME.Accent, BorderSizePixel = 0, ZIndex = 201 }, frame), 4)
+	local label = new("TextLabel", { Name = "Text", BackgroundTransparency = 1, Position = UDim2.new(0, 28, 0, 0),
+		Size = UDim2.new(1, -40, 1, 0), Font = FONT_BODY, Text = "", TextSize = 13, TextColor3 = THEME.Text,
+		TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 201 }, frame)
+	local token = 0
+	local function show(message)
+		token += 1
+		local mine = token
+		label.Text = tostring(message)
+		-- ancho responsivo: nunca más ancho que la pantalla
+		frame.Size = UDim2.new(0, math.min(320, math.max(160, gui.AbsoluteSize.X - 24)), 0, 36)
+		frame.Visible = true
+		frame.BackgroundTransparency = 1
+		border.Transparency = 1
+		tween(frame, 0.18, { BackgroundTransparency = 0.04 })
+		tween(border, 0.18, { Transparency = 0.3 })
+		task.delay(2.2, function()
+			if token ~= mine then return end
+			local t = tween(frame, 0.3, { BackgroundTransparency = 1 })
+			tween(border, 0.3, { Transparency = 1 })
+			t.Completed:Once(function()
+				if token == mine then frame.Visible = false end
+			end)
+		end)
+	end
+	return show
+end
+
+-- keep a frame fully inside the ScreenGui viewport
+local function clampToScreen(frame, gui, margin)
+	margin = margin or 8
+	local vp = gui.AbsoluteSize
+	local pos = frame.Position
+	local size = frame.AbsoluteSize
+	local x = math.clamp(pos.X.Offset, margin, math.max(margin, vp.X - size.X - margin))
+	local y = math.clamp(pos.Y.Offset, margin, math.max(margin, vp.Y - size.Y - margin))
+	frame.Position = UDim2.new(0, x, 0, y)
+end
+
+-- drag by a handle, clamped on release and on viewport changes.
+-- onSave(x, y) is called when the drag ends (cloud persistence).
+local function makeDraggable(handle, frame, gui, onSave)
+	local dragging, dragStart, startPos = false, nil, nil
+	handle.Active = true
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+	end)
+	handle.InputEnded:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		if not dragging then return end
+		dragging = false
+		clampToScreen(frame, gui)
+		if onSave then onSave(frame.Position.X.Offset, frame.Position.Y.Offset) end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging then return end
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		local delta = input.Position - dragStart
+		frame.Position = UDim2.new(0, startPos.X.Offset + delta.X, 0, startPos.Y.Offset + delta.Y)
+	end)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		clampToScreen(frame, gui)
+	end)
+end
+
+-- open / close animation of a window (scale + fade). Returns set(open, instant)
+local function windowAnimator(frame, scale)
+	local open = false
+	local function set(isOpen, instant)
+		if isOpen == open and not instant then return end
+		open = isOpen
+		if isOpen then
+			frame.Visible = true
+			if instant then
+				scale.Scale = 1
+				frame.BackgroundTransparency = THEME.BgTrans
+				return
+			end
+			scale.Scale = 0.9
+			frame.BackgroundTransparency = 1
+			tween(scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			tween(frame, 0.16, { BackgroundTransparency = THEME.BgTrans })
+		else
+			tween(scale, 0.14, { Scale = 0.92 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			local t = tween(frame, 0.14, { BackgroundTransparency = 1 })
+			t.Completed:Once(function()
+				if not open then frame.Visible = false end
+			end)
+		end
+	end
+	return set
+end
+--════════════════════════════ FIN DEL KIT ════════════════════════════
 
 --════════════════════════════ PUENTE (para tus scripts) ════════════════════════════
 local puente = ReplicatedStorage:FindFirstChild("GUIHub_Toggle")
@@ -119,6 +379,12 @@ local estadoDeseado = {}
 local OPCION_POR_ID = {}
 for _, opcion in ipairs(OPCIONES) do
 	OPCION_POR_ID[opcion.id] = opcion
+end
+-- Opciones-puerto (Trofeos): su menú se abre SOLO al cargar en el lobby, así
+-- que el estado inicial asumido es ABIERTO. La nube (GUIHub_On_trofeos) manda
+-- si trae un valor y cada pulsación lo invierte y lo guarda.
+for _, opcion in ipairs(OPCIONES) do
+	if opcion.esPuerto then estadoDeseado[opcion.id] = true end
 end
 
 local saveConfigEvent = nil -- RemoteEvent (se resuelve abajo, async)
@@ -138,8 +404,24 @@ local function guardarEnNube(clave, valor)
 	end)
 end
 
+-- [S55] Sincronía con el menú de Trofeos: cuando se abre o cierra por sus
+-- propios medios (su ✕ o su burbuja) avisa por el puente con (id, estado).
+-- El hub lo recuerda (la próxima pulsación de «Trofeos» lo invierte bien) y
+-- lo sube a la nube. El propio disparo del hub no duplica el guardado.
+do
+	local function onPuente(id, estado)
+		if id == "trofeos" and type(estado) == "boolean" and estadoDeseado[id] ~= estado then
+			estadoDeseado[id] = estado
+			guardarEnNube("GUIHub_On_" .. id, estado)
+		end
+	end
+	pcall(function()
+		puente.Event:Connect(onPuente)
+	end)
+end
+
 --════════════════════════════ SCREENGUI + PÍLDORA ════════════════════════════
-local gui = nueva("ScreenGui", {
+local gui = new("ScreenGui", {
 	Name = "GUIHub_v4",
 	ResetOnSpawn = false,
 	DisplayOrder = 100, -- por encima de las demás para que nada la tape
@@ -148,144 +430,55 @@ local gui = nueva("ScreenGui", {
 local camara = workspace.CurrentCamera
 local vp = (camara and camara.ViewportSize) or Vector2.new(900, 600)
 
+local toast = makeToast(gui)
+
 -- Píldora = TextButton de verdad: .Activated dispara UNA vez por toque,
--- con ratón o con el dedo (el v3 medía el temblor del dedo y fallaba).
-local pill = nueva("TextButton", {
+-- con ratón o con el dedo. Botón redondo «primary» del kit (degradado violeta).
+local pill = button(gui, {
 	Name = "Pildora",
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.new(0, vp.X - 70, 0, math.floor(vp.Y * 0.55)),
 	Size = UDim2.new(0, TAM_PILDORA, 0, TAM_PILDORA),
-	BackgroundColor3 = COLOR_FONDO,
-	AutoButtonColor = false,
-	Text = "",
+	Text = "☰",
+	TextSize = ES_TACTIL and 24 or 22,
+	Radius = TAM_PILDORA / 2, -- círculo perfecto
 	ZIndex = 2,
-}, gui)
-nueva("UICorner", { CornerRadius = UDim.new(1, 0) }, pill)
-local pillBorde = nueva("UIStroke", { Color = COLOR_BORDE, Thickness = 2, Transparency = 0.15 }, pill)
-nueva("TextLabel", {
-	Name = "Icono",
-	BackgroundTransparency = 1,
-	Size = UDim2.new(1, 0, 1, 0),
-	Font = Enum.Font.FredokaOne,
-	Text = "»",
-	TextSize = ES_TACTIL and 28 or 26,
-	TextColor3 = COLOR_ACENTO,
-	ZIndex = 3,
-}, pill)
-local pillEscala = nueva("UIScale", { Scale = 1 }, pill)
+}, "primary")
+local pillBorde = pill:FindFirstChildOfClass("UIStroke")
 
---════════════════════════════ TOAST ════════════════════════════
-local toastMarco = nueva("Frame", {
-	Name = "Toast",
-	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 0, 1, -70),
-	Size = UDim2.new(0, 340, 0, 34),
-	BackgroundColor3 = COLOR_PANEL,
-	BackgroundTransparency = 1,
-	Visible = false,
-	ZIndex = 105,
-}, gui)
-nueva("UICorner", { CornerRadius = UDim.new(0, 10) }, toastMarco)
-local toastTexto = nueva("TextLabel", {
-	BackgroundTransparency = 1,
-	Size = UDim2.new(1, -16, 1, 0),
-	Position = UDim2.new(0, 8, 0, 0),
-	Font = Enum.Font.GothamMedium,
-	TextSize = 13,
-	TextColor3 = COLOR_TEXTO,
-	TextTruncate = Enum.TextTruncate.AtEnd,
-	ZIndex = 106,
-}, toastMarco)
+--════════════════════════════ PANEL DEL MENÚ (cristal oscuro, responsivo) ════════════════════════════
+local anchoPanel = 240 -- se recalcula con la pantalla (clamp(240, 30 %, 320))
+local panel = new("Frame", { Name = "PanelMenu", AnchorPoint = Vector2.new(0, 0), Size = UDim2.new(0, anchoPanel, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = THEME.Bg, BackgroundTransparency = THEME.BgTrans,
+	Position = UDim2.new(0, 0, 0, 100), -- se recoloca al abrirse
+	Visible = false, ClipsDescendants = true, -- la barra de título respeta las esquinas redondeadas
+	ZIndex = 100 }, gui)
+corner(panel, RADIUS_PANEL)
+stroke(panel, THEME.Border, 1, 0.2)
+local panelEscala = new("UIScale", { Scale = 1 }, panel)
+new("UIListLayout", { Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder }, panel)
 
-local toastToken = 0
-local function toast(mensaje)
-	toastToken += 1
-	local miToken = toastToken
-	-- ancho responsivo: nunca más ancho que la pantalla
-	toastMarco.Size = UDim2.new(0, math.min(340, math.max(160, gui.AbsoluteSize.X - 24)), 0, 34)
-	toastTexto.Text = mensaje
-	toastMarco.Visible = true
-	toastMarco.BackgroundTransparency = 1
-	TweenService:Create(toastMarco, TweenInfo.new(0.18), { BackgroundTransparency = 0.08 }):Play()
-	task.delay(2.4, function()
-		if toastToken ~= miToken then return end
-		local t = TweenService:Create(toastMarco, TweenInfo.new(0.3), { BackgroundTransparency = 1 })
-		t:Play()
-		t.Completed:Wait()
-		if toastToken == miToken then toastMarco.Visible = false end
-	end)
-end
+-- Cabecera (barra de título de 40 px: título a la izquierda, controles a la derecha)
+local cabecera = new("Frame", { Name = "Cabecera", BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, ALTO_CABECERA),
+	BackgroundColor3 = THEME.Elevated, BackgroundTransparency = 0.04, LayoutOrder = 1, ZIndex = 101 }, panel)
+new("TextLabel", { Name = "Titulo", BackgroundTransparency = 1, Position = UDim2.new(0, 14, 0, 0),
+	Size = UDim2.new(1, -90, 1, 0), Font = FONT_TITLE, Text = "El Vacío · Menú", TextColor3 = THEME.Text, TextSize = 14,
+	TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 102 }, cabecera)
 
---════════════════════════════ PANEL DEL MENÚ (autoconstruido, responsivo) ════════════════════════════
-local panel = nueva("Frame", {
-	Name = "PanelMenu",
-	AnchorPoint = Vector2.new(0.5, 0),
-	BackgroundColor3 = COLOR_PANEL,
-	Position = UDim2.new(0.5, 0, 0, 100), -- se recoloca al abrirse
-	Size = UDim2.new(0, 250, 0, 0),
-	AutomaticSize = Enum.AutomaticSize.Y,
-	Visible = false,
-	ZIndex = 100,
-}, gui)
-nueva("UICorner", { CornerRadius = UDim.new(0, 16) }, panel)
-nueva("UIStroke", { Color = COLOR_BORDE, Thickness = 1.6, Transparency = 0.1 }, panel)
-nueva("UIPadding", {
-	PaddingTop = UDim.new(0, 10),
-	PaddingBottom = UDim.new(0, 12),
-	PaddingLeft = UDim.new(0, 10),
-	PaddingRight = UDim.new(0, 10),
-}, panel)
-local panelEscala = nueva("UIScale", { Scale = 1 }, panel)
-
--- Cabecera
-local cabecera = nueva("Frame", {
-	Name = "Cabecera",
-	BackgroundTransparency = 1,
-	Size = UDim2.new(1, 0, 0, 32),
-	ZIndex = 101,
-	LayoutOrder = 1,
-}, panel)
-nueva("TextLabel", {
-	BackgroundTransparency = 1,
-	Size = UDim2.new(1, -90, 1, 0),
-	Font = Enum.Font.FredokaOne,
-	Text = "El Vacío · Menú",
-	TextColor3 = COLOR_ACENTO,
-	TextSize = 17,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	ZIndex = 102,
-}, cabecera)
-
--- Lista con SCROLL: en pantallas bajas la lista se desplaza en vez de
--- salirse de la pantalla (UISizeConstraint limita su alto).
-local listaScroll = nueva("ScrollingFrame", {
-	Name = "ListaOpciones",
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	Size = UDim2.new(1, 0, 0, 0),
-	AutomaticSize = Enum.AutomaticSize.Y,
-	CanvasSize = UDim2.new(0, 0, 0, 0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	ScrollBarThickness = 4,
-	ScrollingDirection = Enum.ScrollingDirection.Y,
-	ZIndex = 101,
-	LayoutOrder = 2,
-}, panel)
-local listaAlturaTope = nueva("UISizeConstraint", {
-	MaxSize = Vector2.new(math.huge, 400), -- se recalcula con la pantalla
-}, listaScroll)
-nueva("UIPadding", {
-	PaddingRight = UDim.new(0, 4),
-}, listaScroll)
-nueva("UIListLayout", {
-	Padding = UDim.new(0, 6),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, listaScroll)
-
-nueva("UIListLayout", {
-	Padding = UDim.new(0, 6),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, panel)
+-- Lista con SCROLL: en pantallas bajas la lista se desplaza en vez de salirse
+-- de la pantalla (UISizeConstraint limita su alto). El lienzo sigue al contenido.
+local listaScroll = new("ScrollingFrame", { Name = "ListaOpciones", BackgroundTransparency = 1, BorderSizePixel = 0,
+	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+	ScrollBarThickness = 4, ScrollBarImageColor3 = THEME.Accent, ScrollBarImageTransparency = 0.3,
+	ScrollingDirection = Enum.ScrollingDirection.Y, LayoutOrder = 2, ZIndex = 101 }, panel)
+local listaAlturaTope = new("UISizeConstraint", { MaxSize = Vector2.new(math.huge, 400) }, listaScroll) -- se recalcula
+local listaContenido = new("Frame", { Name = "Contenido", BackgroundTransparency = 1, BorderSizePixel = 0, -- filas aquí dentro
+	Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 102 }, listaScroll)
+padding(listaContenido, 8, 8, 4, 8)
+local listaLayout = new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, listaContenido)
+listaLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	listaScroll.CanvasSize = UDim2.new(0, 0, 0, listaLayout.AbsoluteContentSize.Y + 16) -- + relleno
+end)
 
 --════════════════════════════ RESOLUTOR DE GUIs (sin cruces) ════════════════════════════
 -- 1º nombre EXACTO, 2º patrones, siempre respetando la lista de exclusión.
@@ -350,11 +543,14 @@ local function aplicarEstadoA(instancia, tipo, estado)
 	end
 end
 
--- Re-aplica en silencio todos los estados recordados (respawn, recarga…)
+-- Re-aplica en silencio todos los estados recordados (respawn, recarga…).
+-- [S55 · FIX INTEGRACIÓN] Las opciones-puerto (Trofeos) NO se re-aplican: su
+-- menú no se re-crea al reaparecer (ResetOnSpawn = false) y re-enviar el
+-- estado lo volvía a abrir solo después de cerrarlo con su ✕ o su burbuja.
 local function reaplicarEstados()
 	for id, estado in pairs(estadoDeseado) do
 		local opcion = OPCION_POR_ID[id]
-		if opcion and (not opcion.ownerSolo or ES_DUENA) then
+		if opcion and not opcion.esPuerto and (not opcion.ownerSolo or ES_DUENA) then
 			local instancia, tipo = buscarInstancia(opcion)
 			if instancia then
 				aplicarEstadoA(instancia, tipo, estado)
@@ -520,8 +716,8 @@ local function revertirBajos()
 	if not bajosActivo then return end
 	bajosActivo = false
 
-	if bajosGuardConn then bajosGuardConn:Disconnect() bajosGuardConn = nil end
-	if bajosLightingConn then bajosLightingConn:Disconnect() bajosLightingConn = nil end
+	if bajosGuardConn then bajosGuardConn:Disconnect(); bajosGuardConn = nil end
+	if bajosLightingConn then bajosLightingConn:Disconnect(); bajosLightingConn = nil end
 	if bajosRefresher then
 		task.cancel(bajosRefresher)
 		bajosRefresher = nil
@@ -572,17 +768,28 @@ local function revertirBajos()
 	print("[BAJOS RECURSOS] Modo DESACTIVADO: gráficos restaurados.")
 end
 
--- Etiqueta ON/OFF del botón (el botón se crea más abajo, en crearBotonOpcion)
+-- Pastilla ON/OFF del botón (el botón se crea más abajo, en crearBotonOpcion).
+-- estadosModo[id] = TextLabel de la pastilla; chipsModo[id] = su fondo (solo estilo).
 local estadosModo = {}
+local chipsModo = {}
 local function actualizarBotonBajos()
 	local etiqueta = estadosModo["bajos"]
 	if not etiqueta or not etiqueta.Parent then return end
+	local chip = chipsModo["bajos"]
 	if bajosActivo then
 		etiqueta.Text = "ON"
-		etiqueta.TextColor3 = Color3.fromRGB(0, 255, 150)
+		etiqueta.TextColor3 = COLOR_VERDE
+		if chip then
+			chip.BackgroundColor3 = COLOR_VERDE
+			chip.BackgroundTransparency = 0.82
+		end
 	else
 		etiqueta.Text = "OFF"
-		etiqueta.TextColor3 = Color3.fromRGB(140, 140, 155)
+		etiqueta.TextColor3 = COLOR_APAGADO
+		if chip then
+			chip.BackgroundColor3 = THEME.Border
+			chip.BackgroundTransparency = 0.55
+		end
 	end
 end
 
@@ -605,75 +812,69 @@ local function alternarBajosRecursos()
 	fijarBajosRecursos(not bajosActivo, false)
 end
 
---════════════════════════════ BOTONES DE OPCIÓN ════════════════════════════
+--════════════════════════════ FILAS DE OPCIÓN ════════════════════════════
+local ANCHO_CHIP = 40 -- pastilla ON/OFF de los modos
+
 local function crearBotonOpcion(opcion, orden)
-	local boton = nueva("TextButton", {
-		Name = "Op_" .. opcion.id,
-		BackgroundColor3 = COLOR_BOTON,
-		Size = UDim2.new(1, 0, 0, ALTO_BOTON),
-		Font = Enum.Font.GothamBold,
-		Text = "",
-		TextSize = TAM_TEXTO,
-		AutoButtonColor = true,
-		LayoutOrder = orden,
-		ZIndex = 102,
-	}, listaScroll)
-	nueva("UICorner", { CornerRadius = UDim.new(0, 10) }, boton)
-	if opcion.ownerSolo then
-		nueva("UIStroke", { Color = COLOR_DORADO, Thickness = 1.4, Transparency = 0.15 }, boton)
-	else
-		nueva("UIStroke", { Color = COLOR_BORDE, Thickness = 1, Transparency = 0.45 }, boton)
-	end
-	nueva("TextLabel", {
-		Name = "Icono",
-		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 10, 0, 0),
-		Size = UDim2.new(0, 26, 1, 0),
-		Font = Enum.Font.FredokaOne,
-		Text = opcion.icono,
-		TextSize = 17,
-		ZIndex = 103,
-	}, boton)
-	nueva("TextLabel", {
-		Name = "Texto",
-		BackgroundTransparency = 1,
-		Position = UDim2.new(0, 42, 0, 0),
-		Size = UDim2.new(1, -80, 1, 0),
-		Font = Enum.Font.GothamBold,
-		Text = opcion.texto,
-		TextColor3 = COLOR_TEXTO,
-		TextSize = TAM_TEXTO,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 103,
-	}, boton)
+	-- las filas solo-dueña conservan su borde dorado (0.6) también tras el hover
+	local variante = opcion.ownerSolo
+		and { fill = THEME.Card, border = COLOR_DORADO, text = THEME.Text, borderTransparency = 0.6 } or "card"
+	local boton = button(listaContenido, {
+		Name = "Op_" .. opcion.id, Size = UDim2.new(1, 0, 0, ALTO_FILA), Text = "", LayoutOrder = orden,
+		Radius = RADIUS_CARD, ZIndex = 102 }, variante)
+
+	-- glifo dentro de su columna (28 px) sobre una baldosa suave
+	local tamBadge = ES_TACTIL and 30 or 26
+	local badge = new("Frame", { Name = "Icono", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0),
+		Size = UDim2.fromOffset(tamBadge, tamBadge), BackgroundColor3 = THEME.Elevated, BackgroundTransparency = 0.1,
+		BorderSizePixel = 0, ZIndex = 103 }, boton)
+	corner(badge, 8)
+	new("TextLabel", { Name = "Glyph", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Font = FONT_TITLE,
+		Text = opcion.icono, TextSize = ES_TACTIL and 17 or 16,
+		TextColor3 = opcion.ownerSolo and COLOR_DORADO or THEME.Accent, ZIndex = 104 }, badge)
+
+	-- nombre de la opción (a la derecha queda sitio para la pastilla si es un modo)
+	local xTexto = 8 + ANCHO_GLYPH + 8
+	local reservaDerecha = opcion.esModo and (ANCHO_CHIP + 8 + 10) or 10
+	new("TextLabel", { Name = "Texto", BackgroundTransparency = 1, Position = UDim2.new(0, xTexto, 0, 0),
+		Size = UDim2.new(1, -(xTexto + reservaDerecha), 1, 0), Font = FONT_TITLE, Text = opcion.texto,
+		TextColor3 = THEME.Text, TextSize = TAM_TEXTO, TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 103 }, boton)
+
+	-- pastilla ON/OFF para los modos
 	if opcion.esModo then
-		local etiquetaEstado = nueva("TextLabel", {
-			Name = "Estado",
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -10, 0, 0),
-			Size = UDim2.new(0, 46, 1, 0),
-			Font = Enum.Font.FredokaOne,
-			Text = "OFF",
-			TextColor3 = Color3.fromRGB(140, 140, 155),
-			TextSize = TAM_TEXTO,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			ZIndex = 103,
-		}, boton)
+		local chip = new("Frame", { Name = "Estado", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+			Size = UDim2.fromOffset(ANCHO_CHIP, 22), BackgroundColor3 = THEME.Border, BackgroundTransparency = 0.55,
+			BorderSizePixel = 0, ZIndex = 103 }, boton)
+		corner(chip, 11)
+		local etiquetaEstado = new("TextLabel", { Name = "Texto", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+			Font = FONT_TITLE, Text = "OFF", TextColor3 = COLOR_APAGADO, TextSize = 11, ZIndex = 104 }, chip)
 		estadosModo[opcion.id] = etiquetaEstado
+		chipsModo[opcion.id] = chip
 	end
 	return boton
 end
 
 local function activarOpcion(opcion)
-	-- puente para scripts que escuchen
+	if opcion.esPuerto then
+		-- Opción-puerto (Trofeos): no hay ScreenGui que buscar. El menú
+		-- destino escucha el puente y se abre/cierra solo con el estado.
+		local nuevo = not estadoDeseado[opcion.id]
+		estadoDeseado[opcion.id] = nuevo
+		pcall(function() puente:Fire(opcion.id, nuevo) end)
+		guardarEnNube("GUIHub_On_" .. opcion.id, nuevo)
+		toast(("%s %s"):format(opcion.texto, nuevo and "abierto" or "cerrado"))
+		print(("[GUIHub v5.0] %s → %s (puerto)"):format(opcion.texto, nuevo and "abierto" or "cerrado"))
+		return
+	end
+
+	-- puente para scripts que escuchan
 	pcall(function() puente:Fire(opcion.id) end)
 
 	local instancia, tipo = buscarInstancia(opcion)
 	if not instancia then
-		toast("No encontré la GUI de " .. opcion.texto .. " (dueña: botón » arriba)")
-		warn(("[GUIHub v4.1] GUI no encontrada para '%s' · nombre exacto: %s · patrones: %s")
+		toast("No encontré la GUI de " .. opcion.texto .. " (dueña: botón ⓘ del menú)")
+		warn(("[GUIHub v5.0] GUI no encontrada para '%s' · nombre exacto: %s · patrones: %s")
 			:format(opcion.texto, tostring(opcion.nombre), table.concat(opcion.patrones or {}, ", ")))
 		return
 	end
@@ -691,7 +892,7 @@ local function activarOpcion(opcion)
 	guardarEnNube("GUIHub_On_" .. opcion.id, nuevo)
 
 	toast(("%s %s"):format(opcion.texto, nuevo and "abierto" or "cerrado"))
-	print(("[GUIHub v4.1] %s → %s (%s)"):format(opcion.texto, instancia.Name,
+	print(("[GUIHub v5.0] %s → %s (%s)"):format(opcion.texto, instancia.Name,
 		nuevo and "abierto" or "cerrado"))
 end
 
@@ -714,25 +915,14 @@ for _, opcion in ipairs(OPCIONES) do
 		opcionesVisibles += 1
 	end
 end
+actualizarBotonBajos()
 
 -- Botón cerrar (✕) en la cabecera
-local botonCerrar = nueva("TextButton", {
-	Name = "Cerrar",
-	BackgroundColor3 = COLOR_BOTON,
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 0, 0, 0),
-	Size = UDim2.new(0, 30, 0, 30),
-	Font = Enum.Font.GothamBold,
-	Text = "✕",
-	TextColor3 = COLOR_TEXTO,
-	TextSize = 14,
-	AutoButtonColor = true,
-	ZIndex = 102,
-}, cabecera)
-nueva("UICorner", { CornerRadius = UDim.new(0, 8) }, botonCerrar)
+local botonCerrar = iconButton(cabecera, "✕", 0)
 
 --════════════════════════════ VENTANA NOMBRES (solo dueña) ════════════════════════════
 local ventanaNombres = nil
+local nombresLista = nil
 local function listarNombres()
 	local lineas = {}
 	for _, hijo in ipairs(GUI_JUGADOR:GetChildren()) do
@@ -755,141 +945,118 @@ local function listarNombres()
 	return lineas
 end
 
-if ES_DUENA then
-	local botonNombres = nueva("TextButton", {
-		Name = "Nombres",
-		BackgroundColor3 = COLOR_BOTON,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -36, 0, 0),
-		Size = UDim2.new(0, 30, 0, 30),
-		Font = Enum.Font.GothamBold,
-		Text = "»",
-		TextColor3 = COLOR_TEXTO,
-		TextSize = 14,
-		AutoButtonColor = true,
-		ZIndex = 102,
-	}, cabecera)
-	nueva("UICorner", { CornerRadius = UDim.new(0, 8) }, botonNombres)
-
-	botonNombres.Activated:Connect(function()
-		if ventanaNombres and ventanaNombres.Parent then
-			ventanaNombres:Destroy()
-			ventanaNombres = nil
-			return
-		end
-		-- tamaño responsivo: nunca más grande que la pantalla
-		local vpAhora = gui.AbsoluteSize
-		local ancho = math.min(340, vpAhora.X - 20)
-		local alto = math.min(320, vpAhora.Y - 60)
-		ventanaNombres = nueva("Frame", {
-			Name = "VentanaNombres",
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, 0, 0.5, 0),
-			Size = UDim2.new(0, ancho, 0, alto),
-			BackgroundColor3 = COLOR_PANEL,
-			ZIndex = 108,
+-- se crea una sola vez y se rellena en cada apertura (sin fugas de conexiones)
+local function abrirVentanaNombres()
+	local vpAhora = gui.AbsoluteSize
+	local ancho, alto = math.min(340, vpAhora.X - 20), math.min(320, vpAhora.Y - 60)
+	if not ventanaNombres then
+		ventanaNombres = new("Frame", {
+			Name = "VentanaNombres", AnchorPoint = Vector2.new(0, 0), Size = UDim2.fromOffset(ancho, alto),
+			BackgroundColor3 = THEME.Bg, BackgroundTransparency = THEME.BgTrans, ZIndex = 108,
 		}, gui)
-		nueva("UICorner", { CornerRadius = UDim.new(0, 14) }, ventanaNombres)
-		nueva("UIStroke", { Color = COLOR_DORADO, Thickness = 1.4 }, ventanaNombres)
-
-		nueva("TextLabel", {
-			BackgroundTransparency = 1,
-			Position = UDim2.new(0, 12, 0, 8),
-			Size = UDim2.new(1, -24, 0, 24),
-			Font = Enum.Font.FredokaOne,
-			Text = "GUIs en PlayerGui (nombres reales)",
-			TextColor3 = COLOR_DORADO,
-			TextSize = 15,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			ZIndex = 109,
-		}, ventanaNombres)
-
-		local scroll = nueva("ScrollingFrame", {
-			BackgroundTransparency = 1,
-			Position = UDim2.new(0, 12, 0, 38),
-			Size = UDim2.new(1, -24, 1, -92),
-			CanvasSize = UDim2.new(0, 0, 0, 0),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollBarThickness = 4,
-			ZIndex = 109,
-		}, ventanaNombres)
-		local _layoutScroll = nueva("UIListLayout", { Padding = UDim.new(0, 2) }, scroll)
-
-		for _, linea in ipairs(listarNombres()) do
-			nueva("TextLabel", {
-				BackgroundTransparency = 1,
-				Size = UDim2.new(1, -8, 0, 18),
-				Font = Enum.Font.GothamMedium,
-				Text = linea,
-				TextColor3 = COLOR_TEXTO,
-				TextSize = 12,
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				ZIndex = 109,
-			}, scroll)
-		end
-
-		local botonImprimir = nueva("TextButton", {
-			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, -10),
-			Size = UDim2.new(1, -24, 0, 32),
-			BackgroundColor3 = COLOR_BOTON,
-			Font = Enum.Font.GothamBold,
-			Text = "Imprimir en Output (para copiar)",
-			TextColor3 = COLOR_TEXTO,
-			TextSize = 13,
-			AutoButtonColor = true,
-			ZIndex = 109,
-		}, ventanaNombres)
-		nueva("UICorner", { CornerRadius = UDim.new(0, 8) }, botonImprimir)
-		botonImprimir.Activated:Connect(function()
-			print("═══ [GUIHub v4.1] GUIs en PlayerGui ═══")
+		corner(ventanaNombres, RADIUS_PANEL)
+		stroke(ventanaNombres, COLOR_DORADO, 1, 0.3)
+		new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, ventanaNombres)
+		local barra = new("Frame", { Name = "Cabecera", BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, ALTO_CABECERA),
+			BackgroundColor3 = THEME.Elevated, BackgroundTransparency = 0.04, LayoutOrder = 1, ZIndex = 109 }, ventanaNombres)
+		new("TextLabel", { Name = "Titulo", BackgroundTransparency = 1, Position = UDim2.new(0, 14, 0, 0),
+			Size = UDim2.new(1, -52, 1, 0), Font = FONT_TITLE, Text = "GUIs en PlayerGui (nombres reales)",
+			TextColor3 = COLOR_DORADO, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 110 }, barra)
+		iconButton(barra, "✕", 0).Activated:Connect(function() ventanaNombres.Visible = false end)
+		makeDraggable(barra, ventanaNombres, gui, nil)
+		local cuerpo = new("Frame", { Name = "Cuerpo", BackgroundTransparency = 1, BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 1, -(ALTO_CABECERA + 56)), LayoutOrder = 2, ZIndex = 109 }, ventanaNombres)
+		padding(cuerpo, 12, 12, 12, 4)
+		nombresLista = new("ScrollingFrame", { Name = "Lista", BackgroundTransparency = 1, BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 1, 0), CanvasSize = UDim2.new(), -- el alto se fija al rellenar la lista
+			ScrollBarThickness = 4, ScrollBarImageColor3 = THEME.Accent, ScrollBarImageTransparency = 0.3,
+			ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 109 }, cuerpo)
+		new("UIListLayout", { Padding = UDim.new(0, 2) }, nombresLista)
+		section(nombresLista, "Copia estos nombres en OPCIONES", 0)
+		local pie = new("Frame", { Name = "Pie", BackgroundTransparency = 1, BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, 56), LayoutOrder = 3, ZIndex = 109 }, ventanaNombres)
+		padding(pie, 12, 10, 12, 12)
+		button(pie, { Name = "Imprimir", Size = UDim2.new(1, 0, 1, 0), Text = "Imprimir en Output (para copiar)",
+			TextSize = 13, ZIndex = 110 }, "primary").Activated:Connect(function()
+			print("═══ [GUIHub v5.0] GUIs en PlayerGui ═══")
 			for _, linea in ipairs(listarNombres()) do
 				print("   " .. linea)
 			end
 			print("═══ fin — copia esto y ajústalo en OPCIONES ═══")
 			toast("Listado impreso en el Output")
 		end)
+		ventanaNombres.Position = UDim2.fromOffset(math.floor((vpAhora.X - ancho) / 2), math.floor((vpAhora.Y - alto) / 2))
+	end
+	ventanaNombres.Size = UDim2.fromOffset(ancho, alto)
+	for _, hijo in ipairs(nombresLista:GetChildren()) do
+		if hijo:IsA("TextLabel") then hijo:Destroy() end
+	end
+	local lineas = listarNombres()
+	for _, linea in ipairs(lineas) do
+		new("TextLabel", { BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -8, 0, 18), Font = FONT_BODY,
+			Text = linea, TextColor3 = THEME.Text, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 110 }, nombresLista)
+	end
+	-- lienzo = sección (26 + 2) + una línea de 18 px (+2) por nombre
+	nombresLista.CanvasSize = UDim2.new(0, 0, 0, 28 + #lineas * 20)
+	ventanaNombres.Visible = true
+	clampToScreen(ventanaNombres, gui)
+end
+
+if ES_DUENA then
+	iconButton(cabecera, "ⓘ", 1).Activated:Connect(function()
+		if ventanaNombres and ventanaNombres.Visible then
+			ventanaNombres.Visible = false
+			return
+		end
+		abrirVentanaNombres()
 	end)
 end
 
 --════════════════════════════ ABRIR / CERRAR / POSICIONAR PANEL ════════════════════════════
 local panelAbierto = false
+local setPanel = windowAnimator(panel, panelEscala)
+local MARGEN = 8
 
+-- Coloca el panel junto a la píldora, SIEMPRE dentro de la pantalla: debajo si
+-- cabe, si no encima, y en pantallas bajas al lado (así nunca tapa la píldora).
 local function reposicionarPanel()
-	local absPos = pill.AbsolutePosition
-	local absTam = pill.AbsoluteSize
 	local vpAhora = gui.AbsoluteSize
-	local anchoPanel = panel.AbsoluteSize.X
-	local altoPanel = panel.AbsoluteSize.Y
-	local margen = anchoPanel / 2 + 6
-	local x = math.clamp(absPos.X + absTam.X / 2, margen, math.max(margen, vpAhora.X - margen))
-	if absPos.Y + absTam.Y + 8 + altoPanel <= vpAhora.Y - 8 then
-		panel.AnchorPoint = Vector2.new(0.5, 0)
-		panel.Position = UDim2.new(0, x, 0, absPos.Y + absTam.Y + 8)
+	local absPos, absTam = pill.AbsolutePosition, pill.AbsoluteSize
+	local altoPanel = panel.AbsoluteSize.Y / math.max(panelEscala.Scale, 0.01)
+	local x = math.clamp(absPos.X + absTam.X / 2 - anchoPanel / 2, MARGEN, math.max(MARGEN, vpAhora.X - anchoPanel - MARGEN))
+	local y
+	local abajo, arriba = absPos.Y + absTam.Y + MARGEN, absPos.Y - MARGEN - altoPanel
+	if abajo + altoPanel <= vpAhora.Y - MARGEN then
+		y = abajo
+	elseif arriba >= MARGEN then
+		y = arriba
 	else
-		panel.AnchorPoint = Vector2.new(0.5, 1)
-		panel.Position = UDim2.new(0, x, 0, absPos.Y - 8)
+		local izquierda, derecha = absPos.X - MARGEN - anchoPanel, absPos.X + absTam.X + MARGEN
+		if izquierda >= MARGEN then
+			x = izquierda
+		elseif derecha + anchoPanel <= vpAhora.X - MARGEN then
+			x = derecha
+		end
+		y = absPos.Y
 	end
+	panel.Position = UDim2.fromOffset(
+		math.clamp(x, MARGEN, math.max(MARGEN, vpAhora.X - anchoPanel - MARGEN)),
+		math.clamp(y, MARGEN, math.max(MARGEN, vpAhora.Y - altoPanel - MARGEN)))
 end
 
 local function alternarPanel()
 	panelAbierto = not panelAbierto
+	setPanel(panelAbierto)
 	if panelAbierto then
-		panel.Visible = true
-		panelEscala.Scale = 0.92
-		TweenService:Create(panelEscala, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ Scale = 1 }):Play()
-		-- esperar un frame para que AutomaticSize calcule la altura real
-		RunService.RenderStepped:Wait()
 		reposicionarPanel()
-	else
-		panel.Visible = false
-		if ventanaNombres and ventanaNombres.Parent then
-			ventanaNombres:Destroy()
-			ventanaNombres = nil
-		end
+		-- un frame después el AutomaticSize ya conoce la altura real
+		RunService.RenderStepped:Once(function()
+			if panelAbierto then reposicionarPanel() end
+		end)
+	elseif ventanaNombres then
+		ventanaNombres.Visible = false
 	end
 end
 
@@ -916,7 +1083,7 @@ local posInicial = nil
 pill.InputBegan:Connect(function(entrada)
 	if arrastrando then return end -- segundo dedo: ignorar
 	if entrada.UserInputType == Enum.UserInputType.MouseButton1
-			or entrada.UserInputType == Enum.UserInputType.Touch then
+		or entrada.UserInputType == Enum.UserInputType.Touch then
 		arrastrando = true
 		movio = false
 		inicioArrastre = entrada.Position
@@ -944,7 +1111,7 @@ end)
 
 UserInputService.InputEnded:Connect(function(entrada)
 	if entrada.UserInputType == Enum.UserInputType.MouseButton1
-			or entrada.UserInputType == Enum.UserInputType.Touch then
+		or entrada.UserInputType == Enum.UserInputType.Touch then
 		if arrastrando then
 			arrastrando = false
 			if movio then
@@ -962,30 +1129,19 @@ pill.Activated:Connect(function()
 	alternarPanel()
 end)
 
--- brillo al pasar el ratón / pequeño empuje al tocar
-pill.MouseEnter:Connect(function()
-	TweenService:Create(pillBorde, TweenInfo.new(0.15), { Transparency = 0, Color = COLOR_ACENTO }):Play()
-	TweenService:Create(pillEscala, TweenInfo.new(0.15), { Scale = 1.08 }):Play()
-end)
-pill.MouseLeave:Connect(function()
-	TweenService:Create(pillBorde, TweenInfo.new(0.2), { Transparency = 0.15, Color = COLOR_BORDE }):Play()
-	TweenService:Create(pillEscala, TweenInfo.new(0.2), { Scale = 1 }):Play()
-end)
-pill.SelectionImageObject = nil
-
 --════════════════════════════ RESPONSIVO (rotar / cambiar pantalla) ════════════════════════════
 local function ajustarAlViewport()
 	local vpAhora = gui.AbsoluteSize
-	-- ancho del menú: 92% de la pantalla, entre 220 y 300 px
-	local ancho = math.clamp(math.floor(vpAhora.X * 0.92), 220, 300)
-	panel.Size = UDim2.new(0, ancho, 0, 0)
-	-- tope de alto de la lista: si no entra, hace scroll
-	listaAlturaTope.MaxSize = Vector2.new(math.huge, math.max(170, math.floor(vpAhora.Y * 0.52)))
+	-- ancho del menú: 30 % de la pantalla, entre 240 y 320 px
+	anchoPanel = math.clamp(math.floor(vpAhora.X * 0.3), 240, 320)
+	panel.Size = UDim2.new(0, anchoPanel, 0, 0)
+	-- tope de alto de la lista: si no entra, hace scroll (el panel nunca pasa de la pantalla)
+	listaAlturaTope.MaxSize = Vector2.new(math.huge,
+		math.max(120, math.min(math.floor(vpAhora.Y * 0.56), vpAhora.Y - ALTO_CABECERA - 16)))
 	-- píldora siempre dentro de la pantalla
 	local pos = pill.Position
-	local x = math.clamp(pos.X.Offset, 28, math.max(28, vpAhora.X - 28))
-	local y = math.clamp(pos.Y.Offset, 28, math.max(28, vpAhora.Y - 28))
-	pill.Position = UDim2.new(0, x, 0, y)
+	pill.Position = UDim2.new(0, math.clamp(pos.X.Offset, 28, math.max(28, vpAhora.X - 28)),
+		0, math.clamp(pos.Y.Offset, 28, math.max(28, vpAhora.Y - 28)))
 	if panelAbierto then reposicionarPanel() end
 end
 
@@ -1013,7 +1169,7 @@ task.spawn(function()
 		end
 	end
 	if #cargados > 0 then
-		print("[GUIHub v4.1] Nube: " .. table.concat(cargados, ", "))
+		print("[GUIHub v5.0] Nube: " .. table.concat(cargados, ", "))
 		reaplicarEstados()
 	end
 
@@ -1055,31 +1211,32 @@ task.spawn(function()
 					if fpsPromedio < 25 then
 						guardarEnNube("LowResourceMode_Prompted", true)
 						toast("¿Equipo lento? Activa Bajos Recursos en este menú")
-						-- pulso suave de la píldora para llamar la atención
+						-- pulso dorado suave de la píldora para llamar la atención
 						task.spawn(function()
 							for _ = 1, 3 do
 								local t1 = TweenService:Create(pillBorde, TweenInfo.new(0.35),
-									{ Thickness = 5, Color = COLOR_DORADO })
+									{ Thickness = 5, Color = COLOR_DORADO, Transparency = 0 })
 								t1:Play()
 								t1.Completed:Wait()
 								local t2 = TweenService:Create(pillBorde, TweenInfo.new(0.35),
-									{ Thickness = 2, Color = COLOR_BORDE })
+									{ Thickness = 1, Color = THEME.Border, Transparency = 1 })
 								t2:Play()
 								t2.Completed:Wait()
-								end
-							end)
-							print(string.format("[BAJOS RECURSOS] FPS promedio %.1f: sugerencia mostrada.", fpsPromedio))
+							end
+						end)
+						print(string.format("[BAJOS RECURSOS] FPS promedio %.1f: sugerencia mostrada.", fpsPromedio))
 					end
 				end
 			end)
-			end)
+		end)
 	end
 end)
 
 --════════════════════════════ RE-APLICAR TRAS RESPAWN ════════════════════════════
 -- Los scripts de las GUIs (Habilidades, Amy Skins…) se re-ejecutan en cada
 -- respawn y re-crean sus GUIs ABIERTAS. Cuando eso pasa, el GUIHub vuelve
--- a aplicar en silencio los estados que la dueña dejó.
+-- a aplicar en silencio los estados que la dueña dejó (y re-envía por el
+-- puente el estado de las opciones-puerto, p. ej. Trofeos).
 GUI_JUGADOR.ChildAdded:Connect(function(hijo)
 	task.delay(0.25, function()
 		if hijo.Parent then reaplicarEstados() end
@@ -1098,17 +1255,17 @@ task.spawn(function()
 end)
 
 --════════════════════════════ ARRANQUE / DIAGNÓSTICO ════════════════════════════
-print(("[GUIHub v4.1] Listo para %s · dueña: %s · táctil: %s · opciones: %d (%s)")
+print(("[GUIHub v5.0] Listo para %s · dueña: %s · táctil: %s · opciones: %d (%s)")
 	:format(JUGADOR.Name, ES_DUENA and "SÍ" or "no", ES_TACTIL and "sí" or "no", opcionesVisibles,
-		ES_DUENA and "incluye Música/Skins/Cara" or "ocultas Música/Skins/Cara"))
+		ES_DUENA and "incluye Trofeos/Música/Skins/Cara" or "ocultas Trofeos/Música/Skins/Cara"))
 
 task.delay(6, function()
 	local nombres = {}
 	for _, hijo in ipairs(GUI_JUGADOR:GetChildren()) do
 		if hijo ~= gui then table.insert(nombres, hijo.Name) end
 	end
-	print("[GUIHub v4.1] GUIs cargadas a los 6s: " .. (#nombres > 0 and table.concat(nombres, ", ") or "(ninguna)"))
+	print("[GUIHub v5.0] GUIs cargadas a los 6s: " .. (#nombres > 0 and table.concat(nombres, ", ") or "(ninguna)"))
 	if ES_DUENA then
-		print("[GUIHub v4.1] Si algún botón dice 'no encontré la GUI', usa el botón » para ver los nombres exactos.")
+		print("[GUIHub v5.0] Si algún botón dice 'no encontré la GUI', usa el botón ⓘ del menú para ver los nombres exactos.")
 	end
 end)

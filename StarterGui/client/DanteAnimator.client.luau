@@ -60,21 +60,38 @@
 -- [S54 · PARTE 2] HABILIDADES (Quick Swing / Wingbeat). El abilityBasics/dante
 -- habla con este animador por ATRIBUTOS del rig (uno solo anima, nunca dos):
 --   rig.DanteAnimOverride = "wingbeatPrepare" | "wingbeatLeap" | "wingbeatHit"
---        -> estado a cuerpo completo que MANDA sobre la maquina normal hasta que
---           la habilidad lo pone en nil (el rig deja de estar "en el aire").
+--        -> CAPA de habilidad (prio Action) que suena ENCIMA de la locomocion
+--           hasta que la habilidad pone el atributo en nil (ver S55 abajo).
 --   rig.DanteAnimOverlay  = "swing1" | "swing2"
---        -> animacion de un solo golpe como CAPA (prio Action) sobre parada /
+--        -> animacion de un solo golpe como CAPA (prio Action4) sobre parada /
 --           caminar; el animador la lanza y re pone el atributo en nil.
 --   Ids: dataStorage.animations.dante con el MISMO nombre de clave
---   (swing1, swing2, wingbeatPrepare, wingbeatLeap, wingbeatHit). Sin id
---   publicada -> hermano vivo (idle/jump) -> nunca pose T.
---   Muerte/downed/stun/grab siguen mandando sobre el override.
+--   (swing1, swing2, wingbeatPrepare, wingbeatLeap, wingbeatHit).
+--   Muerte/downed/stun/grab cortan la capa de habilidad al instante.
 --
--- VALIDACION: cada estado usa el primer candidato cuya pista carga. Las ids
--- de OTRO dueño "cargan" pero quedan en Length 0 -> se re-evalua a los
--- ~2.5s y ~6s y se cambia al siguiente candidato vivo (cambio en caliente).
--- Si NINGUN candidato vive, el estado cae a un hermano vivo: nunca mas T.
--- Todo se reporta en consola con prefijo [DANTE-ANIMATOR].
+-- [S55 · FIX 5 · ANIMACIONES DE UN FOTOGRAMA] La duena reporto (4a vez) que
+--   wingbeatPrepare y wingbeatHit "no se ven": son poses de UN fotograma en
+--   bucle. En Roblox esas animaciones reportan AnimationTrack.Length = 0, el
+--   mismo valor que una pista sin contenido. Los fixes anteriores (2, 3 y 4)
+--   seguian usando "Length > 0" como prueba de vida (cada vez en otro momento)
+--   y por eso la pose se sustitua por la de parada. Reglas nuevas:
+--   1. La pista PROPIA del estado pedido se reproduce SIEMPRE que exista
+--      (LoadAnimation ok); Length ya no decide nada para las habilidades.
+--   2. La animacion de habilidad es una CAPA sobre la locomocion: la pista
+--      base (parada / caminar / caer...) NO se detiene. Si el asset esta
+--      muerto o aun descargando, el cuerpo sigue animando la base (nunca
+--      pose T) y la pose aparece en cuanto el contenido llega.
+--   3. track.Looped no se escribe en las pistas de habilidad (el asset trae
+--      su bucle); la red de re-lanzado (cada frame) sostiene los estados
+--      preparar / saltar / golpe si el motor termina la pista.
+--   4. Un estado de muerte / downed / stun / agarre corta la capa en el mismo
+--      frame (misma prioridad Action: no deben mezclarse).
+--
+-- VALIDACION (estados NORMALES): cada estado usa el primer candidato cuya
+-- pista carga. Las ids de OTRO dueño "cargan" pero quedan en Length 0 -> se
+-- re-evalua a los ~2.5s y ~6s y se cambia al siguiente candidato vivo (cambio
+-- en caliente). Si NINGUN candidato vive, el estado cae a un hermano vivo:
+-- nunca mas T. Todo se reporta en consola con prefijo [DANTE-ANIMATOR].
 --
 -- DEBUG: rig.DanteAnimState (lo lee el panel F8 del DanteMovementDebug) y
 -- rig.DanteAnimateBuild = "<BUILD>-ext" (chequeo de instalacion del panel).
@@ -85,7 +102,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S54"
+local BUILD = "S55"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[DANTE-ANIMATOR]"
 
@@ -125,11 +142,11 @@ local FADE_IN = {
 local ABILITY_STATES = {
         "swing1", "swing2", "wingbeatPrepare", "wingbeatLeap", "wingbeatHit",
 }
--- estados que el animator sostiene (re-play en el heartbeat) mientras dure el
+-- estados que el animator sostiene (re-play CADA FRAME, S55) mientras dure el
 -- override si el ASSET no trae bucle propio: punteria, salto y GOLPE (la de
 -- golpe "se mantiene hasta tocar el suelo", como en el juego de origen).
--- [S54 · FIX 4] el original NUNCA escribe track.Looped (AnimHandler del dump:
--- solo LoadAnimation): el bucle de cada animacion lo trae el propio asset
+-- El original NUNCA escribe track.Looped (AnimHandler del dump: solo
+-- LoadAnimation): el bucle de cada animacion lo trae el propio asset
 -- publicado y aqui no se toca.
 local ABILITY_SUSTAINED = {
         wingbeatPrepare = true,
@@ -156,12 +173,8 @@ local FALLBACK_STATE = {
         jump = "idle",
         walk = "idle",
         run = "walk",
-        -- [S54] sin id publicada, la habilidad usa una animacion hermana viva
-        swing1 = "idle",
-        swing2 = "idle",
-        wingbeatPrepare = "idle",
-        wingbeatLeap = "jump",
-        wingbeatHit = "idle",
+        -- [S55] las habilidades NO tienen hermano: su pista propia suena como
+        -- capa y, si no existe, la locomocion sigue debajo (ver FIX 5)
 }
 
 local TRACK_PRIORITY = {
@@ -361,8 +374,7 @@ local function applyTrackSettings(session, state: string, track)
 end
 
 -- [S54 · FIX 2 · POSE T] Una pista puede estar COMPARTIDA: la misma id en dos
--- estados, o un estado de habilidad sin id viva al que resolveAbilityState le
--- presta la de un hermano (idle / jump) al pedir la habilidad. Las pistas de
+-- estados (S55: ya no existen pistas prestadas). Las pistas de
 -- habilidad solo reciben su PRIORIDAD cuando son EXCLUSIVAS del estado; una
 -- compartida nunca se toca. Antes el hermano "idle" recibia Looped=false (por
 -- un override resuelto a hermano, o por un tajo superpuesto) y, al terminar su
@@ -467,10 +479,10 @@ local function validateTracks(session): boolean
                                 local t = loadTrack(session, c.id)
                                 if t and t.Length > 0 then
                                         applyTrackSettings(session, state, t)
-                                        if session.currentTrack == current then
+                                        if session.baseTrack == current then
                                                 current:Stop(0.1)
                                                 t:Play(0.1)
-                                                session.currentTrack = t
+                                                session.baseTrack = t
                                         end
                                         session.tracks[state] = t
                                         session.trackSource[state] = c.source
@@ -495,10 +507,9 @@ local function validateTracks(session): boolean
         -- contenido) y este pase corria a los ticks 25/60 (2.5 s / 6 s); si el
         -- asset tardaba mas, el estado quedaba PRESTADO al hermana idle PARA
         -- SIEMPRE aunque su propia pista ya estuviera viva -> punteria y golpe
-        -- se veian como idle ("no se reproduce"). En su lugar,
-        -- resolveAbilityState resuelve la pista propia AL PEDIR la habilidad
-        -- (el original carga las animaciones justo al usarlas) y solo si sigue
-        -- muerta usa el hermano ESA vez.
+        -- se veian como idle ("no se reproduce"). [S55] las habilidades ya no
+        -- tienen hermano: su pista propia suena como CAPA sobre la base
+        -- (startOverrideLayer) y, si no existe, la locomocion sigue.
         for _, state in ipairs(STATE_KEYS) do
                 if session.tracks[state] and not stateHasLiveTrack(session, state) then
                         if ABILITY_STATE_SET[state] then
@@ -535,7 +546,12 @@ local function reportSummary(session, liveCheck: boolean?)
                                 table.insert(parts, state .. ":sin ids")
                         end
                 elseif liveCheck and not stateHasLiveTrack(session, state) then
-                        table.insert(parts, state .. ":MUERTA(" .. tostring(list[1] and list[1].id) .. ")")
+                        if ABILITY_STATE_SET[state] then
+                                -- [S55] una pose de un fotograma reporta 0 s (no es un error)
+                                table.insert(parts, state .. ":0s(pose de 1 fotograma o descargando)")
+                        else
+                                table.insert(parts, state .. ":MUERTA(" .. tostring(list[1] and list[1].id) .. ")")
+                        end
                 else
                         table.insert(parts, state .. ":" .. tostring(session.trackSource[state]))
                 end
@@ -584,38 +600,76 @@ local function stopOverlay(session)
         end
 end
 
-local function setCurrentState(session, stateName: string)
-        if session.currentState == stateName then
+-- [S55] estados que cortan cualquier capa de habilidad (su animacion es
+-- Action, la misma prioridad que la capa: no deben mezclarse)
+local PREEMPT_STATES = { die = true, downed = true, crawl = true, stunned = true, grabbed = true }
+
+-- [S55] atributo de depuracion: la capa de habilidad si la hay, si no la base
+local function updateAnimStateAttribute(session)
+        session.rig:SetAttribute("DanteAnimState", session.override or session.baseState or "idle")
+end
+
+-- [S55] CAPA DE HABILIDAD (FIX 5). La pista propia del estado pedido suena
+-- ENCIMA de la pista base, que sigue reproduciendose. Sin pistas prestadas:
+-- si la propia no existe (id no cargable) la locomocion sigue y se avisa.
+local function stopOverrideLayer(session, fade)
+        local t = session.overrideTrack
+        session.overrideTrack = nil
+        if t and t.IsPlaying then
+                pcall(function() t:Stop(fade or 0.15) end)
+        end
+end
+
+local function startOverrideLayer(session, requested: string)
+        stopOverrideLayer(session, 0.1)
+        local t = session.tracks[requested]
+        -- sin pista propia, pista compartida con un estado base (misma id) o
+        -- cuerpo ya en muerte/downed/stun/agarre: no hay nada que superponer
+        if not t or t == session.baseTrack or not session.exclusive[requested]
+                or PREEMPT_STATES[session.baseState or ""] then
+                return
+        end
+        session.overrideTrack = t
+        -- [S55 · idea del FIX 6 del chat paralelo] un estado SOSTENIDO se
+        -- aferra con el bucle del MOTOR en su pista exclusiva: la pose se
+        -- mantiene aunque el asset haya perdido su marca de bucle al
+        -- publicarse (las de preparar / golpe son poses de 1 fotograma). Nunca
+        -- en una pista compartida ni en los tajos de un solo pase.
+        if ABILITY_SUSTAINED[requested] then
+                t.Looped = true
+        end
+        local ok, err = pcall(function() t:Play(0.1, 1) end)
+        if not ok then
+                session.overrideTrack = nil
+                warn(PREFIX .. " no se pudo reproducir la animacion de '" .. requested .. "': " .. tostring(err))
+        end
+end
+
+-- [S55] ESTADO BASE: locomocion / vida. Ya no mira el override (la capa de
+-- habilidad suena encima); la base siempre sigue al estado fisico del proxy.
+local function setBaseState(session, stateName: string)
+        if session.baseState == stateName then
                 return
         end
         local newTrack = session.tracks[stateName]
         if not newTrack then
                 return
         end
-        -- [S54] con un override de habilidad activo, la maquina normal no pisa
-        -- la animacion de la habilidad (salvo muerte/downed/stun/grab, que mandan)
-        if session.override and stateName ~= session.override
-                and stateName ~= "die" and stateName ~= "downed" and stateName ~= "crawl"
-                and stateName ~= "stunned" and stateName ~= "grabbed" then
-                return
-        end
-        -- [S54] muerte / downed / stun / agarre cortan la capa de golpe (un solo pase):
+        -- muerte / downed / stun / agarre cortan la capa de golpe (un solo pase):
         -- el tajo no sigue sonando encima de la animacion de muerte
-        if session.overlayTrack
-                and (stateName == "die" or stateName == "downed" or stateName == "crawl"
-                        or stateName == "stunned" or stateName == "grabbed") then
+        if session.overlayTrack and PREEMPT_STATES[stateName] then
                 stopOverlay(session)
         end
-        if session.currentTrack and session.currentTrack ~= newTrack then
-                session.currentTrack:Stop(0.15)
+        if session.baseTrack and session.baseTrack ~= newTrack then
+                session.baseTrack:Stop(0.15)
         end
         -- [S50] fundido de entrada por estado (el salto entra en 0.05s)
-        if session.currentTrack ~= newTrack then
+        if session.baseTrack ~= newTrack then
                 newTrack:Play(FADE_IN[stateName] or 0.15)
         end
-        session.currentTrack = newTrack
-        session.currentState = stateName
-        session.rig:SetAttribute("DanteAnimState", stateName)
+        session.baseTrack = newTrack
+        session.baseState = stateName
+        updateAnimStateAttribute(session)
 end
 
 -- Umbral adaptativo: la intencion (isRunning de los stats del TD) manda;
@@ -673,12 +727,8 @@ local function computeState(session): string
                 return "idle"
         end
 
-        -- [S54] habilidad en curso (Wingbeat): su animacion manda sobre la
-        -- locomocion; el override lo pone/quita el modulo de la habilidad
-        if session.override then
-                return session.override
-        end
-
+        -- [S55] la habilidad en curso ya NO sustituye este calculo: su animacion
+        -- es una capa encima (startOverrideLayer) y la base sigue al cuerpo
         local state = humanoid:GetState()
 
         if state == Enum.HumanoidStateType.Freefall then
@@ -733,14 +783,14 @@ end
 -- Tras un rebuild de pistas, forzar el cambio en caliente si el estado
 -- actual apunta a una pista distinta de la que suena.
 local function refreshCurrentTrack(session)
-        local state = session.currentState
-        if state and session.tracks[state] and session.currentTrack ~= session.tracks[state] then
-                if session.currentTrack then
-                        session.currentTrack:Stop(0.1)
+        local state = session.baseState
+        if state and session.tracks[state] and session.baseTrack ~= session.tracks[state] then
+                if session.baseTrack then
+                        session.baseTrack:Stop(0.1)
                 end
                 session.tracks[state]:Play(0.1)
-                session.currentTrack = session.tracks[state]
-                session.rig:SetAttribute("DanteAnimState", state)
+                session.baseTrack = session.tracks[state]
+                updateAnimStateAttribute(session)
         end
 end
 
@@ -751,11 +801,11 @@ end
 -- corriendo incluido (la duena lo confirmo con su video del S49).
 local function onProxyStateChanged(session, newState)
         if newState == Enum.HumanoidStateType.Jumping then
-                if not session.alive or not session.ready or not session.isProxyMode or session.override then
+                if not session.alive or not session.ready or not session.isProxyMode then
                         return
                 end
                 noteJump(session, "jump")
-                local ok, err = pcall(setCurrentState, session, "jump")
+                local ok, err = pcall(setBaseState, session, "jump")
                 if not ok then
                         warn(PREFIX .. " error al animar el salto: " .. tostring(err))
                 end
@@ -797,6 +847,20 @@ RunService.Heartbeat:Connect(function(deltaTime)
                         or not session.rig.Parent or not session.rigHumanoid
                         or not session.rigHumanoid.Parent then
                         continue
+                end
+
+                -- [S55] red de la capa de habilidad, CADA FRAME (no solo al tick
+                -- de 0.1 s): si el cuerpo pasa a muerte / downed / stun / agarre,
+                -- la capa se corta en ese frame (misma prioridad que su animacion:
+                -- no deben mezclarse).
+                if session.override and session.overrideTrack then
+                        local okState, physical = pcall(computeState, session)
+                        if okState and physical and PREEMPT_STATES[physical] then
+                                session.override = nil
+                                session.overrideRequested = nil
+                                stopOverrideLayer(session, 0.1)
+                                setBaseState(session, physical)
+                        end
                 end
 
                 session.accumulator += deltaTime
@@ -843,54 +907,41 @@ RunService.Heartbeat:Connect(function(deltaTime)
 
                 local ok, stateName = pcall(computeState, session)
                 if ok and stateName then
-                        setCurrentState(session, stateName)
+                        -- [S55] muerte / downed / stun / agarre cortan la capa de
+                        -- habilidad (el modulo tambien la quita con cancelWingbeat;
+                        -- esto es la red de seguridad del animador)
+                        if session.override and PREEMPT_STATES[stateName] then
+                                session.override = nil
+                                session.overrideRequested = nil
+                                stopOverrideLayer(session, 0.1)
+                        end
+                        setBaseState(session, stateName)
                 end
-                -- [S54] estados de habilidad SOSTENIDOS (punteria / salto /
-                -- golpe): si el asset no trae bucle propio, se re-lanzan
-                -- mientras dure el override (la de golpe asi "se mantiene
-                -- hasta tocar el suelo", que es cuando el modulo corta el
-                -- override; si el asset SI trae bucle, la pista nunca se
-                -- detiene sola y esto no dispara nunca).
-                if session.override and ABILITY_SUSTAINED[session.overrideRequested or ""]
-                        and session.currentTrack and not session.currentTrack.IsPlaying then
-                        session.currentTrack:Play(0)
+
+                -- [S55] estado de habilidad SOSTENIDO (preparar / saltar / golpe)
+                -- cuya pista se detuvo (asset sin bucle propio, o de un fotograma
+                -- que el motor termina en el acto): se vuelve a lanzar sin fundido
+                -- mientras dure el override. Si el asset trae bucle, la pista
+                -- nunca se detiene sola y esto no dispara.
+                if session.overrideTrack and ABILITY_SUSTAINED[session.overrideRequested or ""]
+                        and not session.overrideTrack.IsPlaying then
+                        session.overrideTrack:Play(0)
                 end
         end
 end)
 
--- ----------------------------------------------- habilidades (S54) ----
--- Estado de habilidad con pista viva (o su hermano vivo si no hay id).
--- [S54 · FIX 4] se resuelve CADA VEZ que la habilidad pide el estado: la
--- propia pista puede estar a 0 de Length porque el contenido aun baja y volverse
--- viva segundos despues (el original carga sus animaciones justo al usarlas y
--- aqui el equivalente es no dejar nunca un hermana prestado fijo).
-local function resolveAbilityState(session, name: string): string?
-        if stateHasLiveTrack(session, name) then
-                return name
-        end
-        local fb = FALLBACK_STATE[name]
-        local depth = 0
-        while fb and depth < 5 do
-                if stateHasLiveTrack(session, fb) then
-                        return fb
-                end
-                fb = FALLBACK_STATE[fb]
-                depth += 1
-        end
-        return nil
-end
-
+-- ----------------------------------------------- habilidades (S55) ----
 -- rig.DanteAnimOverlay = "swing1" | "swing2": capa de un solo golpe
 local function playOverlay(session, name: string)
         session.rig:SetAttribute("DanteAnimOverlay", nil) -- re-armar: el proximo disparo vuelve a saltar
         local t = session.tracks[name]
-        -- [S54 · FIX 2] sin id propia viva, o con la pista prestada de un hermano
-        -- (compartida): nada que superponer; la locomocion sigue y la pista del
-        -- hermano NO se toca (era la causa de la pose T al terminar el idle)
-        if not t or t.Length == 0 or not session.exclusive[name] then
+        -- [S55] sin pista propia o con la pista COMPARTIDA con otro estado (misma
+        -- id): nada que superponer; la locomocion sigue y esa pista no se toca
+        -- (tocarla era la causa de la pose T de los fixes 2-4)
+        if not t or not session.exclusive[name] then
                 return -- sin id publicada: el golpe sale sin animacion propia
         end
-        if t == session.currentTrack then
+        if t == session.baseTrack or t == session.overrideTrack then
                 return -- es la misma pista que ya suena: nada que superponer
         end
         stopOverlay(session)
@@ -912,44 +963,51 @@ end
 -- rig.DanteAnimOverride = estado de habilidad | nil
 local function onOverrideAttribute(session, name: any)
         if name == nil or name == "" then
-                -- [S54 · FIX 2] NO se restaura ningun Looped aqui: la pista que sonaba
-                -- puede ser un hermano prestado (idle/jump) y tocarla rompia su bucle
-                -- natural (pose T al terminar el idle). [FIX 4] el bucle de una
-                -- exclusiva es el de su propio asset y ya esta bien como esta.
+                -- [S55] la capa se detiene con un fundido y la base (que nunca
+                -- se detuvo) queda a la vista: no hay nada que restaurar
                 session.override = nil
                 session.overrideRequested = nil
-                session.currentState = nil -- fuerza la re-evaluacion en el proximo tick
+                stopOverrideLayer(session, 0.15)
+                updateAnimStateAttribute(session)
                 return
         end
         local requested = tostring(name)
-        local resolved = resolveAbilityState(session, requested)
-        if not resolved then
-                -- ninguna pista todavia (acaba de morfar / id no cargada): no se retiene nada
+        if not ABILITY_STATE_SET[requested] then
+                warn(PREFIX .. " estado de habilidad desconocido '" .. requested .. "': se ignora.")
                 return
         end
-        -- [S54 · FIX 4] diagnostico: la pista propia sigue sin estar viva y
-        -- esta pasada usa un hermano (idle/jump). Avisa UNA vez por estado y
-        -- sesion; si la id esta muerta de verdad, la duena lo ve en Output.
-        if resolved ~= requested then
-                session.abilityBorrowWarned = session.abilityBorrowWarned or {}
-                if not session.abilityBorrowWarned[requested] then
-                        session.abilityBorrowWarned[requested] = true
+        local t = session.tracks[requested]
+        if not t then
+                -- [S55] sin pista propia (LoadAnimation fallo): la locomocion sigue
+                -- sonando debajo y se avisa UNA vez por estado y sesion
+                session.missingWarned = session.missingWarned or {}
+                if not session.missingWarned[requested] then
+                        session.missingWarned[requested] = true
                         warn(string.format(
-                                "%s La animacion de '%s' todavia no esta disponible (su id esta cargando o muerta): esta vez se ve la de '%s'. Si nunca aparece, re-sube esa animacion y pon su id en dataStorage.animations.dante.",
+                                "%s La animacion de '%s' no tiene pista (id ausente o no cargable). Mientras tanto el cuerpo sigue con su animacion normal. Revisa su id en dataStorage.animations.dante.",
                                 PREFIX,
-                                requested,
-                                resolved
+                                requested
+                        ))
+                end
+        elseif t.Length == 0 then
+                -- [S55] informativo, UNA vez por estado y sesion: 0 s = pose de un
+                -- fotograma (lo normal en preparar / golpe) o contenido descargandose.
+                -- En ambos casos la pista suena como capa encima de la base.
+                session.zeroNoted = session.zeroNoted or {}
+                if not session.zeroNoted[requested] then
+                        session.zeroNoted[requested] = true
+                        print(string.format(
+                                "%s '%s': la animacion reporta 0 s (pose de 1 fotograma o descarga en curso): se muestra como capa sobre la locomocion.",
+                                PREFIX,
+                                requested
                         ))
                 end
         end
         session.overrideRequested = requested
-        session.override = resolved
-        stopOverlay(session)
-        session.currentState = nil
-        local ok, err = pcall(setCurrentState, session, resolved)
-        if not ok then
-                warn(PREFIX .. " error al animar la habilidad '" .. requested .. "': " .. tostring(err))
-        end
+        session.override = requested
+        stopOverlay(session) -- la capa de cuerpo completo sustituye al tajo
+        startOverrideLayer(session, requested)
+        updateAnimStateAttribute(session)
 end
 
 -- --------------------------------------------------------- ciclo de vida ----
@@ -958,11 +1016,12 @@ local function stopSession(session)
                 return
         end
         session.alive = false
-        if session.currentTrack then
+        if session.baseTrack then
                 pcall(function()
-                        session.currentTrack:Stop(0.1)
+                        session.baseTrack:Stop(0.1)
                 end)
         end
+        stopOverrideLayer(session, 0.1) -- [S55]
         if session.rigParentConn then
                 pcall(function()
                         session.rigParentConn:Disconnect()
@@ -1007,8 +1066,11 @@ local function startSession(rig: Model, label: string)
                 trackSource = {},
                 trackCache = {},
                 warnedIds = {},
-                currentTrack = nil,
-                currentState = nil,
+                baseTrack = nil, -- [S55] pista de locomocion / vida (siempre suena)
+                baseState = nil,
+                overrideTrack = nil, -- [S55] capa de habilidad (sona encima de la base)
+                missingWarned = {}, -- [S55] estados sin pista ya avisados
+                zeroNoted = {}, -- [S55] estados de 0 s ya comentados
                 character = nil,
                 proxyHumanoid = nil,
                 isProxyMode = false,
@@ -1130,7 +1192,7 @@ local function startSession(rig: Model, label: string)
                 end
 
                 pickTracks(session)
-                setCurrentState(session, "idle")
+                setBaseState(session, "idle")
                 reportSummary(session, false)
 
                 -- arranque completo: el heartbeat puede animar esta sesion
@@ -1226,4 +1288,4 @@ task.spawn(function()
         end
 end)
 
-print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S54] animaciones de Quick Swing / Wingbeat via atributos del rig.")
+print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S55] animaciones de Quick Swing / Wingbeat como CAPA sobre la locomocion (las poses de 1 fotograma ya se ven).")

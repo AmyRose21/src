@@ -3,7 +3,19 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-29 (Session 54 — DANTE PART 2 shipped: both
+> Last updated: 2026-12-29 (Session 55 — S55: Dante FIX 5 (1-frame poses
+> play as a layer over the base: the three previous fixes all gated on
+> `track.Length`, which is 0 for a one-keyframe animation; the parallel
+> chat's FIX 6 idea of an engine-side loop on exclusive sustained tracks is
+> kept), the LMS buff (Quick Swing 2.5 s / Wingbeat 4.5 s), and Trophy
+> Control + GUIHub + the six skin selectors rebuilt on one design system.
+> New lessons: the kit bugs the strict mock caught in my own code, the hub ↔
+> Trophy reopen bug that only an integration test could see, a
+> `WaitForChild` hang that froze a GUI, mock fixes, a parallel chat on the
+> same files. The test harness now lives in the repo
+> (`tools/s55_harness/run_all.sh` = 1 147 checks). Previous: Session 54 —
+> DANTE PART 2 shipped (5th round FIX 5 + FIX 6 notes by the parallel
+> chat): both
 > PursuitCore skills ported onto TD systems + Hurtbox → TD `collision`;
 > 321-check behaviour bench on the real sources; new lessons on mocks,
 > idempotent validators and engine fallbacks. FIX 1 the same day: the first
@@ -952,3 +964,102 @@
   luau-compile on the 13 shipped files,
   luau-analyze clean (Roblox-type noise only), `git diff -w` shows only the
   intentional re-indent, tabs preserved, `origin/main` = HEAD `6d45371`.
+
+## Session 55 — S55: Dante FIX 5 (1-frame poses), LMS buff, "Void Glass" GUIs
+
+- **RESULT**: (1) DanteAnimator S55 — ability animations are a LAYER over the
+  locomotion; `Length` no longer decides anything for abilities; (2) the LMS
+  passive buff (Quick Swing 2.5 s / Wingbeat 4.5 s in Last Man Standing, table
+  `LMS_STUN`); (3) Trophy Control, GUIHub and the six skin selectors rebuilt on
+  one design system. Details: CACHE §25. Guide: GUIA_INSTALACION_S55.md.
+- **ERROR (SHIPPED 3 TIMES — the real lesson of this session)**: three fixes in
+  a row (FIX 2, 3, 4) tried to repair "prepare/hit do not show" by changing
+  WHEN `track.Length > 0` was checked. The owner's 4th report carried the
+  missing fact ("dura 1 frame y esta en loop"): a one-keyframe animation reports
+  `Length == 0`, exactly like a track that has not loaded. No check timing can
+  ever tell those two apart. Lesson: **when a gate reads an input that cannot
+  distinguish the cases, remove the gate** — design so both cases behave well
+  (here: play the own track on top of a base track that never stops).
+  Ask for / look for the asset's shape (keyframes, loop) the FIRST time an
+  animation "does not show".
+- **MOCK LESSON (new harness, session workspace `scripts/harness/`)**: a
+  strict mock (unknown member = error) caught real typos in MY kit code before
+  it ever reached a GUI; but the mock itself had 6 defects that produced false
+  failures, each one worth remembering: (a) a `task.wait` inside a LOOP was
+  not re-scheduled (the scheduler only re-scheduled the first yield) — the
+  Wingbeat aim loop ran once; (b) `Magnitude`, `Unit`, `CFrame.LookVector` and
+  `CFrame.Position` are PROPERTIES in Roblox, I had made them methods; (c)
+  `typeof` must return "Instance" for every mock instance and the datatype
+  name for mock objects; (d) a chunk created by `loadstring` in the Luau CLI
+  binds the BUILTIN `typeof` (its import cache ignores a global override) —
+  tests route `typeof(` through a renamed global; (e) mock players must be
+  parented to `Players` (scripts check `player.Parent`); (f) each `LoadAnimation`
+  must copy the asset's `Looped`/`Priority` into the track, as the engine does.
+- **PROVE THE TEST ON THE OLD CODE (done again)**: animator bench 97/97 vs 23
+  failures on `b5bb63d`; Wingbeat flow 38/38 vs 5; server LMS 25/25 vs 7. The
+  old-code run reproduces the owner's exact Output warning.
+- **PARALLEL CHAT ON THE SAME BUG**: the owner runs several chats at once. The
+  other chat's docs (`687a7b5`, `7d453dd`) describe its FIX 6 (Length-0 own
+  track + `Looped = true` on exclusive sustained tracks) and FIX 5 (weapon
+  hitbox: client reports `danteQuickSwingHit(target, "weapon")`). Its code is
+  not in the repo. S55 keeps the GOOD idea (engine-side loop on exclusive
+  sustained tracks) and makes the server accept the "weapon" marker, so
+  either client module works; `DanteAnimator` and `dante.luau` from S55 must
+  be installed last. Lesson: **fetch again right before packaging** (rule 1
+  saved this delivery: the first zip would have silently reverted her new
+  docs) and when two chats touch one file, write the compatibility contract
+  into the cache and the install guide.
+- **ENGINE FACTS USED (documented, not assumed)**: `LMSActive` on
+  ReplicatedStorage is the game's LMS signal (Sonic's passive and the LMS
+  damage reduction read it); `workspace.DisableLMS` is the Amy-skins LMS
+  switch (true by default in Studio); `AnimationTrack.Length` is 0 for a
+  one-keyframe asset; `SaveGUIConfig` accepts arbitrary keys.
+- **HARNESS USAGE**: `python3 scripts/harness/run.py <test.luau> --src <repo
+  path> [--repo <tree>]`; the test gets `SOURCES[<path>]` strings; run a script
+  with `Mock.runScript(SOURCES[...], name)`; drive time with `Mock.step` /
+  `Mock.flush`; click with `Mock.click`; layout with `Mock.Layout.settle(gui)`
+  + `Mock.Layout.check(gui)`; animations with `Mock.world.animations[id]` and
+  `Mock.anim.poseOf(animator)`.
+- **ERROR (MINE, CAUGHT BY THE AGENTS)**: the reference kit I wrote had two
+  defects — `button()` passed a `Radius` key into `Instance.new` (not a
+  TextButton member: a red error in the real engine) and gradient buttons
+  never restored their colour on hover-leave. All three agents found the first
+  one because the strict mock rejected it. Lesson: **run the kit through the
+  strict mock yourself before handing it to anyone** (I had only compiled it).
+- **ERROR (SHIPPED-CLASS, CAUGHT ONLY BY THE INTEGRATION TEST)**: three GUIs
+  rewritten in parallel, each with a green suite, still produced a visible bug
+  together: GUIHub re-applied the saved "Trofeos open" state every 0.5 s and on
+  every respawn, so a menu closed with its own ✕ reopened by itself. Lesson
+  (again, S54-7): **every boundary between two rewritten parts needs a test
+  that runs both REAL scripts in the same world** (`gui_integration.luau`):
+  unit suites cannot see a peer's periodic side effects. And a "re-apply saved
+  state" loop is only safe for objects that are re-created from scratch.
+- **ERROR (TEST-SHAPE GAP)**: the skins suite booted each window at each
+  viewport size and was green, but changing the viewport WHILE the window was
+  open never resized it in my first integration run — because the script had
+  hung on a `WaitForChild` without timeout for a remote my test had not
+  created. Two lessons: (a) a `WaitForChild` without timeout inside UI
+  construction hangs the whole GUI silently when the child is missing — wait
+  with a cap and degrade; (b) a responsive layout needs a RUNTIME resize test
+  (`variant_resize.luau`), not only "boots at size X" cases.
+- **MOCK FIXES THIS SESSION (keep them)**: nested `task.wait` inside loops must
+  be re-scheduled by the scheduler; `Magnitude` / `Unit` / `CFrame.LookVector` /
+  `CFrame.Position` are properties; `typeof` → "Instance" for mock instances
+  and the datatype name for mock objects, and chunks from `loadstring` bind
+  the builtin `typeof` (tests rename `typeof(` → `typeof_mock(`); mock players
+  need `Parent = Players`; `LoadAnimation` copies the asset's `Looped` /
+  `Priority`; `ScrollingFrame.AutomaticCanvasSize` must not measure itself
+  recursively (`Layout.measure` uses `noCanvas`); `Mock.flush(limit)` bounds
+  TOTAL virtual time (GUIHub has a 20 s retry loop — use `Mock.step` there).
+- **DELEGATION THAT WORKED**: three agents, each with (1) the frozen
+  regression contract written out (names, remotes, cloud keys, attributes),
+  (2) the same design-system document + kit, (3) its own harness copy (no
+  concurrent edits), (4) a mandatory test with exact pass criteria and the
+  instruction to report mock gaps instead of weakening the mock. Each agent
+  also corrected facts in MY brief from the real files (Manuel's reload,
+  Rouge's position memory) — briefs are hypotheses, the files win.
+- **HARNESS NOW LIVES IN THE REPO** (`tools/s55_harness/`, run with
+  `tools/s55_harness/run_all.sh`): S54's harness was lost with its session
+  workspace and had to be rebuilt from scratch. Rule for next sessions: run
+  `run_all.sh` right after the clone to prove the tree is green before
+  touching anything, and add a suite per new change.

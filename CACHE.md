@@ -3,7 +3,24 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 54 — S54: DANTE PART 2 SHIPPED.
+> Last updated: 2026-12-29 (Session 55 — S55: DANTE FIX 5 + LMS BUFF +
+> "VOID GLASS" GUIS. (1) The 4th "prepare/hit do not show" report is
+> solved at the root: those poses are ONE-frame looped animations and
+> Roblox reports `AnimationTrack.Length == 0` for them — every earlier fix
+> still gated on Length. DanteAnimator S55 plays ability animations as a
+> LAYER over the never-stopped base track (no Length gate, engine loop on
+> exclusive sustained tracks, never T-pose, preempt on death/stun the same
+> frame); it SUPERSEDES the parallel chat's FIX 6 and is server-compatible
+> with its ARMA-HITBOX (§25.0, §25.3). (2) LMS passive buff: Quick Swing
+> 2.5 s / Wingbeat 4.5 s in Last Man Standing (`LMS_STUN` in
+> Server/game/abilities/dante.luau). (3) Trophy Control (GrabClient V3.0),
+> the options pill (GUIHub v5.0, new "Trofeos" option) and the six skin
+> selectors rebuilt on one design system; the hub ↔ Trophy bridge is
+> synced both ways (an integration test caught the hub re-opening a
+> closed menu). Test harness + suites now LIVE IN THE REPO under
+> `tools/s55_harness/` (`run_all.sh` = 1 147 checks): run it first next
+> session. See §25. Previous: Session 54 — S54: DANTE PART 2 SHIPPED (docs
+> of its 5th round, FIX 5 + FIX 6, were committed by the parallel chat).
 > Both PursuitCore skills ported 1:1 onto TD systems (Quick Swing [E] +
 > Wingbeat [Q]): NEW Server/game/abilities/dante.luau + NEW
 > StarterGui/client/abilities/abilityBasics/dante/{init,quickSwing,wingbeat};
@@ -445,6 +462,25 @@ group), `PlayerHammerSystem`, `remove unused`, `migration` (soft shutdown),
   `AmyMusicOverride` remote).
 - `Test de movimiento martillo.client.luau` [c] + meta — hammer C0 debugger
   (**disabled**, buggy past line 141).
+
+### 5.6 tools/s55_harness/ (Session 55 — assistant test infrastructure, NOT for Studio)
+
+Nothing in this folder is pasted into Studio. It runs the REAL repo scripts
+inside the official Luau CLI through a Roblox mock (strict on member names).
+
+| Path | Role |
+|---|---|
+| `tools/s55_harness/run_all.sh` | runs every S55 suite on the current tree; exit 1 on any failure (run it FIRST next session) |
+| `tools/s55_harness/run.py` | bundles mock + repo sources + one test into a single script for the Luau CLI; downloads Luau 0.680 to `/tmp/luau-0.680` when `--luau` is not given; `--repo <tree>` runs the same tests on another checkout (e.g. an old commit) to prove a test fails there |
+| `harness/01_scheduler.luau` | virtual time: `task.*`, `Mock.step`, `Mock.flush`, heartbeat connections |
+| `harness/02_datatypes.luau` | Vector2/3, UDim(2), Color3, ColorSequence, TweenInfo, CFrame, Rect, `Enum` with typo detection, `typeof` override |
+| `harness/03_instance.luau` | Instance tree, signals, attributes, tags; PROPS / SIGNALS lists = the strict member catalogue (add real Roblox members here when a script needs one) |
+| `harness/04_services.luau` | game + services, tweens (goal keys validated), input, CollectionService tags, players, remotes (`Mock.remoteLog`), `require`, JSON |
+| `harness/05_layout.luau` | lazy layout engine (UIListLayout / UIGridLayout / UIPadding / UIScale / UISizeConstraint / AutomaticSize / ScrollingFrame) + `Layout.dump` + `Layout.check` (off-screen, zero-size text, text overflow, overlaps) |
+| `harness/06_testkit.luau` | `T.check/eq/near/section/summary`, `Mock.runScript`, `Mock.setupRemotes`, `Mock.click` |
+| `harness/07_anim_engine.luau` | Animator / AnimationTrack / Humanoid mock with a pose evaluator (`Mock.anim.poseOf`) |
+| `tests/*.luau` | `dante_animator`, `dante_wingbeat_flow`, `dante_server_lms`, `trophy_control`, `guihub`, `variant_gui`, `variant_resize`, `gui_integration`, `smoke_grabclient` |
+| `GUI_DESIGN_SYSTEM.md`, `gui_kit.luau` | the "Void Glass" design rules and the reference helper block embedded by the S55 GUIs |
 
 ## 6. CORE SYSTEMS
 
@@ -2567,3 +2603,281 @@ change needed:
   wingbeathit 19, swing1 595, swing2 956, dante_DIE 195, dante_idle 7028,
   dante_downidle 68 (still unpublished → `downed`), 507765644_Climb 3049
   (no climb ability in TD — unused).
+
+## 25. SESSION 55 (2026-12-29) — S55: DANTE FIX 5 (1-frame poses) + LMS BUFF + "VOID GLASS" GUIs
+
+Owner request (one message, golden rules reconfirmed): (1) buff Dante's LMS
+passive; (2) fix the Wingbeat prepare / hit animations that STILL do not show
+(her 4th report HERE) — new clue: "la de preparacion dura 1 frame y esta en
+loop"; (3) fix all Trophy Control errors and make it modern; (4) modernise the
+options pill (GUIHub) and the skin selector GUIs. Repo: fresh clone,
+`origin/main` = `b5bb63d` at the start.
+
+**PARALLEL CHAT (read before touching Dante)**: while S55 ran, another chat
+worked on the same reports (its docs landed as `687a7b5` + `7d453dd`, code
+NOT in the repo): FIX 5 "ARMA-HITBOX" (Quick Swing also hits with
+`DanteRig.Weapon`; client `quickSwing.luau` reports
+`danteQuickSwingHit(target, "weapon")`) and FIX 6 (own track wins at Length 0
++ `Looped = true` on exclusive sustained tracks). S55 is a SUPERSET of FIX 6
+(no Length gate at all + layer + per-frame re-play + engine loop hold) and
+is server-compatible with FIX 5 (§25.3). Install order for the owner: the
+other chat's `quickSwing.luau` may be installed, but `DanteAnimator` and
+`Server/game/abilities/dante.luau` must be the S55 ones (installed LAST).
+
+### 25.1 ROOT CAUSE of the 4th animation report (verified, not guessed)
+
+- `AnimationTrack.Length` is **0 for a ONE-KEYFRAME animation** (a static pose
+  published with Loop on) — the same value Roblox reports for a track whose
+  content has not downloaded. The owner's `wingbeatPrepare` and `wingbeatHit`
+  are exactly that: one frame, looped.
+- Every previous fix (FIX 2, 3, 4) kept `Length > 0` as the proof of life for
+  ability states — only moved the moment of the check (boot → ask → every
+  ask). A 0-length pose therefore always "lost" to the borrowed `idle` track:
+  prepare and hit rendered as idle ("no se ve"), while swing1/2 and the leap
+  (multi-frame, Length > 0) worked. The bench reproduces the exact Output line
+  she would see on the old code: `La animacion de 'wingbeatPrepare' todavia no
+  esta disponible … esta vez se ve la de 'idle'`.
+- **Lesson**: never gate behaviour on an input that cannot distinguish the
+  states you care about. Here the two cases (1-frame pose vs. downloading)
+  are indistinguishable by Length — so the design must not need to tell them
+  apart (see 25.2).
+
+### 25.2 The S55 design — ability animation as a LAYER (DanteAnimator S55)
+
+- `startOverrideLayer(session, requested)`: plays the state's OWN track on
+  top of the base track (priority Action > Core). The base locomotion track
+  is **never stopped** while an ability layer is active.
+  - 1-frame pose → shows (Length is irrelevant).
+  - asset still downloading → idle keeps animating, the pose appears when
+    the content arrives (no re-ask needed).
+  - dead id → the body keeps animating the base: **never T-pose**; a
+    once-per-state diagnostic names it.
+- `setBaseState(session, state)` replaces the old `setCurrentState`: it
+  always follows the PHYSICAL state of the proxy (die/downed/crawl/stunned/
+  grabbed/jump/fall/walk/run/idle); it no longer knows about overrides.
+- `PREEMPT_STATES` (die, downed, crawl, stunned, grabbed) cut the ability
+  layer **in the same frame** (checked every Heartbeat while a layer is
+  active, not only at the 10 Hz tick): those states are Action priority
+  too and must not blend with the layer.
+- Sustained states (`ABILITY_SUSTAINED`: prepare, leap, hit) are re-played
+  with `Play(0)` **every frame** when their track is not playing (asset
+  without its own loop, or an engine that ends zero-length tracks at once).
+  `track.Looped` is never written on ability tracks (asset-owned).
+- Engine loop hold (idea adopted from the parallel chat's FIX 6): an
+  EXCLUSIVE track of a SUSTAINED state gets `Looped = true` in
+  `startOverrideLayer`, so the pose holds even if the asset lost its loop
+  flag at publish time. Never on shared tracks, never on the swing layers.
+- `onOverrideAttribute`: no sibling borrowing, no `resolveAbilityState`.
+  Unknown state → warn + ignore. Missing track → warn once per state.
+  Length 0 → informational print once per state ("pose de 1 fotograma o
+  descarga en curso").
+- `playOverlay` (swing1/2): the Length gate is gone too; a track shared with
+  another state (same id) is still never touched (`session.exclusive`).
+- Session fields renamed: `currentTrack/currentState` → `baseTrack/
+  baseState`; new `overrideTrack`, `missingWarned`, `zeroNoted`.
+  `DanteAnimState` attribute = override if any, else base (debug panel).
+- `FALLBACK_STATE` no longer has ability entries (normal states keep their
+  sibling fallback; `stateHasLiveTrack` is still used for THEM).
+
+### 25.3 LMS buff (Server/game/abilities/dante.luau S55)
+
+- Source card: "LMS Ability · Passive · During Last Man Standing, all stuns
+  Dante inflicts last twice as long". Owner's numbers: Quick Swing **2.5 s**
+  and Wingbeat **4.5 s** during LMS (table `LMS_STUN`, top of the module —
+  edit there). Outside LMS the original values stay (1 s / 1.5 s).
+- `isLastManStanding()`: `ReplicatedStorage:GetAttribute("LMSActive") ==
+  true` (the same signal Sonic's LMS passive and the LMS damage reduction
+  use) OR (`soloSurvivor()` — exactly ONE `alive` character — and the LMS
+  mode is not switched off by `workspace.DisableLMS`, the Amy skins toggle).
+  With `LMSActive` on, the flag wins even if `DisableLMS` was set later.
+  In Studio `DisableLMS` is true by default: the buff shows up only when the
+  LMS toggle is ON (tell the owner).
+- The old `STUN_SOLO` (2 / 3) constants are gone; `soloSurvivor()` now
+  returns `alive == 1` (not `<= 1`).
+- ARMA-HITBOX compatibility: `dante.quickSwingHit(player, targetModel,
+  source)` — a report with `source == "weapon"` (the parallel chat's client
+  module) skips the BODY cone and keeps the HRP→HRP range; without the third
+  argument it behaves exactly as before.
+
+### 25.4 Verification performed (rule 6) — Dante
+
+- **Mock harness rebuilt for this session** (`scripts/harness/` in the
+  session workspace: scheduler, datatypes, strict Instance, services, lazy
+  layout engine, test kit, animation engine). Strictness: unknown property /
+  signal / method names raise "is not a valid member" (catches typos).
+- `tests/dante_animator.luau` — the REAL animator: **97/97** on S55,
+  **23 failures on `b5bb63d`** (A: prepare/hit show idle; loop flags; the
+  hold checks). Covers: 1-frame looped poses, a pose whose asset lost its
+  loop flag (engine loop hold), dead id (base keeps animating, never
+  T-pose), late download, pessimistic engine (`zeroLengthLoopEnds`), swing
+  overlay, shared tracks never mutated, ticks 25/60 rebuild passes.
+- `tests/dante_wingbeat_flow.luau` — the REAL `wingbeat.luau`
+  driving the REAL animator with a physics emulation (BodyVelocity
+  integration + ground ray): **38/38** on S55, **5 failures on b5bb63d**
+  (aim → idle, hit → idle). Phases: aim (prepare pose, canJump false,
+  AutoRotate off, grace period), confirm (leap pose, Jump(true), BodyVelocity),
+  validated hit (hit pose, bounce), landing (override cleared, Land sent,
+  BodyVelocity destroyed, controls restored), cancel during aim.
+- `tests/dante_server_lms.luau` — the REAL server module with mocked TD
+  engines: **25/25** on S55, **7 failures on `b5bb63d`**. LMS on → 2.5 / 4.5;
+  LMS off → 1 / 1.5; backup count; DisableLMS; support-unit cooldown halving;
+  range / cone / frozen guards; "weapon" report accepted behind Dante but
+  rejected out of range; flying tag; client echo.
+- `luau-compile` OK and `luau-analyze` clean (Roblox-global noise only) on
+  both files.
+
+### 25.5 Line index (S55)
+
+- `DanteAnimator.client.luau` (S55, 1290 lines): 105 BUILD; 151
+  `ABILITY_SUSTAINED`; 166 `FALLBACK_STATE` (no ability entries); 464
+  `validateTracks` (ability states skip both passes); 537 `reportSummary`;
+  605 `PREEMPT_STATES`; 608 `updateAnimStateAttribute`; 615
+  `stopOverrideLayer`; 623 `startOverrideLayer`; 642 `setBaseState`; 685
+  `computeState` (no override branch); 777 `refreshCurrentTrack`; 794
+  `onProxyStateChanged`; 836 Heartbeat (per-frame layer net before the
+  accumulator, sustained re-play after the tick); 927 `playOverlay`; 956
+  `onOverrideAttribute`; 1006 `stopSession` (stops base + layer); 1043
+  `startSession` (calls `setBaseState(session, "idle")`).
+- `Server/game/abilities/dante.luau` (S55): 77 BUILD; 97 `LMS_STUN`;
+  169 `soloSurvivor`; 187 `isLastManStanding`; `quickSwingHit(player,
+  targetModel, source)` with the "weapon" cone exemption; the two stun picks
+  (`isLastManStanding() and LMS_STUN.X or X.STUN`) in the Quick Swing and
+  Wingbeat hit handlers.
+
+### 25.6 GUIs — "Void Glass" design system (Trophy Control · GUIHub · 6 skin selectors)
+
+- **Design system**: `tools/s55_harness/GUI_DESIGN_SYSTEM.md` (rules + palette)
+  and `tools/s55_harness/gui_kit.luau` (reference helper block). Every GUI
+  script embeds its OWN copy of the kit (self-contained files: the repo ships
+  scripts only, no shared ModuleScript to install). Kit: `new/corner/stroke/
+  gradient/padding/tween/button/interactive/iconButton/section/toast/
+  clampToScreen/makeDraggable/windowAnimator`. Palette Bg (20,18,27), Card
+  (31,28,41), Border (74,68,100), Accent (167,139,250)→(124,92,255), Pink
+  (244,114,182)→(236,72,153); GothamBold / GothamMedium; radii 16/12/10.
+  Kit bugs found by the agents and fixed in the reference too: `button()`
+  must drop the `Radius` key before `Instance.new` (not a TextButton
+  property) and gradient buttons must restore `BackgroundColor3` on leave.
+- **Trophy Control — `StarterGui/client/GrabClient.client.luau` V3.0 · S55**
+  (1123 lines). Same contract (GUI names `GrabTrophyGui` / `GrabGuideGui`,
+  owner gate, every `GrabEvent` action + payload, cloud keys `GrabGui_*`,
+  server events Equipped/ForceRelease/Blocked/NoTargets/RoundState/Status,
+  lobby detection, AGARRAR ≤ 8 studs, MarketplaceService identification,
+  auto-open in the lobby). Ten fixes: (1) saved position clamped on load and
+  on viewport change; (2) no `LockChip` over the title; (3) the opaque
+  `LockOverlay` is gone — a `LockBanner` row + greyed, inert action buttons
+  while the three status cards keep updating; (4) legends `TextWrapped` +
+  `AutomaticSize.Y`; (5) one feedback path (the kit), a single
+  `grabEvent:FireServer` site; (6) every action goes through `requireLobby` /
+  `sendAction`; (7) responsive window clamp(300, 30 % vw, 380) ×
+  clamp(360, vh−120, 560); (8) identify = latest request wins (token only);
+  (9) `isHolding` removed; (10) toast bottom-right above the bubble. The
+  bubble stays visible in a round and shows 🔒 (Liberar stays reachable).
+  Hub bridge: listens `GUIHub_Toggle` `("trofeos", estado)` →
+  `setMenuOpen(estado ~= false)`; `setMenuOpen` is idempotent and echoes
+  the new state on the bridge (`notifyHub`); the initial open honours the
+  cloud key `GUIHub_On_trofeos ~= false`.
+- **Options pill — `Client/GUIHub.client.luau` v5.0 · S55** (1271 lines).
+  Pill `Pildora` = round accent-gradient "☰" TextButton (same drag / 12 px
+  threshold / `.Activated` logic); panel `PanelMenu` with Void Glass rows
+  (glyph badge, GothamBold label, ON/OFF chip for Bajos Recursos, gold
+  border on owner rows), clamped into the viewport; `Nombres` diagnostic
+  window restyled. Frozen and verified identical to `b5bb63d`: the Bajos
+  Recursos engine (`aplicarBajos` / `revertirBajos`), the GUI resolver
+  (`buscarInstancia` / `aplicarEstadoA`), the cloud load, the pill drag,
+  the respawn re-apply. NEW option `{ id = "trofeos", …, esPuerto = true }`
+  (first, owner-only): a click fires `puente:Fire("trofeos", not
+  estadoDeseado.trofeos)`, saves `GUIHub_On_trofeos`, toasts. The hub seeds
+  `estadoDeseado.trofeos = true` (the menu opens itself) and the cloud value
+  overrides it at load. `reaplicarEstados` SKIPS port options (see 25.7).
+  A bridge listener (`onPuente`, hub line ~412) tracks the menu's own
+  open/close and saves it, so the next click inverts the real state.
+- **Skin selectors — `StarterGui/client/{Amy,Manuel,Rouge,Sally,Sonic,
+  Shady}VariantGUI.client.luau` · S55** (~960 lines each). One CONFIG-driven
+  skeleton (byte-identical from the kit header on; only the header comment
+  and `CONFIG` differ): Owner, GuiName, Title, Accent/Accent2, CloudKey,
+  VariantRemote, GetVariantsRemote, MorphTarget, LogPrefix, LoadOnce,
+  ReloadOnRespawn, Specials, Extras. Window clamp(260, 28 % vw, 330) ×
+  clamp(300, vh−140, 520), accent-gradient title bar, `—` / `✕`
+  (`iconButton`), closing leaves a round `ReopenBubble`; `section("SKINS")`
+  + 2-column `UIGridLayout` of 44 px cards (accent bar, name, selected =
+  accent border + ✓, Default selected first); Amy's extras
+  (FEAR METER test, MATAR EXES, victory music, LMS toggle) as `Extras`
+  rows with the same payloads. Position (offset px) + minimised persist
+  under `<CloudKey>_X / _Y / _Minimized` (Amy also reads the legacy
+  `AmySkinGui_X` scale + `_X_Off`); the window is clamped on load and on
+  viewport change (camera `ViewportSize` + ScreenGui `AbsoluteSize`).
+  Special-entry remote lookup = `FindFirstChild` → `WaitForChild(name, 5)`
+  → fallback + warn (an infinite `WaitForChild` hung the whole menu when
+  the remote was missing). Shady keeps its 1 s respawn reload
+  (`task.delay`, not `task.wait` inside the signal handler).
+  Facts corrected against the old brief: Manuel had NO respawn reload
+  (`LoadOnce` guard only); the "keep old position on re-run" logic was in
+  Shady's file — now shared by all six.
+
+### 25.7 Integration contract hub ↔ Trophy Control (and the bug the integration test found)
+
+- States: the Trophy menu owns its open/closed state; the hub mirrors it in
+  `estadoDeseado.trofeos` and the cloud key `GUIHub_On_trofeos`.
+- Events on `ReplicatedStorage.GUIHub_Toggle` (BindableEvent, created by
+  whichever script starts first): `("trofeos", bool)` from either side;
+  every other option id is fired with ONE argument (older listeners ignore
+  the second).
+- **BUG FOUND ONLY BY THE INTEGRATION TEST** (`tests/gui_integration.luau`):
+  the hub's periodic / on-ChildAdded `reaplicarEstados` re-fired
+  `("trofeos", true)` every 0.5 s (first 20 s) and on every respawn → a
+  menu closed with its own ✕ or bubble re-opened by itself. Fix: port
+  options are never re-applied (the Trophy menu is not re-created on
+  respawn); the menu echoes its own changes so the hub stays in sync.
+  Lesson: a "re-apply saved state" loop is only safe for GUIs that are
+  re-created from scratch — never push state into a persistent object that
+  owns it.
+
+### 25.8 Verification performed (rule 6) — GUIs
+
+All on the REAL sources with the in-repo harness
+(`tools/s55_harness/run_all.sh`; run it at the start of the next session
+to prove the tree is still green):
+
+| suite (`tools/s55_harness/tests/`) | checks | covers |
+|---|---|---|
+| `trophy_control.luau` | 262 | the 10 fixes, every button's action + payload, round locking, bridge open/close, 3 viewports (lobby + round), stale identify results |
+| `guihub.luau` | 165 | pill open + ESC, non-owner rows only, ScreenGui toggle by name + cloud save, Trofeos click fires (id, state) and saves, Bajos toggles Lighting + attribute, drag saves and stays on screen, Nombres window, 3 viewports, no Trofeos re-apply |
+| `variant_gui.luau` | 479 | six owners × (gate, build, server list, every card's remote + morph, specials, extras, LMS button, minimise/close/reopen, drag + clamp, saved x=5000 clamped, 3 viewports) |
+| `variant_resize.luau` | 54 | the six windows resized WHILE OPEN (667×375 → 1280×720 → 1920×1080 → 667×375) + drag off-screen clamped |
+| `gui_integration.luau` | 27 | the real hub + real Trophy menu + real Amy skins in one PlayerGui: one shared bridge, Trofeos closes/reopens, cloud state, Skins toggle by name, bubble ↔ hub agreement, skin click payload, 3 GUIs fit 667×375 |
+| Dante (25.4) | 160 | animator bench 97 + Wingbeat flow 38 + server LMS 25 |
+
+Total **1 147 checks, 0 failed, 0 runtime errors** (re-count with
+`tools/s55_harness/run_all.sh`). `luau-compile` OK on the
+10 code files; `luau-analyze` clean apart from Roblox-type noise.
+
+### 25.9 Line index (S55 GUIs)
+
+- `GrabClient.client.luau`: 398 `makeDraggable`; 494 `requireLobby`; 500
+  `sendAction`; 640 `LockBanner`; 780 `identifyPose`; 950 `applyWindowSize`;
+  1009 `setMenuOpen` (idempotent + echo); 1037 `applyLobbyUI`; 1080 initial
+  open honours `GUIHub_On_trofeos`; 1103 `notifyHub`.
+- `GUIHub.client.luau`: 64 `OPCIONES` (trofeos first, `esPuerto`); ~387 seed
+  `estadoDeseado.trofeos = true`; 412 `onPuente` listener; 504
+  `buscarInstancia`; 534 `aplicarEstadoA`; 550 `reaplicarEstados` (skips
+  ports); 619 `aplicarBajos`; 715 `revertirBajos`; 818 `crearBotonOpcion`;
+  858 `activarOpcion` (port branch first); 1049 `alternarPanel`.
+- `<X>VariantGUI.client.luau`: 38 `CONFIG`; 361 `makeDraggable`; 662
+  `makeCard` (special remote lookup with 5 s cap); 740 `rebuildCards`; 806
+  `buildExtras`; 893 `savePosition`; 902 `fitToViewport`; 945
+  `onViewportChanged`.
+
+### 25.10 Studio TODOs / open items (S55)
+
+1. Install the 10 code files of `GUIA_INSTALACION_S55.md` (complete files).
+   `tools/s55_harness/`, `CACHE.md`, `LEARNING.md` and the guide are NOT
+   pasted into Studio.
+2. LMS buff test in Studio needs the LMS switch ON (Amy skins menu) —
+   `DisableLMS` is true by default there.
+3. Not verifiable in the sandbox: real rendering (fonts, emoji widths,
+   gradients, `Back` easing), real DataStore round-trips, touch input, the
+   live `GrabEvent` / `<X>VariantChange` server handlers (payloads were
+   checked against the previous client code, which was left untouched).
+4. `PlayerHammerGUI` (Martillo) already had its own "v2" redesign and was
+   left untouched; `AmyExpressionsGUI` (Control de cara) and
+   `CharacterLoadoutGUI` (Habilidades) were out of scope.

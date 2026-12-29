@@ -24,27 +24,6 @@
 --   solo añade el aviso «NoTargets» cuando se pide un baile sin trofeos
 --   puestos. Pausa/seguir/stop y la restauración de velocidad y demás al
 --   liberar siguen intactas y cubren también estas poses.
---
--- [V2.5 · S56] ARREGLOS DE LA DUEÑA ("muchas funciones rotas"):
---   · SIN PESO NI COLISIÓN: todo trofeo cargado (mano, mini, costado, guardado
---     y estatua) va con Massless = true y CanCollide = false. Antes el trofeo
---     en mano/minis pesaba y chocaba con la dueña -> "su peso hace que mi
---     personaje vuele". Al liberar se restauran masa y colisión.
---   · MÁS DE 2 MINIS: session.Minis es una lista (tope CONFIG.MAX_MINIS = 6)
---     colocados en hombros y sobre la cabeza. «Left»/«Right» siguen siendo
---     los minis 1 y 2 (compatibilidad con el GUI anterior). Si está lleno
---     el servidor avisa «MiniLimit».
---   · CAMBIAR MINIS DE LUGAR: acciones «SwapMinis» (izq <-> der) y
---     «RotateMinis» (el último pasa a ser el primero); ambos re-sueldan.
---   · TROFEOS ESTATUA ANIMABLES: las estatuas (ToggleTrophy / SummonTrophy)
---     se guardan en session.Trophies; bailes, pausa, seguir, stop, emojis y
---     «Liberar todo» ahora también les alcanzan (antes: "NoTargets").
---   · CARTAS SELECCIONABLES: el juego oculta la mochila de Roblox
---     (default.luau: SetCoreGuiEnabled(Backpack, false)), así que las cartas
---     de «Guardar» jamás se veían. Acciones nuevas: «EquipCard» (a la mano),
---     «SummonTrophy» (estatua) y «ReleaseCard» (liberar al guardado). El
---     «Status» ahora trae Minis, Trophies y Cards para que el GUI los liste.
---   · «PlayEmote» admite Side = "Hand" | "Left" | "Right" | "Minis" | "Trophies".
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Debris = game:GetService("Debris")
@@ -76,13 +55,6 @@ local CONFIG = {
 	MAX_GRAB_DISTANCE = 12,  -- [V2] nadie agarra a distancia (anti-teleport)
 	MAX_EMOTE_ID_LEN = 20,   -- [V2] tope de dígitos de un ID de animación
 	MAX_EMOJI_BYTES = 24,    -- [V2] tope de bytes del emoji flotante
-	MAX_MINIS = 6,           -- [V2.5] trofeos mini a la vez (hombros + sobre la cabeza)
-	-- [V2.5] posiciones de los minis respecto al torso de la dueña
-	MINI_SLOTS = {
-		{ Side = -1.3, Y = 0.8 }, { Side = 1.3, Y = 0.8 },   -- hombros
-		{ Side = -1.3, Y = 2.0 }, { Side = 1.3, Y = 2.0 },   -- sobre los hombros
-		{ Side = -0.65, Y = 3.2 }, { Side = 0.65, Y = 3.2 }, -- sobre la cabeza
-	},
 	POSES = {
 		{ Name = "Arriba", Offset = CFrame.new(0, 4.5, 0) * CFrame.Angles(0, 0, math.rad(90)) },
 		{ Name = "Frente", Offset = CFrame.new(0, 0, -3) * CFrame.Angles(0, math.rad(90), 0) },
@@ -90,7 +62,7 @@ local CONFIG = {
 	}
 }
 
-local sessions = {}        -- [player] = { Hand, Minis = {v...}, Trophies = {v...}, PoseIndex }
+local sessions = {}        -- [player] = { Hand, Left, Right, PoseIndex }
 local activeEmotes = {}    -- [victimChar] = AnimationTrack
 local persistentData = {}  -- [victimChar] = { ID, Paused } (sobre todo entre cartas)
 local toggleCooldowns = {} -- [player] = os.clock()
@@ -99,7 +71,7 @@ local attackerConnections = {} -- [player]    = { RBXScriptConnection }
 
 local function getSession(player)
 	if not sessions[player] then
-		sessions[player] = { Hand = nil, Minis = {}, Trophies = {}, PoseIndex = 1 }
+		sessions[player] = { Hand = nil, Left = nil, Right = nil, PoseIndex = 1 }
 	end
 	return sessions[player]
 end
@@ -146,10 +118,7 @@ local function setVictimPhysics(victimChar, state)
 	end
 end
 
--- [V2.5] carried = true mientras el trofeo lo lleva la dueña (mano, mini,
--- costado, guardado) o es una estatua: SIN PESO y SIN COLISIÓN (no choca con
--- la dueña ni con el suelo). Al liberar se llama con carried = false.
-local function setCharacterVisuals(character, isVisible, scale, carried)
+local function setCharacterVisuals(character, isVisible, scale)
 	local hum = character:FindFirstChild("Humanoid")
 	if hum then
 		local scales = {"BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale"}
@@ -176,13 +145,10 @@ local function setCharacterVisuals(character, isVisible, scale, carried)
 			if child.Name ~= "HumanoidRootPart" and child.Name ~= "AmyCaptureRing" then
 				child.Transparency = isVisible and 0 or 1
 			end
-			if carried then
-				-- [V2.5] trofeo cargado / estatua: nunca colisiona (HRP incluida)
-				child.CanCollide = false
-			elseif child.Name ~= "HumanoidRootPart" then
+			if child.Name ~= "HumanoidRootPart" then
 				child.CanCollide = isVisible and (scale == 1)
 			end
-			child.Massless = carried or not isVisible
+			child.Massless = not isVisible
 		elseif child:IsA("Decal") and child.Name == "face" then
 			child.Transparency = isVisible and 0 or 1
 		elseif child:IsA("Accessory") then
@@ -278,15 +244,12 @@ local function playEmote(victim, assetId, startPaused)
 	persistentData[victim] = {ID = cleanId, Paused = startPaused or false}
 end
 
-local function applyWeld(attacker, victim, mode, slotIndex)
+local function applyWeld(attacker, victim, mode)
 	local attRoot = attacker:FindFirstChild("HumanoidRootPart")
 	local vicRoot = victim:FindFirstChild("HumanoidRootPart")
 	local attTorso = getTorso(attacker)
 
 	if not attRoot or not vicRoot then return end
-	-- [V2.5] "Left"/"Right" (GUI anterior) = mini 1 / mini 2
-	if mode == "Left" then mode, slotIndex = "Mini", 1 end
-	if mode == "Right" then mode, slotIndex = "Mini", 2 end
 	if vicRoot:FindFirstChild("GrabWeld") then vicRoot.GrabWeld:Destroy() end
 	vicRoot.Anchored = true
 
@@ -298,41 +261,29 @@ local function applyWeld(attacker, victim, mode, slotIndex)
 
 	if mode == "Hand" then
 		setVictimPhysics(victim, "Rigid")
-		setCharacterVisuals(victim, true, 1, true)
+		setCharacterVisuals(victim, true, 1)
 		updateRing(victim, true)
 		vicRoot.CFrame = attRoot.CFrame * CONFIG.POSES[session.PoseIndex].Offset * CFrame.Angles(0, math.rad(90), 0)
-	elseif mode == "Mini" then
+	elseif mode == "Left" or mode == "Right" then
 		setVictimPhysics(victim, "Rigid")
-		setCharacterVisuals(victim, true, 0.3, true)
+		setCharacterVisuals(victim, true, 0.3)
 		updateRing(victim, false)
-		-- [V2.5] hueco del mini: hombros y, a partir del 3º, sobre la cabeza
-		local slot = CONFIG.MINI_SLOTS[slotIndex or 1] or CONFIG.MINI_SLOTS[1]
-		vicRoot.CFrame = (attTorso or attRoot).CFrame * CFrame.new(slot.Side, slot.Y, 0.2)
+		local sideOffset = (mode == "Left") and -1.3 or 1.3
+		vicRoot.CFrame = (attTorso or attRoot).CFrame * CFrame.new(sideOffset, 0.8, 0.2)
 	elseif mode == "Side" then
 		setVictimPhysics(victim, "Rigid")
-		setCharacterVisuals(victim, true, 1, true)
+		setCharacterVisuals(victim, true, 1)
 		updateRing(victim, false)
 		vicRoot.CFrame = attRoot.CFrame * CFrame.new(3, 2, 0)
 	elseif mode == "Backpack" then
 		setVictimPhysics(victim, "Rigid")
-		setCharacterVisuals(victim, false, 1, true)
+		setCharacterVisuals(victim, false, 1)
 		vicRoot.CFrame = attRoot.CFrame
-	elseif mode == "Statue" then
-		-- [V2.5] estatua colocada con la pose de mano actual, delante de la dueña
-		setVictimPhysics(victim, "Trophy")
-		setCharacterVisuals(victim, true, 1, true)
-		updateRing(victim, false)
-		vicRoot.CFrame = attRoot.CFrame * CONFIG.POSES[session.PoseIndex].Offset * CFrame.Angles(0, math.rad(90), 0)
-	end
-
-	if mode == "Statue" then
-		vicRoot.Anchored = true -- [V2.5] la estatua queda fija en el sitio (sin soldadura)
-		return
 	end
 
 	local weld = Instance.new("WeldConstraint")
 	weld.Name = "GrabWeld"
-	weld.Part0 = (mode == "Mini") and (attTorso or attRoot) or attRoot
+	weld.Part0 = (mode == "Left" or mode == "Right") and (attTorso or attRoot) or attRoot
 	weld.Part1 = vicRoot
 	weld.Parent = vicRoot
 	vicRoot.Anchored = false
@@ -365,72 +316,19 @@ local function removeCard(player, victimName)
 end
 
 -- [V2-NUEVO] Estado push: qué lleva la dueña en cada hueco (para el menú).
--- [V2.5] además Minis (todos), Trophies (estatuas) y Cards (cartas guardadas).
-local function nameOf(m)
-	if not m then return nil end
-	local p = Players:GetPlayerFromCharacter(m)
-	return p and p.DisplayName or m.Name
-end
-local function listOf(models)
-	local out = {}
-	for _, m in ipairs(models or {}) do
-		if m then table.insert(out, nameOf(m)) end
-	end
-	return out
-end
-local function cardNames(player)
-	local out = {}
-	local backpack = player:FindFirstChild("Backpack") -- solo las guardadas (la equipada está en la mano)
-	if backpack then
-		for _, item in ipairs(backpack:GetChildren()) do
-			if item:IsA("Tool") and string.match(item.Name, "^Card: ") then
-				table.insert(out, string.sub(item.Name, 7)) -- "Card: " = 6 caracteres
-			end
-		end
-	end
-	table.sort(out)
-	return out
-end
 local function pushStatus(player)
 	local session = sessions[player]
 	if not session then return end
+	local function nameOf(m)
+		if not m then return nil end
+		local p = Players:GetPlayerFromCharacter(m)
+		return p and p.DisplayName or m.Name
+	end
 	grabEvent:FireClient(player, "Status", {
 		Hand = nameOf(session.Hand),
-		Left = nameOf(session.Minis[1]),
-		Right = nameOf(session.Minis[2]),
-		Minis = listOf(session.Minis),
-		Trophies = listOf(session.Trophies),
-		Cards = cardNames(player),
+		Left = nameOf(session.Left),
+		Right = nameOf(session.Right),
 	})
-end
-
--- [V2.5] listas de trofeos de una sesión
-local function eachTrophy(session, includeStatues)
-	return coroutine.wrap(function()
-		if session.Hand then coroutine.yield(session.Hand) end
-		for _, v in ipairs(session.Minis) do if v then coroutine.yield(v) end end
-		if includeStatues then
-			for _, v in ipairs(session.Trophies) do if v then coroutine.yield(v) end end
-		end
-	end)
-end
-local function listHeld(session, includeStatues)
-	local out = {}
-	for v in eachTrophy(session, includeStatues) do table.insert(out, v) end
-	return out
-end
-local function removeFromList(list, item)
-	for i, v in ipairs(list) do
-		if v == item then table.remove(list, i) return true end
-	end
-	return false
-end
-local function reWeldMinis(char, session)
-	for i, v in ipairs(session.Minis) do
-		if v and v:FindFirstChild("HumanoidRootPart") then
-			applyWeld(char, v, "Mini", i)
-		end
-	end
 end
 
 -- === CICLO DE VIDA (Previene memory leaks y víctimas zombis) ===
@@ -438,8 +336,8 @@ local function forceReleaseSpecific(victimChar)
 	for player, session in pairs(sessions) do
 		local changed = false
 		if session.Hand == victimChar then session.Hand = nil; changed = true end
-		if removeFromList(session.Minis, victimChar) then changed = true end
-		if removeFromList(session.Trophies, victimChar) then changed = true end
+		if session.Left == victimChar then session.Left = nil; changed = true end
+		if session.Right == victimChar then session.Right = nil; changed = true end
 
 		local toolName = "Card: " .. victimChar.Name
 		local hasCard = (player:FindFirstChild("Backpack") and player.Backpack:FindFirstChild(toolName)) or (player.Character and player.Character:FindFirstChild(toolName))
@@ -454,7 +352,7 @@ local function forceReleaseSpecific(victimChar)
 	if not victimChar then return end
 	stopEmote(victimChar)
 	setVictimPhysics(victimChar, "Normal")
-	setCharacterVisuals(victimChar, true, 1, false) -- [V2.5] masa y colisión de vuelta
+	setCharacterVisuals(victimChar, true, 1)
 	updateRing(victimChar, false)
 	setVictimEmoji(victimChar, nil)
 	victimChar:RemoveTag("trophyGrabbed")
@@ -497,7 +395,9 @@ local function trackAttackerLifecycle(player)
 	local function releaseAll()
 		local session = sessions[player]
 		if not session then return end
-		for _, v in ipairs(listHeld(session, true)) do forceReleaseSpecific(v) end -- [V2.5] estatuas incluidas
+		if session.Hand then forceReleaseSpecific(session.Hand) end
+		if session.Left then forceReleaseSpecific(session.Left) end
+		if session.Right then forceReleaseSpecific(session.Right) end
 	end
 
 	local char = player.Character
@@ -621,7 +521,6 @@ local function createCard(player, victimChar)
 		local session = getSession(player)
 		if player.Character and not session.Hand then
 			session.Hand = victimChar
-			removeFromList(session.Trophies, victimChar) -- [V2.5] por si venía de estatua
 			applyWeld(player.Character, victimChar, "Hand")
 			local data = persistentData[victimChar]
 			if data then playEmote(victimChar, data.ID, data.Paused) end
@@ -643,9 +542,8 @@ local function createCard(player, victimChar)
 			pushStatus(player)
 		end
 	end)
-		tool.Parent = player.Backpack
-		pushStatus(player) -- [V2.5] el GUI lista las cartas
-	end
+	tool.Parent = player.Backpack
+end
 
 -- [V2] Validación de servidor de una víctima potencial: modelo vivo de un
 -- jugador real (o Dummy de pruebas en Studio), a distancia legal.
@@ -684,9 +582,8 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 	end
 
 	if action == "Grab" and arg1 then
-		if isValidVictim(player, char, arg1) and not session.Hand and not table.find(session.Minis, arg1) then
+		if isValidVictim(player, char, arg1) and not session.Hand and arg1 ~= session.Left and arg1 ~= session.Right then
 			session.Hand = arg1
-			removeFromList(session.Trophies, arg1) -- [V2.5] una estatua agarrada vuelve a la mano
 			trackVictimLifecycle(arg1)
 			trackAttackerLifecycle(player)
 			applyWeld(char, arg1, "Hand")
@@ -706,9 +603,7 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 			local v = session.Hand
 			if v:FindFirstChild("HumanoidRootPart") and v.HumanoidRootPart:FindFirstChild("GrabWeld") then v.HumanoidRootPart.GrabWeld:Destroy() end
 			setVictimPhysics(v, "Trophy")
-			setCharacterVisuals(v, true, 1, true) -- [V2.5] estatua sin peso ni colisión
 			session.Hand = nil
-			if not table.find(session.Trophies, v) then table.insert(session.Trophies, v) end -- [V2.5] animable
 			grabEvent:FireClient(player, "ForceRelease")
 			pushStatus(player)
 		else
@@ -719,7 +614,6 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 				if vChar and vChar ~= char and vChar:HasTag("trophyGrabbed") and vChar:FindFirstChild("HumanoidRootPart") and vChar.HumanoidRootPart.Anchored then
 					if (char.HumanoidRootPart.Position - vChar.HumanoidRootPart.Position).Magnitude < 10 then
 						session.Hand = vChar
-						for _, other in pairs(sessions) do removeFromList(other.Trophies, vChar) end -- [V2.5] deja de ser estatua
 						trackVictimLifecycle(vChar)
 						applyWeld(char, vChar, "Hand")
 						grabEvent:FireClient(player, "Equipped")
@@ -740,41 +634,25 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 			if tool and tool:FindFirstChild("VictimRef") then v = tool.VictimRef.Value; tool:Destroy() end
 		end
 
-			if v then
-				-- [V2.5] al primer hueco libre (hombro izq, hombro der, sobre la cabeza...)
-				if #session.Minis >= CONFIG.MAX_MINIS then
-					grabEvent:FireClient(player, "MiniLimit", CONFIG.MAX_MINIS) -- lleno: la dueña decide
-				else
-					table.insert(session.Minis, v); if session.Hand == v then session.Hand = nil end
-					removeFromList(session.Trophies, v)
-					applyWeld(char, v, "Mini", #session.Minis); grabEvent:FireClient(player, "ForceRelease")
-				end
-				pushStatus(player)
-			else
-				-- sin nada en la mano: el ÚLTIMO mini vuelve a la mano
-				local n = #session.Minis
-				if n > 0 then
-					session.Hand = session.Minis[n]; session.Minis[n] = nil
-					applyWeld(char, session.Hand, "Hand"); grabEvent:FireClient(player, "Equipped")
-				end
-				pushStatus(player)
+		if v then
+			if not session.Left then
+				session.Left = v; if session.Hand == v then session.Hand = nil end
+				applyWeld(char, v, "Left"); grabEvent:FireClient(player, "ForceRelease")
+			elseif not session.Right then
+				session.Right = v; if session.Hand == v then session.Hand = nil end
+				applyWeld(char, v, "Right"); grabEvent:FireClient(player, "ForceRelease")
 			end
-
-		elseif action == "SwapMinis" then
-			-- [V2.5] cambiar el mini izquierdo por el derecho (re-sueldan en su hueco)
-			if session.Minis[1] and session.Minis[2] then
-				session.Minis[1], session.Minis[2] = session.Minis[2], session.Minis[1]
-				reWeldMinis(char, session)
-				pushStatus(player)
+			pushStatus(player)
+		else
+			if session.Right then
+				session.Hand = session.Right; session.Right = nil
+				applyWeld(char, session.Hand, "Hand"); grabEvent:FireClient(player, "Equipped")
+			elseif session.Left then
+				session.Hand = session.Left; session.Left = nil
+				applyWeld(char, session.Hand, "Hand"); grabEvent:FireClient(player, "Equipped")
 			end
-
-		elseif action == "RotateMinis" then
-			-- [V2.5] rotar: el último mini pasa a ser el primero (todos cambian de hueco)
-			if #session.Minis >= 2 then
-				table.insert(session.Minis, 1, table.remove(session.Minis))
-				reWeldMinis(char, session)
-				pushStatus(player)
-			end
+			pushStatus(player)
+		end
 
 	elseif action == "ToggleSide" then
 		if session.Hand then applyWeld(char, session.Hand, "Side") end
@@ -783,22 +661,12 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 		if typeof(arg1) == "table" then
 			-- [V2] Resolución de hueco sin ambigüedad (el original, con su
 			-- and/or, resolvía "Left sin víctima" como la del hombro derecho).
-			-- [V2.5] Side: "Hand" (por defecto) | "Left" | "Right" | "Minis" | "Trophies"
-			local targets = {}
-			local side = arg1.Side
-			if side == "Left" then
-				if session.Minis[1] then table.insert(targets, session.Minis[1]) end
-			elseif side == "Right" then
-				if session.Minis[2] then table.insert(targets, session.Minis[2]) end
-			elseif side == "Minis" then
-				for _, v in ipairs(session.Minis) do table.insert(targets, v) end
-			elseif side == "Trophies" then
-				for _, v in ipairs(session.Trophies) do table.insert(targets, v) end
-			else
-				if session.Hand then table.insert(targets, session.Hand) end
-			end
-			if #targets > 0 then
-				for _, t in ipairs(targets) do playEmote(t, arg1.ID, false) end
+			local target = nil
+			if arg1.Side == "Left" then target = session.Left
+			elseif arg1.Side == "Right" then target = session.Right
+			else target = session.Hand end
+			if target then
+				playEmote(target, arg1.ID, false)
 			else
 				grabEvent:FireClient(player, "NoTargets") -- [V2.2] sin trofeos puestos
 			end
@@ -808,8 +676,8 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 		-- [V2-NUEVO] Baile grupal: el mismo emote en Mano + hombro izq + der.
 		local id = (typeof(arg1) == "table") and arg1.ID or arg1
 		local any = false -- [V2.2]
-		for _, v in ipairs(listHeld(session, true)) do -- [V2.5] mano + minis + estatuas
-			playEmote(v, id, false); any = true
+		for _, v in ipairs({session.Hand, session.Left, session.Right}) do
+			if v then playEmote(v, id, false); any = true end
 		end
 		if not any then grabEvent:FireClient(player, "NoTargets") end -- [V2.2]
 
@@ -817,17 +685,23 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 		-- [V2-NUEVO] Emoji flotante sobre TODOS los trofeos actuales.
 		local emoji = string.gsub(tostring(arg1 or ""), "%s", "")
 		if #emoji == 0 or #emoji > CONFIG.MAX_EMOJI_BYTES then return end
-		for _, v in ipairs(listHeld(session, true)) do setVictimEmoji(v, emoji) end -- [V2.5]
+		for _, v in ipairs({session.Hand, session.Left, session.Right}) do
+			if v then setVictimEmoji(v, emoji) end
+		end
 
 	elseif action == "ClearEmoji" then
-		for _, v in ipairs(listHeld(session, true)) do setVictimEmoji(v, nil) end -- [V2.5]
+		for _, v in ipairs({session.Hand, session.Left, session.Right}) do
+			if v then setVictimEmoji(v, nil) end
+		end
 
 	elseif action == "StopEmote" then
-		for _, v in ipairs(listHeld(session, true)) do stopEmote(v) end -- [V2.5]
+		if session.Hand then stopEmote(session.Hand) end
+		if session.Left then stopEmote(session.Left) end
+		if session.Right then stopEmote(session.Right) end
 
 	elseif action == "PauseEmote" or action == "ResumeEmote" then
 		local isPause = (action == "PauseEmote")
-		local list = listHeld(session, true) -- [V2.5] mano + minis + estatuas
+		local list = {session.Hand, session.Left, session.Right}
 		for _, v in ipairs(list) do
 			if v and activeEmotes[v] then
 				activeEmotes[v]:AdjustSpeed(isPause and 0 or 1)
@@ -839,47 +713,9 @@ grabEvent.OnServerEvent:Connect(function(player, action, arg1)
 		if session.Hand then forceReleaseSpecific(session.Hand) end
 
 	elseif action == "ReleaseAll" then
-		for _, v in ipairs(listHeld(session, true)) do forceReleaseSpecific(v) end -- [V2.5] estatuas incluidas
-
-	-- [V2.5] CARTAS: la mochila de Roblox está oculta en este juego, así que el
-	-- GUI pide estas acciones por el nombre de la víctima.
-	elseif action == "EquipCard" or action == "SummonTrophy" or action == "ReleaseCard" then
-		local victimName = (typeof(arg1) == "table") and tostring(arg1.Name or "") or tostring(arg1 or "")
-		local tool, victim = nil, nil
-		for _, container in ipairs({ player:FindFirstChild("Backpack"), char }) do
-			if container and not tool then
-				for _, item in ipairs(container:GetChildren()) do
-					if item:IsA("Tool") and item.Name == "Card: " .. victimName then
-						tool = item
-						local ref = item:FindFirstChild("VictimRef")
-						victim = ref and ref.Value or nil
-					end
-				end
-			end
-		end
-		if tool and victim and victim.Parent and victim:FindFirstChild("HumanoidRootPart") then
-			if action == "EquipCard" then
-				if not session.Hand then
-					local humanoid = char:FindFirstChildOfClass("Humanoid")
-					if humanoid then humanoid:EquipTool(tool) end -- -> Equipped: a la mano
-				end
-			elseif action == "SummonTrophy" then
-				-- estatua con la pose actual, en el sitio de la mano, sin pasar por la mano
-				if session.Hand ~= victim and not table.find(session.Minis, victim) then
-					trackVictimLifecycle(victim)
-					trackAttackerLifecycle(player)
-					applyWeld(char, victim, "Statue")
-					removeFromList(session.Trophies, victim)
-					table.insert(session.Trophies, victim)
-					tool:Destroy()
-					grabEvent:FireClient(player, "ForceRelease")
-					pushStatus(player)
-				end
-			else -- ReleaseCard: la víctima guardada recupera su control
-				tool:Destroy()
-				forceReleaseSpecific(victim)
-			end
-		end
+		if session.Hand then forceReleaseSpecific(session.Hand) end
+		if session.Left then forceReleaseSpecific(session.Left) end
+		if session.Right then forceReleaseSpecific(session.Right) end
 
 	elseif action == "Store" then
 		if session.Hand then

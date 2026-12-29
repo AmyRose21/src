@@ -3,7 +3,16 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-29 (Session 55 — S55: Dante FIX 5 (1-frame poses
+> Last updated: 2026-12-29 (Session 56 — S56: Dante arms (a SHARED animation
+> track inherited the highest priority of its states: idle ran at Action and
+> tied with the ability layer — rule: shared track = lowest priority, layers
+> strictly above every base state), still-camera height stabiliser, Trophy
+> V2.5 (carried trophies had mass and collision; the Roblox backpack is
+> hidden so saved cards were invisible; statues were in no list; 2 mini
+> slots), lobby no-collide for every rig. New lessons: verify a "regression"
+> against the LAST unchanged file before theorising; a mock's own caches can
+> manufacture failures; machine-check line numbers (caught 12 wrong ones).
+> Previous: Session 55 — S55: Dante FIX 5 (1-frame poses
 > play as a layer over the base: the three previous fixes all gated on
 > `track.Length`, which is 0 for a one-keyframe animation; the parallel
 > chat's FIX 6 idea of an engine-side loop on exclusive sustained tracks is
@@ -1063,3 +1072,76 @@
   workspace and had to be rebuilt from scratch. Rule for next sessions: run
   `run_all.sh` right after the clone to prove the tree is green before
   touching anything, and add a suite per new change.
+
+## Session 56 — S56: Dante arms, still camera v6, Trophy V2.5, lobby no-collide
+
+- **RESULT**: (1) DanteAnimator S56 — the idle track was running at Action
+  because `stunned` shares its id and the per-state priority write raised the
+  shared track; the ability layer was Action too → tie → the arm blended with
+  the idle inside the prepare pose. Fix: shared track = LOWEST priority of its
+  states (`applyTrackPriorities`), sustained layers at Action2, leap played
+  ONCE like the original (S55 looped/re-played it: "arms look different in
+  the launch"). (2) Camera v6: S51 rule intact + height stabiliser for
+  still-camera characters. (3) Trophy: server V2.5 + client V3.1 (massless +
+  non-colliding trophies, 6 minis, swap/rotate, statues animated, selectable
+  cards, pose targets). (4) collisions.server rewritten (every rig, lobby,
+  late parts). Details CACHE §26. Guide: GUIA_INSTALACION_S56.md.
+- **THE OWNER'S DIAGNOSIS WAS RIGHT** ("¿acaso la prioridad del Idle tiene la
+  misma que la de la preparación?"): I only had to find WHY. Lesson: when the
+  user proposes a mechanism, test it first — it took one bench run
+  (`idle.Priority == 400`) to confirm, and the fix followed directly.
+- **ERROR PATTERN (mine, S55)**: a layer "over the base" is only correct if
+  the base is strictly BELOW the layer. I verified the layer's priority but
+  never the BASE's, although `stunned = idle id` was written in this cache
+  since S46. Lesson: **when you stack two things, assert the order of BOTH
+  ends** — in code (lowest-priority rule) and in a test (A/H sections of
+  `dante_animator.luau`).
+- **"PORT EVERY BEHAVIOUR OF THE ORIGINAL, NOT JUST ITS CODE PATHS"**: the
+  original plays the leap once (`v2:Play()`); S55 forced a loop + re-play on
+  every sustained state to protect the 1-frame poses. The protection must be
+  scoped to the case that needs it (zero-length poses), never to all states.
+- **A FEATURE CAN BE BROKEN BY ANOTHER SCRIPT FOR YEARS**: the trophy cards
+  are Tools in the Backpack, and `default.luau` hides the Roblox backpack
+  CoreGui — nobody could ever equip a card through the hotbar. Found by
+  asking "what does the user DO to see a saved card?" and following the
+  input path, not the trophy code. Lesson: when a feature "does not appear",
+  trace the PLAYER'S PATH to it (which UI shows it?) before reading the
+  feature's own code.
+- **WEIGHT = PROPERTIES SET FOR A DIFFERENT PURPOSE**: `Massless = not
+  isVisible` was written to make the backpack-stored victim weightless; the
+  same line gave every visible trophy mass and collision. Lesson: name the
+  intent in a parameter (`carried`) instead of deriving physics flags from a
+  visual flag (`isVisible`).
+- **MOCK LESSONS (each one produced a false failure in the real code)**:
+  (a) services must be excluded from the instance registry (CollectionService's
+  own `HasTag` helper shadowed the tag scan → "HasTag of string"); (b) the
+  dot-access child cache must be invalidated on BOTH parents when a child
+  moves (a destroyed weld stayed "found" → a statue kept its weld); (c)
+  `GetChildren()` must return a snapshot — destroy-while-iterating skipped
+  every other card row; (d) arithmetic metamethods live on the INSTANCE
+  metatable (v3mt), not on the class table (Vector3 * number failed);
+  (e) GuiObject signals were declared as methods; (f) the animator's
+  `print/warn` go to the captured output — dump `H.output` instead of
+  instrumenting with broken gsubs; (g) `CFrame.Angles(rx, ry, rz)` is a
+  3-argument dot call.
+- **PATCH TOOL**: `scripts/patchlib.py` — block replacement that matches lines
+  ignoring indentation and re-indents with the file's unit. Caught: the first
+  version re-indented with 4 spaces when the matched block started at column 0
+  (the file is tab-indented) and double-indented nested lines. Rule: always
+  `git diff -w --stat` + `grep -c '^    '` on a tab file after patching.
+- **MACHINE-CHECK LINE NUMBERS** (S48 lesson, hit again): 12 of the 30 line
+  numbers I wrote into CACHE §26.7 from memory were wrong; `grep -n -F`
+  corrected them before delivery.
+- **VERIFICATION**: 245 checks on the real sources (animator 38, camera 59,
+  server 87, client 54, collisions 7); each bench fails on the previous code
+  at the exact sites of the owner's report; `luau-compile` OK; `luau-analyze`
+  no new diagnostics (removed an unused table it found).
+- **HONESTY**: the camera tremble could not be reproduced; the repo file had
+  the S51 fix, so v6 ships a stabiliser + verification prints and asks the
+  owner WHEN it trembles if it persists. The pose "searcher" showed no defect
+  in code (same as the version that worked for her) — flagged instead of
+  "fixed".
+- Files touched: `StarterGui/client/DanteAnimator.client.luau`,
+  `Client/Camara de OM.client.luau`, `Server/game/misc/GrabServer.server.luau`,
+  `StarterGui/client/GrabClient.client.luau`, `Server/other/collisions.server.luau`,
+  `GUIA_INSTALACION_S56.md` (NEW), `CACHE.md` (header, §5.3, §5.5, §26), this file.

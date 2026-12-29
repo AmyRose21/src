@@ -87,6 +87,26 @@
 --   4. Un estado de muerte / downed / stun / agarre corta la capa en el mismo
 --      frame (misma prioridad Action: no deben mezclarse).
 --
+-- [S56 · BRAZOS EN LA PREPARACION] La duena reporto que, parado (idle), la
+--   animacion de parada HACIA BAJAR EL BRAZO durante la pose de preparacion y
+--   que los brazos del lanzamiento se veian distintos al juego de origen.
+--   Causa verificada en codigo: la pista de idle corria en prioridad ACTION,
+--   no Core. Por que: en su dataStorage «stunned» usa la MISMA id que «idle»
+--   (114242084724321), asi que los dos estados comparten UNA pista, y
+--   applyTrackSettings elevaba esa pista compartida a Action al configurar
+--   «stunned». La capa de habilidad tambien era Action -> MISMA prioridad:
+--   Roblox NO garantiza cual gana (mezcla por peso), y como S55 deja la base
+--   sonando debajo de la capa, el brazo seguia a la parada. El Hit se veia
+--   bien porque su base es caer/saltar (Core, id propia).
+--   Reglas S56:
+--   1. Una pista COMPARTIDA por varios estados recibe la prioridad MAS BAJA
+--      de todos (idle compartida con stunned = Core). Nunca sube por prestarse.
+--   2. Las capas de habilidad sostenidas van en Action2, por ENCIMA de todo
+--      estado base (muerte/agarre son Action y siguen cortando la capa).
+--   3. El LANZAMIENTO se reproduce UNA vez como en el original (v2:Play()):
+--      su bucle es el del asset. Solo las poses de 1 fotograma (preparar,
+--      golpe) reciben el agarre de bucle del motor y la red de re-lanzado.
+--
 -- VALIDACION (estados NORMALES): cada estado usa el primer candidato cuya
 -- pista carga. Las ids de OTRO dueño "cargan" pero quedan en Length 0 -> se
 -- re-evalua a los ~2.5s y ~6s y se cambia al siguiente candidato vivo (cambio
@@ -102,7 +122,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S55"
+local BUILD = "S56"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[DANTE-ANIMATOR]"
 
@@ -142,15 +162,18 @@ local FADE_IN = {
 local ABILITY_STATES = {
         "swing1", "swing2", "wingbeatPrepare", "wingbeatLeap", "wingbeatHit",
 }
--- estados que el animator sostiene (re-play CADA FRAME, S55) mientras dure el
--- override si el ASSET no trae bucle propio: punteria, salto y GOLPE (la de
--- golpe "se mantiene hasta tocar el suelo", como en el juego de origen).
--- El original NUNCA escribe track.Looped (AnimHandler del dump: solo
--- LoadAnimation): el bucle de cada animacion lo trae el propio asset
--- publicado y aqui no se toca.
-local ABILITY_SUSTAINED = {
+-- [S56] La habilidad MANTIENE punteria, salto y golpe mientras dura el
+-- override (la de golpe "se mantiene hasta tocar el suelo", como en el juego
+-- de origen). De ellos, solo las POSES DE UN FOTOGRAMA (preparar, golpe) necesitan
+-- el agarre de bucle del motor (Looped = true en su pista exclusiva: el
+-- asset puede perder la marca al publicarse) y la red de re-lanzado por
+-- frame (un motor que termina en el acto una pista de 0 s). El LANZAMIENTO es
+-- una animacion de varios fotogramas que el original reproduce UNA vez
+-- (v2:Play(); nada escribe su bucle): aqui igual, su bucle es el del asset.
+-- (S55 forzaba el bucle tambien en el salto y este se REPETIA durante el
+-- vuelo: los brazos "se veian diferentes" al juego de origen.)
+local ABILITY_POSE_HOLD = {
         wingbeatPrepare = true,
-        wingbeatLeap = true,
         wingbeatHit = true,
 }
 
@@ -188,10 +211,12 @@ local TRACK_PRIORITY = {
         die = Enum.AnimationPriority.Action,
         stunned = Enum.AnimationPriority.Action,
         grabbed = Enum.AnimationPriority.Action,
-        -- [S54] habilidades: cuerpo completo en Action, capa de golpe por encima
-        wingbeatPrepare = Enum.AnimationPriority.Action,
-        wingbeatLeap = Enum.AnimationPriority.Action,
-        wingbeatHit = Enum.AnimationPriority.Action,
+        -- [S56] habilidades sostenidas: Action2, por ENCIMA de cualquier estado
+        -- base (muerte/agarre son Action). Misma prioridad que la base =
+        -- mezcla en el motor (el brazo de la parada dentro de la pose).
+        wingbeatPrepare = Enum.AnimationPriority.Action2,
+        wingbeatLeap = Enum.AnimationPriority.Action2,
+        wingbeatHit = Enum.AnimationPriority.Action2,
         swing1 = Enum.AnimationPriority.Action4,
         swing2 = Enum.AnimationPriority.Action4,
 }
@@ -363,14 +388,30 @@ for _, name in ipairs(ABILITY_STATES) do
         ABILITY_STATE_SET[name] = true
 end
 
--- Prioridad de un estado NORMAL (desde S47). Los estados de habilidad NO se
+-- Prioridades de los estados NORMALES (S56). Los estados de habilidad NO se
 -- tocan aqui: se configuran en refreshAbilityTracks, cuando ya se sabe si la
 -- pista es exclusiva del estado o una compartida.
-local function applyTrackSettings(session, state: string, track)
-        if ABILITY_STATE_SET[state] then
-                return
+-- [S56] REGLA DE LA PISTA COMPARTIDA: una misma pista usada por varios
+-- estados (misma id en dataStorage: «stunned» = «idle»; o prestada por el
+-- hermano: downed/crawl -> idle) recibe la prioridad MAS BAJA de todos
+-- ellos. Antes se le escribia la prioridad del ULTIMO estado que la pidiera
+-- (stunned = Action) y la parada corria en Action, empata con la capa de
+-- habilidad y el brazo seguia al idle dentro de la pose de preparacion.
+local function applyTrackPriorities(session)
+        local lowest = {} -- [track] = prioridad mas baja entre sus estados
+        for _, state in ipairs(STATE_KEYS) do
+                local t = session.tracks[state]
+                if t and not ABILITY_STATE_SET[state] then
+                        local p = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+                        local cur = lowest[t]
+                        if cur == nil or p < cur then
+                                lowest[t] = p
+                        end
+                end
         end
-        track.Priority = TRACK_PRIORITY[state] or Enum.AnimationPriority.Core
+        for t, p in pairs(lowest) do
+                t.Priority = p
+        end
 end
 
 -- [S54 · FIX 2 · POSE T] Una pista puede estar COMPARTIDA: la misma id en dos
@@ -432,13 +473,13 @@ local function pickTracks(session)
                 for _, c in ipairs(session.candidates[state]) do
                         local t = loadTrack(session, c.id)
                         if t then
-                                applyTrackSettings(session, state, t)
                                 session.tracks[state] = t
                                 session.trackSource[state] = c.source
                                 break
                         end
                 end
         end
+        applyTrackPriorities(session) -- [S56] pistas compartidas = prioridad mas baja
         refreshAbilityTracks(session) -- [S54] tras el reparto: ¿exclusiva o compartida?
 end
 
@@ -478,7 +519,6 @@ local function validateTracks(session): boolean
                         for _, c in ipairs(session.candidates[state]) do
                                 local t = loadTrack(session, c.id)
                                 if t and t.Length > 0 then
-                                        applyTrackSettings(session, state, t)
                                         if session.baseTrack == current then
                                                 current:Stop(0.1)
                                                 t:Play(0.1)
@@ -529,6 +569,7 @@ local function validateTracks(session): boolean
                         end
                 end
         end
+        applyTrackPriorities(session) -- [S56] tras cambiar/prestar pistas
         refreshAbilityTracks(session) -- [S54] tras prestar hermanos: exclusividad actualizada
 
         return next(changed) ~= nil
@@ -635,7 +676,7 @@ local function startOverrideLayer(session, requested: string)
         -- mantiene aunque el asset haya perdido su marca de bucle al
         -- publicarse (las de preparar / golpe son poses de 1 fotograma). Nunca
         -- en una pista compartida ni en los tajos de un solo pase.
-        if ABILITY_SUSTAINED[requested] then
+        if ABILITY_POSE_HOLD[requested] then
                 t.Looped = true
         end
         local ok, err = pcall(function() t:Play(0.1, 1) end)
@@ -923,7 +964,7 @@ RunService.Heartbeat:Connect(function(deltaTime)
                 -- que el motor termina en el acto): se vuelve a lanzar sin fundido
                 -- mientras dure el override. Si el asset trae bucle, la pista
                 -- nunca se detiene sola y esto no dispara.
-                if session.overrideTrack and ABILITY_SUSTAINED[session.overrideRequested or ""]
+                if session.overrideTrack and ABILITY_POSE_HOLD[session.overrideRequested or ""]
                         and not session.overrideTrack.IsPlaying then
                         session.overrideTrack:Play(0)
                 end
@@ -1288,4 +1329,4 @@ task.spawn(function()
         end
 end)
 
-print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S55] animaciones de Quick Swing / Wingbeat como CAPA sobre la locomocion (las poses de 1 fotograma ya se ven).")
+print(PREFIX .. " Animador EXTERNO de Dante " .. BUILD .. " cargado (StarterGui > client > DanteAnimator). Ya NO hace falta pegar nada dentro del rig: esperando el DanteRig del jugador / dummies de seleccion. [S56] idle en Core (pista compartida = prioridad mas baja), capas de habilidad en Action2, lanzamiento a un pase como el original.")

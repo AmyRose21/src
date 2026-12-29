@@ -1,4 +1,16 @@
--- [GRAB-V3.0 · S55] Cliente del sistema de trofeos — SOLO LOBBY + CERO TECLAS.
+-- [GRAB-V3.1 · S56] Cliente del sistema de trofeos — SOLO LOBBY + CERO TECLAS.
+--   · [V3.1 · S56] Funciones rotas de la dueña (con el servidor V2.5):
+--       1. GUARDADOS: el juego oculta la mochila de Roblox, así que las cartas de
+--          «Guardar» nunca se veían. Ahora hay una lista «Guardados» con un botón
+--          por carta: Mano (sacar a la mano), Trofeo (estatua) y Liberar.
+--       2. Tarjetas de estado Mano / Minis / Trofeos con TODOS los nombres
+--          (hasta 6 minis; antes solo Izq/Der).
+--       3. Botones «⇄ Minis» (izquierda <-> derecha) y «⟳ Rotar» para cambiar los
+--          minis de lugar.
+--       4. Pose por número: Todos / Mano / Minis / Trofeos (y Izq / Der aparte).
+--          Las estatuas (trofeos) también reciben las animaciones.
+--       5. Aviso «Máximo N minis» cuando el servidor los tiene llenos.
+--   · [V3.0 · S55] Rediseño «Void Glass
 --   · [V3.0 · S55] Rediseño «Void Glass»: la dueña lo veía «de 2 manos» y con
 --     fallos. MISMA conducta de siempre (la burbuja 💝 abajo a la derecha
 --     abre/cierra el menú, solo lobby, mismos remotes y claves de la nube),
@@ -555,8 +567,8 @@ gradient(titleLabel, THEME.Pink, THEME.Pink2, 90)
 local minimizeBtn = iconButton(titleBar, "—", 0)
 local closeBtn = iconButton(titleBar, "✕", 1)
 
--- [ESTADO EN VIVO] 3 tarjetas: Mano / hombro izq / hombro der (siempre visibles)
-local SLOT_DEFS = { { Key = "Hand", Caption = "MANO" }, { Key = "Left", Caption = "IZQ." }, { Key = "Right", Caption = "DER." } }
+-- [ESTADO EN VIVO] 3 tarjetas: Mano / Minis (todos) / Trofeos (estatuas) [V3.1]
+local SLOT_DEFS = { { Key = "Hand", Caption = "MANO" }, { Key = "Minis", Caption = "MINIS" }, { Key = "Trophies", Caption = "TROFEOS" } }
 local slotsRow = new("Frame", { Name = "Slots", Position = UDim2.new(0, PAD, 0, SLOTS_Y), Size = UDim2.new(1, -2 * PAD, 0, SLOTS_H),
 	BackgroundTransparency = 1, ZIndex = 2 }, mainFrame)
 local slotLabels = {}
@@ -723,12 +735,15 @@ local poseSub = text(poseCard, { Name = "Sub", Position = UDim2.new(0, 28, 0, 24
 	Text = "Pega el número de un emote y toca Identificar", TextSize = 11, TextColor3 = THEME.TextSoft,
 	TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
 
--- Fila de aplicación: TODOS / MANO / hombro izq / hombro der
+-- Fila de aplicación: TODOS / MANO / MINIS / TROFEOS  y aparte hombro izq / der [V3.1]
 local poseApplyRow = row(30)
 local poseAllBtn  = rowButton(poseApplyRow, "Todos", "success", 4, 1, 12)
 local poseHandBtn = rowButton(poseApplyRow, "Mano", "success", 4, 2, 12)
-local poseLBtn    = rowButton(poseApplyRow, "Izq.", "info", 4, 3, 12)
-local poseRBtn    = rowButton(poseApplyRow, "Der.", "info", 4, 4, 12)
+local poseMinisBtn = rowButton(poseApplyRow, "Minis", "info", 4, 3, 12)
+local poseTrophiesBtn = rowButton(poseApplyRow, "Trofeos", "pink", 4, 4, 12)
+local poseApplyRow2 = row(26)
+local poseLBtn    = rowButton(poseApplyRow2, "Solo hombro izq.", "info", 2, 3, 11)
+local poseRBtn    = rowButton(poseApplyRow2, "Solo hombro der.", "info", 2, 4, 11)
 
 local function setPoseCard(name, sub, dotColor)
 	poseName.Text = name
@@ -829,10 +844,10 @@ local function firePose(action, arg)
 	sendAction(action, arg)
 end
 
-for _, b in ipairs({ poseAllBtn, poseHandBtn, poseLBtn, poseRBtn }) do
+for _, b in ipairs({ poseAllBtn, poseHandBtn, poseLBtn, poseRBtn, poseMinisBtn, poseTrophiesBtn }) do
 	table.insert(gatedButtons, b)
 end
--- aplica el número de la caja: a todos, a la mano o a un hombro
+-- aplica el número de la caja: a todos, a la mano, a los minis, a los trofeos o a un hombro
 local function onPose(btn, action, side)
 	btn.MouseButton1Click:Connect(function()
 		local payload = { ID = poseIdBox.Text }
@@ -844,6 +859,8 @@ onPose(poseAllBtn, "PlayAllEmote")
 onPose(poseHandBtn, "PlayEmote")
 onPose(poseLBtn, "PlayEmote", "Left")
 onPose(poseRBtn, "PlayEmote", "Right")
+onPose(poseMinisBtn, "PlayEmote", "Minis") -- [V3.1] todos los minis
+onPose(poseTrophiesBtn, "PlayEmote", "Trophies") -- [V3.1] las estatuas
 
 -- Última pose usada, guardada en la nube: rellena y re-identifica al entrar
 task.spawn(function()
@@ -922,13 +939,99 @@ end)
 actionBtn("Pose", "primary", 2, "SwitchPose")
 actionBtn("Trofeo", "pink", 3, "ToggleTrophy")
 actionBtn("Mini", "info", 4, "ToggleMini")
-actionBtn("Costado", "primary", 5, "ToggleSide")
-actionBtn("Guardar", "warning", 6, "Store")
-actionBtn("Lanzar", "success", 7, "Throw")
-actionBtn("Liberar", "card", 8, "ReleaseItem")
-actionBtn("Liberar todo", "danger", 9, "ReleaseAll")
+actionBtn("⇄ Minis", "info", 5, "SwapMinis") -- [V3.1] izquierda <-> derecha
+actionBtn("⟳ Rotar", "info", 6, "RotateMinis") -- [V3.1] el último pasa a ser el primero
+actionBtn("Costado", "primary", 7, "ToggleSide")
+actionBtn("Guardar", "warning", 8, "Store")
+actionBtn("Lanzar", "success", 9, "Throw")
+actionBtn("Liberar", "card", 10, "ReleaseItem")
+actionBtn("Liberar todo", "danger", 11, "ReleaseAll")
 
-legend("La burbuja abre y cierra este menú. Todo se controla con botones: no hay teclas.")
+legend("La burbuja abre y cierra este menú. Todo se controla con botones: no hay teclas. Mini = el de la mano pasa a mini; sin nada en la mano, el último mini vuelve a la mano.")
+
+-- ============ GUARDADOS (cartas) [V3.1 · S56] ============
+-- «Guardar» crea una carta (Tool) en la mochila, pero este juego OCULTA la
+-- mochila de Roblox (default.luau) y por eso las cartas jamás aparecían. Esta
+-- lista es su sustituto: Mano / Trofeo / Liberar por cada guardado.
+addSection("Guardados (cartas)")
+
+local cardsHolder = new("Frame", { Name = "Cards", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+	BackgroundTransparency = 1, LayoutOrder = nextOrderNum(), ZIndex = 2 }, content)
+new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, cardsHolder)
+local cardsEmpty = text(cardsHolder, { Name = "Empty", Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 1,
+	Text = "Nada guardado: agarra a alguien y pulsa «Guardar».", TextSize = 11, TextColor3 = THEME.TextSoft,
+	TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
+local cardButtons = {} -- botones de cartas (se atenúan en ronda)
+local renderedCards = {}
+
+local function localCardNames()
+	local out = {}
+	local backpack = player:FindFirstChild("Backpack")
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			local name = string.match(item.Name, "^Card: (.+)$")
+			if name then table.insert(out, name) end
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+-- redibuja la lista con los nombres dados (del «Status» del servidor o de la mochila local)
+local function renderCards(names)
+	local key = table.concat(names or {}, "\n")
+	if renderedCards[key] then return end
+	renderedCards = { [key] = true }
+	for _, child in ipairs(cardsHolder:GetChildren()) do
+		if child ~= cardsEmpty and not child:IsA("UIListLayout") then child:Destroy() end -- el layout se queda
+	end
+	-- los botones viejos ya no existen: quitarlos de las listas (atenuados y cartas)
+	for i = #gatedButtons, 1, -1 do
+		if not gatedButtons[i].Parent then table.remove(gatedButtons, i) end
+	end
+	for i = #cardButtons, 1, -1 do
+		if not cardButtons[i].Parent then table.remove(cardButtons, i) end
+	end
+	names = names or {}
+	cardsEmpty.Visible = (#names == 0)
+	for i, name in ipairs(names) do
+		local cardRow = new("Frame", { Name = "CardRow", Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = THEME.Card,
+			BorderSizePixel = 0, LayoutOrder = i + 1, ZIndex = 2 }, cardsHolder)
+		corner(cardRow, RADIUS_CARD)
+		stroke(cardRow, THEME.Border, 1, 0.25)
+		text(cardRow, { Name = "Name", Position = UDim2.new(0, 10, 0, 0), Size = UDim2.new(0.42, -10, 1, 0),
+			Text = "🃏 " .. name, TextSize = 12, Font = FONT_TITLE, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd })
+		local function cardAction(label, order, variant, action)
+			local btn = button(cardRow, { Name = "Card_" .. action, AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -(order - 1) * 62 - 6, 0.5, 0), Size = UDim2.new(0, 58, 0, 20),
+				Text = label, TextSize = 11, ZIndex = 3 }, variant)
+			table.insert(cardButtons, btn)
+			table.insert(gatedButtons, btn)
+			btn.MouseButton1Click:Connect(function()
+				sendAction(action, { Name = name })
+			end)
+			return btn
+		end
+		cardAction("Trofeo", 1, "pink", "SummonTrophy")
+		cardAction("Mano", 2, "success", "EquipCard")
+		cardAction("Liberar", 3, "ghost", "ReleaseCard")
+	end
+	-- en ronda los nuevos botones nacen atenuados
+	if not lobbyActive then
+		for _, btn in ipairs(cardButtons) do setEnabled(btn, false) end
+	end
+end
+renderCards({})
+
+-- respaldo local: la mochila del propio jugador replica sus cambios
+task.spawn(function()
+	local backpack = player:WaitForChild("Backpack", 10)
+	if not backpack then return end
+	local function refresh() renderCards(localCardNames()) end
+	backpack.ChildAdded:Connect(function() task.defer(refresh) end)
+	backpack.ChildRemoved:Connect(function() task.defer(refresh) end)
+	refresh()
+end)
 
 -- ============ TAMAÑO RESPONSIVO + POSICIÓN (nube) ============
 -- [V3.0] Ancho clamp(300, 30% de la pantalla, 380) y alto clamp(360,
@@ -1112,12 +1215,27 @@ grabEvent.OnClientEvent:Connect(function(action, data)
 		showToast(LOCK_MSG)
 	elseif action == "NoTargets" then
 		showToast("💃 No llevas trofeos puestos ahora")
+	elseif action == "MiniLimit" then
+		-- [V3.1] el servidor tiene el máximo de minis: no se pierde nada (queda en la mano)
+		showToast("⚖️ Máximo de minis (" .. tostring(data or 6) .. "): libera uno o guárdalo")
 	elseif action == "RoundState" then
 		-- El servidor manda: bloquea/desbloquea la UI según lobby/ronda.
 		setLobbyState(data == true)
 	elseif action == "Status" and typeof(data) == "table" then
+		-- [V3.1] Mano / Minis (todos) / Trofeos (estatuas) + cartas guardadas
+		local minis = data.Minis
+		if type(minis) ~= "table" then
+			minis = {}
+			if data.Left then table.insert(minis, data.Left) end -- servidor anterior: solo izq/der
+			if data.Right then table.insert(minis, data.Right) end
+		end
+		local trophies = data.Trophies
+		if type(trophies) ~= "table" then trophies = {} end
 		slotLabels.Hand.Text = data.Hand or "—"
-		slotLabels.Left.Text = data.Left or "—"
-		slotLabels.Right.Text = data.Right or "—"
+		slotLabels.Minis.Text = (#minis > 0) and (#minis .. ": " .. table.concat(minis, " · ")) or "—"
+		slotLabels.Trophies.Text = (#trophies > 0) and (#trophies .. ": " .. table.concat(trophies, " · ")) or "—"
+		if type(data.Cards) == "table" then
+			renderCards(data.Cards)
+		end
 	end
 end)

@@ -3,7 +3,15 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-29 (Session 55 — S55: DANTE FIX 5 + LMS BUFF +
+> Last updated: 2026-12-29 (Session 56 — S56: DANTE ARMS (shared-track
+> priority bug: the idle track ran at Action because `stunned` shares its id,
+> tying with the ability layer → fixed with the lowest-priority rule + layers
+> at Action2 + single-play leap), STILL CAMERA v6 (height stabilizer), TROPHY
+> V2.5 (carried trophies massless + non-colliding, up to 6 minis, Swap/Rotate,
+> statues animated, cards selectable because the Roblox backpack is HIDDEN
+> by default.luau, new client section "Guardados"), LOBBY NO-COLLIDE for every
+> rig (collisions.server rewritten). 245-check mock bench on the real files.
+> See §26. Previous: Session 55 — S55: DANTE FIX 5 + LMS BUFF +
 > "VOID GLASS" GUIS. (1) The 4th "prepare/hit do not show" report is
 > solved at the root: those poses are ONE-frame looped animations and
 > Roblox reports `AnimationTrack.Length == 0` for them — every earlier fix
@@ -412,8 +420,8 @@ admin one — bug), `AmyMusicOverride`, `GlobalRanking` (DataStore leaderboard),
 `adminCmdsOLD/` + `modPanelOLD/` (disabled legacy, contains old Firebase
 secret), `banRedirect/` (disabled).
 
-`other/` — `outLaik` (targeted leaker ban), `collisions` (R6 no-collide
-group), `PlayerHammerSystem`, `remove unused`, `migration` (soft shutdown),
+`other/` — `outLaik` (targeted leaker ban), `collisions` ([S56] lobby no-collide
+for EVERY rig + late parts; was R6-only once), `PlayerHammerSystem`, `remove unused`, `migration` (soft shutdown),
 `accountAge` (7-day gate), `GarbageCollector` (physics/tag janitor),
 `ManualCleaner` (owner cleanup).
 
@@ -456,8 +464,9 @@ group), `PlayerHammerSystem`, `remove unused`, `migration` (soft shutdown),
 - `GUIHub.client.luau` [c] — **GUIHub v4.1** owner menu (options:
   martillo/loadout/camara/bajos/musica/skins/cara/diag; cloud keys
   `GUIHub_*`, `LowResourceMode_Active`).
-- `Camara de OM.client.luau` [c] — **OM Cam v4** over-shoulder camera
-  (toggle from `displayStats.<player>.settings.omCamera`; QoL fixes F1-F6).
+- `Camara de OM.client.luau` [c] — **OM Cam v6 · S56** over-shoulder camera
+  (toggle from `displayStats.<player>.settings.omCamera`; QoL fixes F1-F8;
+  S51 still camera for `dante`, S56 height stabiliser — §22, §26.2).
 - `Test de musica.client.luau` [c] — owner audio master GUI (M key,
   `AmyMusicOverride` remote).
 - `Test de movimiento martillo.client.luau` [c] + meta — hammer C0 debugger
@@ -2881,3 +2890,153 @@ Total **1 147 checks, 0 failed, 0 runtime errors** (re-count with
 4. `PlayerHammerGUI` (Martillo) already had its own "v2" redesign and was
    left untouched; `AmyExpressionsGUI` (Control de cara) and
    `CharacterLoadoutGUI` (Habilidades) were out of scope.
+
+---
+
+## 26. SESSION 56 (2026-12-29) — S56: DANTE ARMS · STILL CAMERA v6 · TROPHY V2.5 · LOBBY NO-COLLIDE
+
+Owner request (one message, golden rules reconfirmed, repo `1a30437` = HEAD =
+origin/main before and after the session): (1) the camera "trembles again"
+for Dante although she had asked for a still camera; (2) in Idle the ARM
+moves / lowers during the Wingbeat preparation and the arms look different in
+the launch — only the Hit is fine; expected: prepare animation → ends →
+launch animation; (3) Trophy Control "many functions broken": no more than 2
+minis, saved trophies never appear to be selected/taken out, animations
+cannot be ordered for statues or minis, the searcher and others fail, minis
+cannot be moved left/right; a grabbed trophy's weight makes her character
+fly (it should have no weight and not collide with her); in the lobby
+characters must not collide with each other.
+
+### 26.1 Dante arms — root cause (verified in code, reproduced by the bench)
+
+- `dataStorage.animations.dante.stunned = { 114242084724321 }` = the **idle
+  id**. `pickTracks` therefore assigns ONE track to both states and the old
+  `applyTrackSettings` wrote the priority of the LAST state that touched the
+  shared track → the idle track ran at **Action** (stunned), not Core.
+- S55 plays ability poses as a LAYER over the never-stopped base; the layer
+  was **Action** too → same priority → Roblox does not guarantee which track
+  wins (staff: "Using Enum.AnimationPriority is the only means by which we
+  guarantee that one track will override the influence of another",
+  devforum 1068853) → the idle arm blended into the prepare pose. The Hit
+  looked fine because its base is fall/jump (own ids = Core).
+- The launch looked different because S55 forced `Looped = true` on the leap
+  (a multi-frame animation) and re-played it: it REPEATED during the flight;
+  the original plays it once (`v2:Play()`).
+
+Fix (`DanteAnimator.client.luau` BUILD "S56"): `applyTrackPriorities` — a
+track shared by several NORMAL states gets the LOWEST priority among them
+(idle stays Core); sustained layers (prepare/leap/hit) at **Action2** (above
+die/grabbed = Action, which still cut the layer every frame); `ABILITY_POSE_HOLD
+= {wingbeatPrepare, wingbeatHit}` = engine loop hold + per-frame re-play ONLY
+for the 1-frame poses; the leap is played once, its loop flag is the asset's.
+
+### 26.2 Still camera v6 (`Client/Camara de OM.client.luau`)
+
+- The repo file still carried the S51 rule (orbit from the root for tag
+  `dante` / attribute `PCStillCamera`); nothing since S51 touched it. With the
+  orbit on the root, only the root can move the camera, so v6 adds a height
+  stabiliser for still-camera characters (`stillCameraHeight`): grounded →
+  dead band 0.06 studs (micro bounce ignored), small changes smoothed (0.25),
+  ≥ 0.5 studs snap; airborne → direct follow. TD characters unchanged.
+- Verification prints: load `"[OM-CAM] Camara de OM v6 (S56) cargada"`, once
+  per character `"[OM-CAM] camara QUIETA para <name>"`. If the tremble
+  persists the owner must say when (idle/walk, OM map or not) — the cause
+  would then be the proxy root itself, not the camera.
+- NOTE for future sessions: the S51 "head = proxy head bobbing" explanation
+  covered the head-follow; a root jitter was never measured. The stabiliser
+  masks small root jitter; the DanteMovementDebug panel would show it.
+
+### 26.3 Trophy V2.5 — server (`Server/game/misc/GrabServer.server.luau`)
+
+Session shape is now `{ Hand, Minis = {v...}, Trophies = {v...}, PoseIndex }`
+(`Left`/`Right` = Minis[1]/[2] in payloads; action modes "Left"/"Right" are
+accepted as Mini 1/2). Root causes found:
+
+| Owner report | Cause in code | Fix |
+|---|---|---|
+| weight makes her fly | `setCharacterVisuals` set `Massless = not isVisible` and `CanCollide = isVisible and scale == 1` → hand/minis trophies HAD mass and COLLIDED with her | 4th arg `carried`: every carried mode (Hand/Mini/Side/Backpack) and statues are `Massless = true`, `CanCollide = false` (HRP included); release passes `false` |
+| only 2 minis | two slots (`Left`/`Right`); when both were full ToggleMini did NOTHING silently | `CONFIG.MAX_MINIS = 6`, `CONFIG.MINI_SLOTS` (shoulders, above shoulders, above the head); full → `FireClient("MiniLimit", 6)` |
+| cannot move minis | no such action | `SwapMinis` (1↔2) and `RotateMinis` (last → first); `reWeldMinis` re-welds every mini |
+| statues get no animations | `ToggleTrophy` removed the victim from every slot | statues tracked in `session.Trophies`; `listHeld(session, true)` feeds PlayAllEmote / PlayEmote(Side="Trophies") / Pause / Resume / Stop / ShowEmoji / ClearEmoji / ReleaseAll / attacker death release |
+| saved cards never appear | `StarterGui/client/default.luau` line 18 hides the Roblox backpack (`SetCoreGuiEnabled(Backpack, false)`) and the cards are Tools in that backpack; the game has NO custom hotbar and no other Tool | new actions `EquipCard {Name}` (server `Humanoid:EquipTool` → Equipped → Hand), `SummonTrophy {Name}` (statue with the current hand pose, card destroyed), `ReleaseCard {Name}` (card destroyed + victim freed); `Status` now carries `Minis`, `Trophies`, `Cards` (Backpack only, sorted) |
+
+`PlayEmote` payload: `{ ID, Side = "Hand"(default) | "Left" | "Right" | "Minis" | "Trophies" }`.
+`Grab` of a statue is allowed again (legacy) and removes it from `Trophies`.
+`applyWeld(..., "Statue")` anchors WITHOUT creating a GrabWeld (a weld to an
+anchored part would tie the owner to the statue). `createCard` pushes Status
+(the GUI lists cards). "Searcher" (pose identify via MarketplaceService) has
+the same code as the version the owner used before; no defect found — ask
+for the id + the card text if it still fails.
+
+### 26.4 Trophy V3.1 — client (`StarterGui/client/GrabClient.client.luau`)
+
+Same Void Glass kit. Changes: status cards **MANO / MINIS / TROFEOS** (all
+names; `Minis` built from `Left`/`Right` when an old server sends only those);
+new section **Guardados (cartas)** rendered from `Status.Cards` and refreshed
+from the local `Backpack` (`ChildAdded/ChildRemoved`; the layout instance is
+kept across re-renders); per card `Trofeo` → SummonTrophy, `Mano` → EquipCard,
+`Liberar` → ReleaseCard; pose row `Todos / Mano / Minis / Trofeos` + row
+`Solo hombro izq. / der.`; action grid += `⇄ Minis` (SwapMinis), `⟳ Rotar`
+(RotateMinis); `MiniLimit` → toast. All new buttons are lobby-gated.
+
+### 26.5 Lobby no-collide (`Server/other/collisions.server.luau` rewritten)
+
+Old: group `R6PlayersNoCollide` applied ONLY to `RigType == R6` and only once
+at `CharacterAdded` (parts added later never entered; the owner is R15). New:
+group `PlayersNoCollide` (legacy group still registered, not collidable with
+the new one), applied to every character in the LOBBY = no tags `in-game` /
+`morphed` / `selecting` (same criterion as GrabServer's lobby), with a
+`DescendantAdded` watcher that only acts while the character is in the lobby
+(morphs.server.luau sets `CollisionGroup = 'Player'` on morph parts in
+rounds — never overwritten). Existing players at boot also get the
+`CharacterAdded` connection (the old script never connected it for them).
+
+### 26.6 Verification (rule 6)
+
+- Mock harness rebuilt this session (`scripts/harness.luau` + `run.py` in the
+  session workspace; NOT in the repo — the S55 `tools/s55_harness` was never
+  committed by the owner). Runs the REAL sources through `loadstring` with a
+  virtual scheduler, strict Instance catalogue (unknown members error), child
+  indexer fallback, Animator/AnimationTrack, GUI defaults, remotes log.
+- Benches (`scripts/tests/*.luau`), all green on S56 and failing on the
+  previous code at the exact report sites: `dante_animator` 38 (old: idle
+  400/Action, layer tie, leap looped/re-played), `camera_still` 59 (the real
+  `stillCameraHeight` extracted from the source), `grab_server` 87 (old:
+  massless/collide fail then runtime error on the new actions),
+  `grab_client` 54, `collisions` 7. Total 245.
+- `luau-compile` OK on the 5 code files; `luau-analyze` no new diagnostics
+  (the unused `ABILITY_SUSTAINED` was removed).
+- Mock lessons (each produced a false failure): `H.allInstances` must exclude
+  services (a service's own `HasTag` helper shadowed the tag scan); dot-access
+  child cache must be invalidated on BOTH parents when a child moves (a
+  destroyed weld stayed "found"); `GetChildren()` must return a snapshot
+  (destroy-while-iterating skipped every other card row); CFrame/Vector2/Vector3
+  arithmetic metamethods must live on the INSTANCE metatable; the animator's
+  `print/warn` go to the captured output (dump `H.output` to debug).
+- Not verifiable here: real rendering of the minis above the head, the camera
+  feel, victims whose own client keeps animating them.
+
+### 26.7 Line index (S56 — every number machine-checked with grep -n)
+
+- `StarterGui/client/DanteAnimator.client.luau`: 125 BUILD; 175
+  `ABILITY_POSE_HOLD`; 203 `TRACK_PRIORITY` (layers Action2); 400
+  `applyTrackPriorities`; 469 `pickTracks`; 505 `validateTracks`; 664
+  `startOverrideLayer` (pose hold only); 967 heartbeat re-play (pose hold only).
+- `Client/Camara de OM.client.luau`: 105 `SETTINGS.StillDeadBand` (Dead band /
+  Smooth / Snap); 245 `STILL_CAMERA_TAGS`; 249 `isStillCameraCharacter`; 265
+  `stillCameraHeight`; 286 render-step still branch (stabiliser + once-per-
+  character print); 689 respawn reset; 703 load print.
+- `Server/game/misc/GrabServer.server.luau`: 70 `CONFIG` (MAX_MINIS,
+  MINI_SLOTS); 100 `getSession`; 152 `setCharacterVisuals(carried)`; 281
+  `applyWeld(mode, slot)` (Statue branch); 369 `nameOf`; 394 `pushStatus`;
+  408 `eachTrophy` / `listHeld` / `removeFromList`; 428 `reWeldMinis`; 686
+  `Grab`; 704 `ToggleTrophy`; 733 `ToggleMini`; 763 `SwapMinis`; 771
+  `RotateMinis`; 782 `PlayEmote`; 807 `PlayAllEmote`; 841 `ReleaseAll`; 846
+  cards block (EquipCard / SummonTrophy / ReleaseCard).
+- `StarterGui/client/GrabClient.client.luau`: 571 status cards (MANO /
+  MINIS / TROFEOS); 739-744 pose rows; 942 actions (⇄ Minis / ⟳ Rotar); 956
+  "Guardados" section; 967 `localCardNames`; 981 `renderCards`; 1218
+  `MiniLimit`; 1224 `Status`.
+- `Server/other/collisions.server.luau`: 42 `isInLobby`; 56
+  `applyToCharacter`; 63 `setupCharacter` (+ DescendantAdded); 89 boot loop
+  through `onPlayerAdded`.

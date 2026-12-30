@@ -213,6 +213,12 @@ playSpringSound = function(player, springPad, _)
 		othersModule.slashRecover(player)
 	end,
 	
+	-- [S69 · RISA DE KOLOSSOS RESTAURADA] el kit del cliente pide "laugh" (tecla Q) desde
+	-- siempre, pero aquí solo estaba cancelLaugh: la risa nunca sonaba ni se replicaba.
+	laugh = function(player, _, _)
+		othersModule.laugh(player)
+	end,
+
 	cancelLaugh = function(player, _, _)
 		othersModule.cancelLaugh(player)
 	end,

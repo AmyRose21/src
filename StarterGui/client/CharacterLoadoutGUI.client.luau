@@ -17,8 +17,38 @@ local UserInputService = game:GetService("UserInputService")
 local LocalPlayer = Players.LocalPlayer
 local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
+-- [S69 · SOLO DUEÑA] "Personalizar habilidades" dejo de ser publico: la dueña
+-- (AmyRose) decidio removerlo de las jugadoras normales. Si quien ejecuta el
+-- script no es la dueña, se destruye aqui mismo: sin tecla L, sin panel y sin
+-- tocar la nube. La validacion de verdad esta en el servidor
+-- (DevGUIConfigStore: las claves Loadout_* solo salen hacia la dueña).
+-- EN STUDIO NO HAY BYPASS A PROPOSITO: Player1/Player2 de una prueba local se
+-- comportan como jugadoras normales, que es justo lo que se quiere probar.
+-- Misma regla de identidad que el GUIHub (Client/GUIHub.client.luau).
+-- Marca de version en el Output: [LOADOUT V5.1]
+local LOADOUT_OWNER_NAMES = { "AmyRose_Dm0", "AmyRose", "Amy" } -- usuario / DisplayName
+local LOADOUT_OWNER_USERIDS = { 9052988857 } -- roblox.com/users/9052988857
+local function loadoutEsDueno(): boolean
+        for _, nombre in ipairs(LOADOUT_OWNER_NAMES) do
+                if LocalPlayer.Name:lower() == nombre:lower() or LocalPlayer.DisplayName:lower() == nombre:lower() then
+                        return true
+                end
+        end
+        for _, id in ipairs(LOADOUT_OWNER_USERIDS) do
+                if id ~= 0 and LocalPlayer.UserId == id then return true end
+        end
+        return false
+end
+
 local existingGui = playerGui:FindFirstChild("CharacterLoadoutGUI")
 if existingGui then existingGui:Destroy() end
+
+if not loadoutEsDueno() then
+        print("[LOADOUT V5.1] Personalizar habilidades: solo la dueña. Panel desactivado para " .. LocalPlayer.Name)
+        script:Destroy()
+        return
+end
+print("[LOADOUT V5.1] Personalizar habilidades cargado para " .. LocalPlayer.Name)
 
 local dataStorage = require(playerGui:WaitForChild("client"):WaitForChild("dataStorage"))
 local remotes = ReplicatedStorage:WaitForChild("remotes", 30)

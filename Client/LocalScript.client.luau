@@ -112,9 +112,57 @@ workspace.DescendantAdded:Connect(function(descendant)
 	end
 end)
 
+-- [S69 · RENDIMIENTO] El respaldo de abajo ya no recorre TODO el Workspace
+-- instancia por instancia (los mapas tienen 20-47 mil: en movil era un tiron
+-- cada 3 segundos, en todos los clientes). Solo pueden registrarse alas que
+-- cuelguen de un modelo con Humanoid (findCharacter de arriba), asi que el
+-- respaldo mira:
+--   · scanCharacters: los modelos con Humanoid de primer nivel del Workspace
+--     (los personajes de los jugadores y los NPCs/dummies), unos cientos de
+--     instancias en total, cada 3 s igual que antes;
+--   · scanContainers: el resto de carpetas/modelos de primer nivel con la
+--     busqueda recursiva NATIVA (FindFirstChild recursivo, en C++, sin crear
+--     una tabla por instancia), cada 15 s. Encuentra la primera coincidencia
+--     de cada nombre por carpeta.
+-- workspace.DescendantAdded (arriba) sigue detectando cualquier ala en cuanto
+-- aparece, en cualquier parte del Workspace.
+local CONTAINER_SCAN_INTERVAL = 15
+local WING_NAMES = { "DoomWings", "Doom" }
+
+local function isCharacterModel(instance)
+	return instance:IsA("Model") and instance:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+local function scanCharacters()
+	for _, child in ipairs(workspace:GetChildren()) do
+		if isCharacterModel(child) then
+			scanForWings(child)
+		end
+	end
+end
+
+local function scanContainers()
+	for _, child in ipairs(workspace:GetChildren()) do
+		if not isCharacterModel(child) and (child:IsA("Folder") or child:IsA("Model")) then
+			for _, wingName in ipairs(WING_NAMES) do
+				local found = child:FindFirstChild(wingName, true)
+				if found and (found:IsA("Model") or found:IsA("BasePart")) then
+					task.spawn(registerWings, found)
+				end
+			end
+		end
+	end
+end
+
 task.spawn(function()
+	local sinceContainerScan = CONTAINER_SCAN_INTERVAL -- la pasada larga sale ya al inicio
 	while true do
-		scanForWings(workspace)
+		scanCharacters()
+		if sinceContainerScan >= CONTAINER_SCAN_INTERVAL then
+			sinceContainerScan = 0
+			scanContainers()
+		end
+		sinceContainerScan += 3
 		task.wait(3) -- Escaneo de respaldo en segundo plano cada 3s
 	end
 end)

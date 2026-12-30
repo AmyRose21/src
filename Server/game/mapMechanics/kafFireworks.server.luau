@@ -48,13 +48,20 @@ roundStarted.Event:Connect(function(players: { Player }, mapInfo: any): ()
 			return
 		end
 
+		-- [S69 · FUGA] Este bucle era infinito: cada ronda en este mapa dejaba una
+		-- corrutina viva para siempre y TODAS las antiguas volvian a disparar los
+		-- fuegos artificiales al llegar a 80 s, sobre un mapa ya destruido (errores
+		-- al parentar el efecto clonado). Ahora la corrutina termina en cuanto el
+		-- mapa deja de estar en el Workspace (maps.cleanup lo destruye al acabar la
+		-- ronda); durante la ronda nada cambia.
 		coroutine.wrap(function()
-			while true do
+			while mapFireworks:IsDescendantOf(workspace) do
 				local currentTime = rounds.getTime()
 				if currentTime == 80 then
 					for _, firework in pairs(mapFireworks:GetChildren()) do
 						if firework.Name == "firework" then
 							task.delay(math.random(0, 20), function()
+								if not firework.Parent then return end -- [S69] la ronda acabo antes de que salte
 								local fire = firework:FindFirstChild("fire")
 								local template = firework:FindFirstChild("template")
 								local explosion = firework:FindFirstChild("explosion")

@@ -736,8 +736,11 @@ function healthbarShortcuts.setHealthbarVariables(topDonors, gradients, healthba
 							healthBarTween = tweenService:Create(healthFill, healthTweenInfo, {
 								Position = UDim2.new(-(-(bloodValue.Value / 300) + 1), 0, 0.28, 0)
 							});
-							for _, descendant in pairs(healthbarsHud:GetDescendants()) do
-								if descendant.Parent == background and descendant.ClassName == "Frame" and descendant.Visible == true then
+							-- [S69 · RENDIMIENTO] solo hacen falta los hijos directos de background
+							-- (el filtro ya exigia descendant.Parent == background); antes se
+							-- recorria todo el HUD de barras con GetDescendants
+							for _, descendant in pairs(background:GetChildren()) do
+								if descendant.ClassName == "Frame" and descendant.Visible == true then
 									for _, stainImage in pairs(descendant:GetChildren()) do
 										stainImage.ImageColor3 = Color3.fromRGB(200, 0, 0);
 									end;

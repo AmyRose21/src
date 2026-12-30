@@ -1,6 +1,6 @@
 --[=[
 ................................................................................
- GUIHub v5.0 · S55 · Centro de menús AUTOCONSTRUIDO (diseño «Void Glass»)
+ GUIHub v5.1 · S69 · Centro de menús AUTOCONSTRUIDO (diseño «Void Glass»)
 ................................................................................
  UBICACIÓN: StarterPlayer > StarterPlayerScripts > GUIHub_v4  (LocalScript)
  ARGON:      Client/GUIHub.client.luau — REEMPLAZA al v4.1 (y a los v2/v3)
@@ -24,6 +24,18 @@
    5) La ventana «Nombres» (diagnóstico, solo dueña) usa el mismo estilo y se
       puede arrastrar desde su barra de título.
 
+ QUÉ CAMBIA EN LA v5.1 (S69 · pedido de la dueña: «remover eso de los jugadores
+ normales»): las jugadoras NORMALES solo ven la opción «Bajos Recursos». Todo lo
+ demás —incluidas «Habilidades» (personalizar habilidades) y «Cámara», que antes
+ eran públicas— pasa a ser solo-dueña (ownerSolo = true en OPCIONES). Para AmyRose
+ el menú sigue igual, con TODAS las opciones.
+   Refuerzo del mismo cambio en otros dos archivos (van juntos en el zip):
+     · StarterGui/client/CharacterLoadoutGUI.client.luau se autodestruye si la
+       jugadora no es la dueña (antes se abría con la tecla L y quedaba abierto).
+     · Server/game/misc/DevGUIConfigStore.server.luau ya no entrega ni acepta las
+       claves «Loadout_*» de las jugadoras normales (sus habilidades vuelven a
+       «Nativa» en el servidor, no solo en el menú).
+
  SE MANTIENE (contrato con el resto del juego):
    • ScreenGui «GUIHub_v4» (ResetOnSpawn = false, DisplayOrder = 100), píldora
      «Pildora», panel «PanelMenu», botones «Op_<id>», toast «Toast».
@@ -39,8 +51,10 @@
      agua reducidos mientras esté activo; 100 % reversible).
    • ESC cierra el menú; la píldora guarda su posición en la nube.
 
- OPCIONES SOLO DUEÑA: «Trofeos», «Martillo», «Música», «Skins de Amy»,
- «Control de cara» y «Diagnóstico» (ownerSolo = true en OPCIONES).
+ OPCIONES SOLO DUEÑA (v5.1): TODAS salvo «Bajos Recursos» — «Trofeos»,
+ «Martillo», «Habilidades», «Cámara», «Música», «Skins de Amy», «Control de
+ cara» y «Diagnóstico» (ownerSolo = true en OPCIONES). Las jugadoras normales
+ solo ven «Bajos Recursos».
 ]=]
 
 local Players = game:GetService("Players")
@@ -64,8 +78,8 @@ local DUENOS_USERIDS = { 9052988857 } -- roblox.com/users/9052988857
 local OPCIONES = {
 	{ id = "trofeos",  texto = "Trofeos",         icono = "♥", ownerSolo = true,  esPuerto = true },
 	{ id = "martillo", texto = "Martillo",        icono = "🔨", ownerSolo = true, nombre = "PlayerHammerGUI",       patrones = { "playerhammer", "martillo", "hammer" },      excluir = { "notification" } },
-	{ id = "loadout",  texto = "Habilidades",     icono = "⚔", ownerSolo = false, nombre = "CharacterLoadoutGUI",    patrones = { "loadout", "arsenal", "armario" },           excluir = {} },
-	{ id = "camara",   texto = "Cámara",          icono = "📷", ownerSolo = false, nombre = "OM_Reticle",             patrones = { "reticle", "camara", "camera" },             excluir = {} },
+	{ id = "loadout",  texto = "Habilidades",     icono = "⚔", ownerSolo = true,  nombre = "CharacterLoadoutGUI",    patrones = { "loadout", "arsenal", "armario" },           excluir = {} },
+	{ id = "camara",   texto = "Cámara",          icono = "📷", ownerSolo = true,  nombre = "OM_Reticle",             patrones = { "reticle", "camara", "camera" },             excluir = {} },
 	{ id = "bajos",    texto = "Bajos Recursos",  icono = "⚡", ownerSolo = false, esModo = true }, -- anti-lag: motor integrado más abajo, para todos
 	{ id = "musica",   texto = "Música",          icono = "♪", ownerSolo = true,  nombre = "EnhancedMusicTestGUI",   patrones = { "musica", "music", "jukebox", "radio" },     excluir = {} },
 	{ id = "skins",    texto = "Skins de Amy",    icono = "★", ownerSolo = true,  nombre = "AmyVariantSelector",     patrones = { "amyvariant" },                              excluir = { "expression", "express" } },
@@ -864,7 +878,7 @@ local function activarOpcion(opcion)
 		pcall(function() puente:Fire(opcion.id, nuevo) end)
 		guardarEnNube("GUIHub_On_" .. opcion.id, nuevo)
 		toast(("%s %s"):format(opcion.texto, nuevo and "abierto" or "cerrado"))
-		print(("[GUIHub v5.0] %s → %s (puerto)"):format(opcion.texto, nuevo and "abierto" or "cerrado"))
+		print(("[GUIHub v5.1] %s → %s (puerto)"):format(opcion.texto, nuevo and "abierto" or "cerrado"))
 		return
 	end
 
@@ -874,7 +888,7 @@ local function activarOpcion(opcion)
 	local instancia, tipo = buscarInstancia(opcion)
 	if not instancia then
 		toast("No encontré la GUI de " .. opcion.texto .. " (dueña: botón ⓘ del menú)")
-		warn(("[GUIHub v5.0] GUI no encontrada para '%s' · nombre exacto: %s · patrones: %s")
+		warn(("[GUIHub v5.1] GUI no encontrada para '%s' · nombre exacto: %s · patrones: %s")
 			:format(opcion.texto, tostring(opcion.nombre), table.concat(opcion.patrones or {}, ", ")))
 		return
 	end
@@ -892,7 +906,7 @@ local function activarOpcion(opcion)
 	guardarEnNube("GUIHub_On_" .. opcion.id, nuevo)
 
 	toast(("%s %s"):format(opcion.texto, nuevo and "abierto" or "cerrado"))
-	print(("[GUIHub v5.0] %s → %s (%s)"):format(opcion.texto, instancia.Name,
+	print(("[GUIHub v5.1] %s → %s (%s)"):format(opcion.texto, instancia.Name,
 		nuevo and "abierto" or "cerrado"))
 end
 
@@ -979,7 +993,7 @@ local function abrirVentanaNombres()
 		padding(pie, 12, 10, 12, 12)
 		button(pie, { Name = "Imprimir", Size = UDim2.new(1, 0, 1, 0), Text = "Imprimir en Output (para copiar)",
 			TextSize = 13, ZIndex = 110 }, "primary").Activated:Connect(function()
-			print("═══ [GUIHub v5.0] GUIs en PlayerGui ═══")
+			print("═══ [GUIHub v5.1] GUIs en PlayerGui ═══")
 			for _, linea in ipairs(listarNombres()) do
 				print("   " .. linea)
 			end
@@ -1169,7 +1183,7 @@ task.spawn(function()
 		end
 	end
 	if #cargados > 0 then
-		print("[GUIHub v5.0] Nube: " .. table.concat(cargados, ", "))
+		print("[GUIHub v5.1] Nube: " .. table.concat(cargados, ", "))
 		reaplicarEstados()
 	end
 
@@ -1255,17 +1269,17 @@ task.spawn(function()
 end)
 
 --════════════════════════════ ARRANQUE / DIAGNÓSTICO ════════════════════════════
-print(("[GUIHub v5.0] Listo para %s · dueña: %s · táctil: %s · opciones: %d (%s)")
+print(("[GUIHub v5.1] Listo para %s · dueña: %s · táctil: %s · opciones: %d (%s)")
 	:format(JUGADOR.Name, ES_DUENA and "SÍ" or "no", ES_TACTIL and "sí" or "no", opcionesVisibles,
-		ES_DUENA and "incluye Trofeos/Música/Skins/Cara" or "ocultas Trofeos/Música/Skins/Cara"))
+		ES_DUENA and "TODAS (dueña)" or "solo Bajos Recursos"))
 
 task.delay(6, function()
 	local nombres = {}
 	for _, hijo in ipairs(GUI_JUGADOR:GetChildren()) do
 		if hijo ~= gui then table.insert(nombres, hijo.Name) end
 	end
-	print("[GUIHub v5.0] GUIs cargadas a los 6s: " .. (#nombres > 0 and table.concat(nombres, ", ") or "(ninguna)"))
+	print("[GUIHub v5.1] GUIs cargadas a los 6s: " .. (#nombres > 0 and table.concat(nombres, ", ") or "(ninguna)"))
 	if ES_DUENA then
-		print("[GUIHub v5.0] Si algún botón dice 'no encontré la GUI', usa el botón ⓘ del menú para ver los nombres exactos.")
+		print("[GUIHub v5.1] Si algún botón dice 'no encontré la GUI', usa el botón ⓘ del menú para ver los nombres exactos.")
 	end
 end)

@@ -944,6 +944,15 @@ local function cooldownModule()
 end
 
 local function snapshotCooldowns(player: Player): { [string]: number }
+	-- [S69] el modulo de cooldowns guarda el tiempo EXACTO y solo replica el
+	-- Value cuando cambia el numero entero que ve el jugador (hasta 1 s de
+	-- diferencia). Para rebobinar hace falta el exacto: se pide al modulo y el
+	-- recorrido del Value queda solo como respaldo.
+	local mod = cooldownModule()
+	if mod then
+		local ok, exact = pcall(function() return mod.getPlrCooldowns(player) end)
+		if ok and type(exact) == "table" then return exact end
+	end
 	local out = {}
 	local display = displayPlayers:FindFirstChild(player.Name)
 	local folder = display and display:FindFirstChild("cooldowns")
@@ -993,11 +1002,37 @@ local function recordHistory()
 	end
 end
 
+-- [S69 · RENDIMIENTO] El historial solo se graba si en el servidor hay alguien
+-- que pueda disparar el retroceso completo: la dueña, Amy Prime (atributo
+-- GlobalAmyPrime del jugador o IsAmyPrime del personaje) o un stand GER
+-- prestado. Antes se recorria TODO el Workspace 10 veces por segundo en todos
+-- los servidores (mapas de 20-47 mil instancias) aunque nadie pudiera
+-- rebobinar. Cuando no hay nadie con GER el historial se descarta para que un
+-- retroceso posterior no salte a una foto antigua; el peor caso es entrar con
+-- la dueña y rebobinar en los 10 s siguientes (menos historial disponible).
+local function gerCapablePresent(): boolean
+	for _, player in ipairs(Players:GetPlayers()) do
+		if StandPowers.isOwner(player) then return true end
+		if player:GetAttribute("GlobalAmyPrime") == true then return true end
+		if player:GetAttribute("HasStand") == "GER" then return true end
+		local char = player.Character
+		if char and char:GetAttribute("IsAmyPrime") == true then return true end
+	end
+	return false
+end
+
 local lastRecordAt = 0
 RunService.Heartbeat:Connect(function()
 	local now = os.clock()
 	if now - lastRecordAt < HISTORY_TICK then return end
 	lastRecordAt = now
+	if not gerCapablePresent() then
+		if #history > 0 then
+			table.clear(history)
+			objectFirstSeen = setmetatable({}, { __mode = "k" })
+		end
+		return
+	end
 	recordHistory()
 end)
 
@@ -1014,7 +1049,12 @@ local function restoreCooldowns(player: Player, wanted: { [string]: number })
 	for name, value in pairs(wanted) do
 		local existing = current[name]
 		if existing then
-			existing.Value = value
+			-- [S69] setCooldown fija el tiempo exacto Y el Value replicado; la
+			-- escritura directa queda solo de respaldo (modulo sin setCooldown)
+			local didSet = mod.setCooldown and pcall(function() mod.setCooldown(player, name, value) end)
+			if not didSet then
+				existing.Value = value
+			end
 		elseif value > 0 then
 			pcall(function() mod.createCooldown(player, name, value) end)
 		end

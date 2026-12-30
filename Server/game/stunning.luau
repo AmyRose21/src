@@ -82,7 +82,8 @@ local ABILITY_TAGS_TO_CANCEL = {
 	"hammerSpinning",   -- Amy
 	"rolling",          -- Amy Roll
 	"spinning",         -- Blaze Tornado
-	"thiefSpinning"     -- Ladrona Tornado
+	"thiefSpinning",     -- Ladrona Tornado
+	"laugh"             -- [S69] emote de risa del EXE (al aturdir se corta; others.laugh/cancelLaugh)
 }
 
 -- Lista de Nombres de Físicas (LinearVelocity/BodyVelocity) a destruir

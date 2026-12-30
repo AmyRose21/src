@@ -311,16 +311,27 @@ function default.setMovementReplication(playerCharacter, humanoidRootPart, colle
 			end
 		end
 	end)
-	replicateConnection = runService.RenderStepped:Connect(function()
-		if isReplicating == false then
-			isReplicating = true
-			if playerCharacter and collectionService:HasTag(playerCharacter, "morphed") then
-				movementRemote:FireServer(humanoidRootPart.CFrame)
+	-- [S69 · RENDIMIENTO] El servidor (misc/movement.server.luau, endurecimiento
+	-- AC-V1) solo acepta un Vector3 en este remote y descarta todo lo demás: el
+	-- CFrame que se enviaba aquí unas 33 veces por segundo se tiraba SIEMPRE en el
+	-- servidor (los personajes ajenos los replica el motor, no este remote).
+	-- Dejar de enviarlo no cambia nada en pantalla y ahorra 33 mensajes fiables
+	-- por segundo y su callback en el servidor, en cada cliente. Para reactivar el
+	-- envío (p. ej. si se arregla el servidor para aceptar CFrame) basta con poner
+	-- la constante en true.
+	local ENVIAR_POSICION_POR_REMOTE = false
+	if ENVIAR_POSICION_POR_REMOTE then
+		replicateConnection = runService.RenderStepped:Connect(function()
+			if isReplicating == false then
+				isReplicating = true
+				if playerCharacter and collectionService:HasTag(playerCharacter, "morphed") then
+					movementRemote:FireServer(humanoidRootPart.CFrame)
+				end
+				task.wait(0.03)
+				isReplicating = false
 			end
-			task.wait(0.03)
-			isReplicating = false
-		end
-	end)
+		end)
+	end
 end
 
 function default.setResetButton(starterGui, collectionService, playerCharacter, playerHumanoid)

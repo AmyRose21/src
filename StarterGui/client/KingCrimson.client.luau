@@ -144,7 +144,27 @@ local function createSolidClone(character: Model)
 	return clone
 end
 
+-- [S69 · RENDIMIENTO] La predicción (Epitaph / Borrado de tiempo) solo la usa
+-- Amy Prime (toggleEpitaph / toggleTimeErasure lo exigen). Antes TODOS los
+-- clientes capturaban la pose completa (CFrame + ruta de texto de cada parte)
+-- de TODOS los jugadores en CADA frame: decenas de miles de tablas por segundo
+-- y basura para el recolector en equipos que jamás iban a usar esa predicción.
+-- Ahora solo capturan los clientes que pueden usarla (Amy Prime o su dueña).
+-- Mientras Epitaph o el borrado estén activos, o queden clones vivos, el bucle
+-- sigue corriendo para actualizarlos y limpiarlos.
+local function puedePredecir(): boolean
+	if isEpitaphActive or isTimeErasing or next(activeClones) ~= nil then
+		return true
+	end
+	if LocalPlayer:GetAttribute("GlobalAmyPrime") == true then
+		return true
+	end
+	local char = LocalPlayer.Character
+	return char ~= nil and char:GetAttribute("IsAmyPrime") == true
+end
+
 RunService.RenderStepped:Connect(function()
+	if not puedePredecir() then return end
 	local currentTime = tick()
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then

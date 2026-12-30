@@ -473,17 +473,25 @@ selection.setSelectionScreen --[[ main setter; see the header ]] = function(
 					selectedIndex = selectedIndex - 1
 				end
 
-				selectedIndex = math.clamp(selectedIndex, 1, #selectableNames)
-
-				if selectedIndex == 1 then
-					previousButton.Visible = false
-				else
+				-- [S69 · LISTA CIRCULAR] Owner request: pressing PREVIOUS (A / left) on the FIRST
+				-- entry of the list (tails) jumps to the LAST one (dante) and pressing NEXT on the
+				-- last one jumps back to the first. Before, math.clamp kept the index stuck at
+				-- both ends and the arrow of that end was hidden (on mobile there was no way
+				-- round). The list is a ring now and both arrows stay visible; a one-entry list
+				-- keeps the old look (nothing to cycle).
+				local listLength = #selectableNames
+				if listLength > 1 then
+					if selectedIndex < 1 then
+						selectedIndex = listLength
+					elseif selectedIndex > listLength then
+						selectedIndex = 1
+					end
 					previousButton.Visible = true
-				end
-				if selectedIndex == #selectableNames then
-					nextButton.Visible = false
-				else
 					nextButton.Visible = true
+				else
+					selectedIndex = 1
+					previousButton.Visible = false
+					nextButton.Visible = false
 				end
 				selectButton.Text = string.upper(selectableNames[selectedIndex])
 				selectButton.shadow.Text = string.upper(selectableNames[selectedIndex])

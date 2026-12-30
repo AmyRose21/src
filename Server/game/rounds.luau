@@ -87,14 +87,37 @@ local intermissionMap = nil -- Mapa seleccionado durante la intermisión
 -- // HELPERS //
 
 local function cleanupThreads()
+        local runningThread = coroutine.running()
         for key, thread in pairs(activeThreads) do
                 -- [FIX DEFINITIVO] Usar pcall para ignorar de forma segura el error si el hilo ya ha terminado.
-                if thread then
+                -- [S69 · FINAL ESCAPE] El bucle de partida llama a esto DESDE DENTRO: cancelar el hilo
+                -- que se esta ejecutando no esta permitido (task.cancel errora; el pcall lo tragaba).
+                -- Se omite explicitamente: el bucle termina solo con su `break` y la entrada se borra.
+                if thread and thread ~= runningThread then
                         pcall(task.cancel, thread)
                 end
                 activeThreads[key] = nil
         end
 end
+
+-- [S69 · FINAL ESCAPE · ZONA LISTA] Confirmacion de los clientes en el salto de zona.
+-- El servidor ancla a los jugadores en el mapa nuevo, avisa (name, "prepare") y espera a
+-- que cada cliente responda (name, "ready") = "ya tengo el mapa replicado y suelo bajo
+-- mi personaje" antes de soltarlos. Antes habia 2 s fijos: en telefonos lentos con mapas
+-- de 20-47 mil instancias el suelo aun no habia llegado, el personaje caia al vacio y el
+-- rescate lo mandaba a espectador. Ahora: minimo 2 s + confirmaciones (max. 3 s mas).
+local zoneReadyPlayers: { [Player]: boolean } = {}
+local currentZoneName: string? = nil
+zoneChangedRemote.OnServerEvent:Connect(function(player, mapName, phase)
+        -- (player siempre es el Player que disparo el RemoteEvent: el motor lo garantiza)
+        if phase ~= "ready" or typeof(mapName) ~= "string" or player == nil then
+                return
+        end
+        if currentZoneName == nil or currentZoneName ~= mapName then
+                return -- confirmacion de una zona anterior: se ignora
+        end
+        zoneReadyPlayers[player] = true
+end)
 
 local function cleanUpMapObjects()
         -- Limpieza de entidades dinámicas
@@ -534,6 +557,9 @@ local function beginMatchLoop()
                                         hasStage2DamageStarted = false
                                         haveWentToReactorStage = {}
                                         local nextMapData = mapsModule.rollRandom(nextMapName)
+                                        -- [S69] nueva zona: se reinician las confirmaciones de los clientes
+                                        table.clear(zoneReadyPlayers)
+                                        currentZoneName = nextMapData and nextMapData.name or nil
                                         if not nextMapData then
                                                 -- [FIX FINAL ESCAPE] endRound exige isRoundActive=true; aqui ya valia false
                                                 -- desde el inicio de la transicion y el Game Over nunca se disparaba.
@@ -662,19 +688,55 @@ local function beginMatchLoop()
                                                         end
                                                 end
                                         end
+                                        -- [S69 · FINAL ESCAPE] Aviso de salto de zona, en dos fases por el mismo RemoteEvent:
+                                        --   (name, "prepare") AHORA, con todos ya anclados en el mapa nuevo. Cada cliente
+                                        --   cubre la pantalla (transición), congela el movimiento, recupera su HUD y su
+                                        --   cámara, cambia entorno/música, reproduce la intro del mapa NUEVO (nombre +
+                                        --   animación, la misma del inicio de ronda) y, cuando ya tiene el suelo bajo su
+                                        --   personaje, responde (name, "ready"). A TODOS los clientes: los espectadores
+                                        --   también cambian de zona y su cielo/música deben seguir al mapa nuevo.
+                                        --   Antes el aviso llegaba DESPUÉS de soltar el ancla y solo a los participantes:
+                                        --   ni el nombre del mapa ni la animación salían, y las barras de vida quedaban
+                                        --   ocultas (el cliente las esconde al cerrar el espectador y nadie las devolvía).
+                                        zoneChangedRemote:FireAllClients(nextMapData.name, "prepare")
                                         isRoundActive = true
                                         task.spawn(function()
                                                 -- [FIX FINAL ESCAPE] Ancla mas larga (antes 1s): con mapas grandes el cliente
                                                 -- aun no habia replicado el suelo al desanclar y el personaje se caia al vacio.
                                                 task.wait(2)
 
+                                                -- [S69] Espera activa: hasta 3 s más mientras algún participante no haya
+                                                -- confirmado ("ready") que ya tiene el mapa y el suelo. Tope para el que no
+                                                -- responda (muy lento, desconectado, cliente modificado).
+                                                local readyDeadline = os.clock() + 3
+                                                while os.clock() < readyDeadline do
+                                                        local waiting = false
+                                                        for _, p in ipairs(participants) do
+                                                                if p.Parent and p.Character and not zoneReadyPlayers[p] then
+                                                                        waiting = true
+                                                                        break
+                                                                end
+                                                        end
+                                                        if not waiting then break end
+                                                        task.wait(0.1)
+                                                end
+
                                                 local rescueCounts = {}
                                                 local deathY = math.max(workspace.FallenPartsDestroyHeight + 50, -100) + 20
 
                                                 -- [FIX] Raycast directo hacia abajo para asegurar que el suelo exista antes de desanclar
+                                                -- [S69] Tres arreglos de "el personaje no se posiciona bien":
+                                                --   · el rayo solo cuenta partes COLISIONABLES (RespectCanCollide): antes podía
+                                                --     aterrizar encima de un hitbox/decoración invisible y quedar flotando;
+                                                --   · llega 30 studs (antes 10): los spawns altos quedaban "sin suelo";
+                                                --   · conserva hacia dónde mira el personaje (CFrame.new(pos) lo giraba al eje Z).
+                                                local groundParams = RaycastParams.new()
+                                                groundParams.FilterType = Enum.RaycastFilterType.Exclude
+                                                groundParams.RespectCanCollide = true
+
                                                 local function placeOnGround(p)
                                                         local c = p.Character
-                                                        if not c then return end
+                                                        if not c or not c.Parent then return end
                                                         local hrp = c:FindFirstChild("HumanoidRootPart")
                                                         local hum = c:FindFirstChild("Humanoid")
                                                         if not hrp or not hum then return end
@@ -684,16 +746,20 @@ local function beginMatchLoop()
                                                         hum.Sit = false
                                                         hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 
-                                                        local rayParams = RaycastParams.new()
-                                                        rayParams.FilterType = Enum.RaycastFilterType.Exclude
-                                                        rayParams.FilterDescendantsInstances = {c}
-                                                        local hit = workspace:Raycast(hrp.Position, Vector3.new(0, -10, 0), rayParams)
+                                                        local look = hrp.CFrame.LookVector * Vector3.new(1, 0, 1)
+                                                        if look.Magnitude < 0.001 then
+                                                                look = Vector3.new(0, 0, -1)
+                                                        end
+                                                        local position = hrp.Position
+                                                        groundParams.FilterDescendantsInstances = {c}
+                                                        local hit = workspace:Raycast(position, Vector3.new(0, -30, 0), groundParams)
                                                         if hit then
                                                                 local hipHeight = hum.HipHeight > 0 and hum.HipHeight or 2
-                                                                hrp.CFrame = CFrame.new(hit.Position + Vector3.new(0, hipHeight + (hrp.Size.Y / 2) + 0.5, 0))
-                                                        else
-                                                                hrp.CFrame = hrp.CFrame + Vector3.new(0, 5, 0)
+                                                                position = hit.Position + Vector3.new(0, hipHeight + (hrp.Size.Y / 2) + 0.5, 0)
                                                         end
+                                                        -- sin suelo colisionable debajo: se queda donde el spawn lo puso
+                                                        -- (el vigilante de abajo lo rescata si de verdad cae)
+                                                        hrp.CFrame = CFrame.lookAt(position, position + look)
 
                                                         -- [FIX] Lo desanclamos ya seguro en el suelo
                                                         hrp.Anchored = false
@@ -705,14 +771,8 @@ local function beginMatchLoop()
                                                         end
                                                 end
 
-                                                -- [FIX FINAL ESCAPE] Aviso de salto de zona a cada cliente: refresca la musica
-                                                -- de la zona nueva, el entorno (cielo/ambience) y suelta la camara espectador.
-                                                -- Se dispara DESPUES de re-etiquetar para que el cliente ya sea 'in-game'.
-                                                for _, p in ipairs(participants) do
-                                                        if p.Parent then
-                                                                zoneChangedRemote:FireClient(p, nextMapData.name)
-                                                        end
-                                                end
+                                                -- [S69] El aviso a los clientes ya se envió como "prepare" antes de la espera;
+                                                -- aquí solo queda soltar a quien no respondió.
 
                                                 signal_RoundStarted:Fire(participants, { mapData = nextMapData })
                                                 amyMusicManager.onRoundStart()

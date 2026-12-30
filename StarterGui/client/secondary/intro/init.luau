@@ -1,12 +1,18 @@
---!strict
---@gameripper665
 --[[
     intro.Lua
     This module handles the animated introduction sequence that plays at the start
     of a round. It displays the map name, player counts, and animates character
     morphs running across the screen (intro anim).
-    
+
     [ I HATE THIS CODE, ITS SUPER UNORGANIZED. ]
+
+    [S69 · FINAL ESCAPE] The whole sequence now lives in module.playIntro(delay):
+    the selection-timer listener still calls it exactly as before (3 s after the
+    selection ends), and StarterGui/client/FinalEscapeFix.client.luau calls it
+    again on every zone jump of the Final Escape mode (map name + players + tips
+    + running morphs for the NEW zone). playIntro is re-entrant: it resets the
+    positions the previous play-through left, removes its dummies and ignores
+    the late steps of a play-through that was replaced by a newer one.
 ]]
 
 -- Top
@@ -53,7 +59,7 @@ function module.setIntroStuff()
     local ring1Controller = ring1.simulation.ring.controller
     local ring2 = tipsFrame.ring2
     local ring2Controller = ring2.simulation.ring.controller
-    
+
     -- tween infos
     local backgroundTweenInfo = TweenInfo.new(25, Enum.EasingStyle.Linear)
     local shortSlideTweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
@@ -61,11 +67,11 @@ function module.setIntroStuff()
     local longSlideTweenInfo = TweenInfo.new(0.75, Enum.EasingStyle.Linear)
     local dummyLongRunTweenInfo = TweenInfo.new(2.5, Enum.EasingStyle.Linear)
     local dummyShortRunTweenInfo = TweenInfo.new(1.75, Enum.EasingStyle.Linear)
-    
+
     -- animations
     local ring1Animation = dataStorage.createAnimation(74483348364935, ring1Controller)
     local ring2Animation = dataStorage.createAnimation(74483348364935, ring2Controller)
-    
+
     -- tweens
     local backgroundScrollTween = TweenService:Create(background, backgroundTweenInfo, { Position = UDim2.new(0, 0, 0, 0) })
     local mapNameIntroTween = TweenService:Create(mapNameLabel, shortSlideTweenInfo, { Position = UDim2.new(0.196, 0, 0.249, 0) })
@@ -82,6 +88,22 @@ function module.setIntroStuff()
     local enviromentOutroTween = TweenService:Create(enviromentFrame, shortSlideTweenInfo, { Position = enviromentFrame.Position })
     local tipsOutroTween = TweenService:Create(tipsFrame, mediumSlideTweenInfo, { Position = tipsFrame.Position })
 
+    -- [S69] hidden (rest) state of every element that moves, captured once, so a
+    -- second play-through starts exactly like the first one
+    local restPositions: { [GuiObject]: UDim2 } = {
+        [background] = background.Position,
+        [mapNameLabel] = mapNameLabel.Position,
+        [playersLabel] = playersLabel.Position,
+        [layer1] = layer1.Position,
+        [layer2] = layer2.Position,
+        [tipsFrame] = tipsFrame.Position,
+        [enviromentFrame] = enviromentFrame.Position,
+    }
+    local restBackgroundTransparency = background.ImageTransparency
+    local restSubBackgroundTransparency = background.background.ImageTransparency
+    local playToken = 0
+    local lastMapEnvFrame: GuiObject? = nil
+
     introFrame:GetPropertyChangedSignal("Visible"):Connect(function()
         if introFrame.Visible == true then
             stats:SetAttribute("canMove", false)
@@ -92,17 +114,35 @@ function module.setIntroStuff()
         end
     end)
 
-    selectionTimer:GetPropertyChangedSignal("Value"):Connect(function()
-        if selectionTimer.Value > 0 or not CollectionService:HasTag(character, "morphed") then
-            return
-        end
-
+    -- mapName: name of the map folder inside currentMap (what the title shows);
+    -- delaySeconds: how long to wait before the frame appears. Returns false when
+    -- there is no map to show.
+    function module.playIntro(delaySeconds: number?, mapName: string?): boolean
         local mapFolder = currentMap:FindFirstChildOfClass("Folder")
         if not mapFolder then
-            return
+            return false
+        end
+        local title: string = mapName or mapFolder.Name
+
+        playToken += 1
+        local myToken = playToken
+
+        -- [S69] reset everything the previous play-through may have left behind
+        for guiObject, restPosition in pairs(restPositions) do
+            guiObject.Position = restPosition
+        end
+        background.ImageTransparency = restBackgroundTransparency
+        background.background.ImageTransparency = restSubBackgroundTransparency
+        for _, child in ipairs(dummiesFrame:GetChildren()) do
+            if child.Name ~= "playerTemplate" and child.Name ~= "exeTemplate" then
+                child:Destroy()
+            end
+        end
+        if lastMapEnvFrame then
+            lastMapEnvFrame.Visible = false
+            lastMapEnvFrame = nil
         end
 
-        local mapName = mapFolder.Name
         backgroundScrollTween:Play()
         ring1Animation:Play(0, nil, 2)
         ring2Animation:Play(0, nil, 2)
@@ -112,7 +152,7 @@ function module.setIntroStuff()
             ring2.ImageColor3 = Color3.fromRGB(255, 0, 0)
         end
 
-        mapNameLabel.Text = string.upper(mapName)
+        mapNameLabel.Text = string.upper(title)
 
         if gamemodeSetting.Value == "teamVsTeam" then
             local localPlayerTeam = CollectionService:HasTag(character, "team1") and "team1" or (CollectionService:HasTag(character, "team2") and "team2")
@@ -127,22 +167,35 @@ function module.setIntroStuff()
             playersLabel.Text = #CollectionService:GetTagged("alive") .. " VS " .. #CollectionService:GetTagged("exe")
         end
 
-        task.delay(3, function()
+        task.delay(delaySeconds or 3, function()
+            if playToken ~= myToken then
+                return
+            end
+
             introFrame.Visible = true
-            
+
             task.wait(2)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             layer1IntroTween:Play()
             layer2IntroTween:Play()
-            
+
             task.wait(1)
+
+            if playToken ~= myToken then
+                return
+            end
 
             playersIntroTween:Play()
             enviromentFrame.Visible = true
-            
+
             -- [FIX] Usar FindFirstChild evita errores fatales si el mapa no tiene decoración configurada en la UI
-            local mapEnvFrame = enviromentFrame:FindFirstChild(mapName)
+            local mapEnvFrame = enviromentFrame:FindFirstChild(title)
             if mapEnvFrame then
+                lastMapEnvFrame = mapEnvFrame :: any
                 mapEnvFrame.Visible = true
 
                 for _, prop in pairs(mapEnvFrame:GetChildren()) do
@@ -157,12 +210,15 @@ function module.setIntroStuff()
 
                         if startPosition then
                             prop.Position = startPosition
-                            
+
                             local propTweenInfo = TweenInfo.new(math.random(5, 15) / 10, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
                             local enterTween = TweenService:Create(prop, propTweenInfo, { Position = originalPosition })
                             enterTween:Play()
 
                             task.delay(4, function()
+                                if playToken ~= myToken then
+                                    return
+                                end
                                 local exitTween = TweenService:Create(prop, propTweenInfo, { Position = startPosition })
                                 exitTween:Play()
                             end)
@@ -172,7 +228,11 @@ function module.setIntroStuff()
             end
 
             task.wait(0.3)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             local characterNames = dataStorage.requestAsset("characters", "names")
             for _, name in pairs(characterNames) do
                 if CollectionService:HasTag(character, name) then
@@ -181,11 +241,10 @@ function module.setIntroStuff()
                     break
                 end
             end
-            
+
             tipsIntroTween:Play()
 
             for _, playerCharacter in pairs(CollectionService:GetTagged("morphed")) do
-                print(playerCharacter)
                 for _, name in pairs(characterNames) do
                     if CollectionService:HasTag(playerCharacter, name) then
                         local playerTemplate = dummiesFrame.playerTemplate:Clone()
@@ -214,6 +273,9 @@ function module.setIntroStuff()
                         dataStorage.createAnimation(runAnimationId, dummyModel.controller):Play(0.1, nil, animationSpeed / runSpeed)
 
                         task.delay(delayTime, function()
+                            if playToken ~= myToken then
+                                return
+                            end
                             TweenService:Create(playerTemplate, tweenInfo, { Position = UDim2.new(1, 0, 0, 0) }):Play()
                         end)
                         break
@@ -222,36 +284,71 @@ function module.setIntroStuff()
             end
 
             task.wait(0.3)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             mapNameIntroTween:Play()
-            
+
             task.wait(4)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             tipsOutroTween:Play()
-            
+
             task.wait(0.2)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             enviromentOutroTween:Play()
-            
+
             task.wait(0.3)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             layer1OutroTween:Play()
             layer2OutroTween:Play()
-            
+
             task.wait(0.3)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             mapNameOutroTween:Play()
-            
+
             task.wait(0.2)
-            
+
+            if playToken ~= myToken then
+                return
+            end
+
             mainBackgroundOutroTween:Play()
             subBackgroundOutroTween:Play()
             playersOutroTween:Play()
         end)
 
-        task.delay(13, function()
-            introFrame.Visible = false
+        task.delay((delaySeconds or 3) + 10, function()
+            if playToken == myToken then
+                introFrame.Visible = false
+            end
         end)
+        return true
+    end
+
+    selectionTimer:GetPropertyChangedSignal("Value"):Connect(function()
+        if selectionTimer.Value > 0 or not CollectionService:HasTag(character, "morphed") then
+            return
+        end
+
+        module.playIntro(3)
     end)
 end
 

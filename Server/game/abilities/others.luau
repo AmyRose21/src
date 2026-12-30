@@ -3030,12 +3030,162 @@ function others.cancelSlash(player: Player): ()
 	cooldowns.createCooldown(player, "tailsdollSlashCooldown", cooldownNames[11])
 end
 
+-- [S69 · RISA DE KOLOSSOS RESTAURADA] =========================================
+-- El kit del cliente (abilityBasics/kolossos/laugh.luau, tecla Q) pide "laugh" desde
+-- siempre, pero el servidor NUNCA tuvo el handler (solo sobrevivia cancelLaugh):
+-- la risa no sonaba, el tag "laugh" no se ponía, los demás no veían la animación y el
+-- cooldown nunca arrancaba. Reconstrucción fiel al diseño del propio kit ("the server
+-- owns the emote -- it tags the character 'laugh'"):
+--   1) valida: EXE en partida, no muerto/incierto/agarrado/aturdido, sin risa en curso;
+--   2) pone el tag "laugh" (el kit lo espeja y lo suelta al quitarlo);
+--   3) suena para TODOS: el Sonido "laugh" del rig si existe (torso.torso.laugh),
+--      y si no se crea con el id de la risa de cada EXE (el mismo que usa la
+--      pantalla de selección al pasar de ronda);
+--   4) reproduce la animación desde el servidor (Animator) a la misma velocidad que
+--      el kit (1.15) para que los demás jugadores también la vean;
+--   5) al terminar (duración de la animación, o 4 s si no se conoce) suelta el tag y
+--      arranca el cooldown (8 s, cooldownNames[3]). cancelLaugh (2.ª pulsación,
+--      aturdimiento → ABILITY_TAGS_TO_CANCEL de stunning.luau) la corta antes.
+-- El eco del kit (tag quitado → FireServer "cancelLaugh") vuelve a crear el cooldown:
+-- createCooldown sobre uno existente solo actualiza el valor, así que es inofensivo.
+local LAUGH_SOUND_IDS: { [string]: string } = {
+	sonicexe = "rbxassetid://4809228552",
+	kolossos = "rbxassetid://4763265782",
+	tailsdoll = "rbxassetid://87477214022530",
+}
+local LAUGH_COOLDOWN_NAMES: { [string]: string } = {
+	sonicexe = "sonicExeLaughCooldown",
+	kolossos = "kolossosLaughCooldown",
+	tailsdoll = "tailsdollLaughCooldown",
+}
+local LAUGH_ANIMATION_ID = "rbxassetid://115823399223215" -- dataStorage abilityAnimations.sonicExeLaugh (el del kit)
+local LAUGH_ANIMATION_SPEED = 1.15 -- la misma velocidad con la que el kit la reproduce
+local LAUGH_DEFAULT_DURATION = 4 -- s, si la animación no reporta su longitud
+local laughTracks: { [Instance]: AnimationTrack } = {} -- risa en curso, lado servidor
+
+-- si alguien quita el tag por fuera (aturdimiento, muerte, limpieza de ronda), la
+-- animación del servidor también se detiene
+CollectionService:GetInstanceRemovedSignal("laugh"):Connect(function(laughingCharacter)
+	local track = laughTracks[laughingCharacter]
+	if track then
+		laughTracks[laughingCharacter] = nil
+		if track.IsPlaying then
+			pcall(function() track:Stop(0.2) end)
+		end
+	end
+end)
+
+function others.laugh(player: Player): ()
+	if not player or not player.Parent then
+		return
+	end
+
+	local character: any = player.Character
+	if not character or not character.Parent then
+		return
+	end
+
+	if not isStudio then
+		if not character:HasTag("exe") or not character:HasTag("in-game") then
+			return
+		end
+	end
+
+	if character:HasTag("dead") or character:HasTag("downed") or character:HasTag("stunned")
+		or character:HasTag("grabbed") or character:HasTag("ragdolled") then
+		return
+	end
+
+	local exeName = "sonicexe"
+	if character:HasTag("kolossos") then
+		exeName = "kolossos"
+	elseif character:HasTag("tailsdoll") then
+		exeName = "tailsdoll"
+	end
+	local cooldownName = LAUGH_COOLDOWN_NAMES[exeName]
+
+	-- una risa por vez; cancelLaugh es la vía para cortarla
+	if character:HasTag("laugh") then
+		return
+	end
+	if cooldowns.isOnCooldown(player, cooldownName) then
+		return
+	end
+
+	character:AddTag("laugh")
+
+	-- 3) sonido para todos (creación al vuelo solo si el rig no trae el suyo)
+	local createdSound: Sound? = nil
+	if not soundEffects.playSound(player, "laugh") then
+		createdSound = soundEffects.createSound(player, "laugh", {
+			soundId = LAUGH_SOUND_IDS[exeName] or LAUGH_SOUND_IDS.sonicexe,
+			volume = 1,
+		})
+		if createdSound then
+			Debris:AddItem(createdSound, 15) -- autolimpieza cuando la risa ha terminado de sonar
+			soundEffects.playSound(player, "laugh")
+		end
+	end
+
+	-- 4) animación replicada: la ven los demás jugadores
+	local track: AnimationTrack? = nil
+	pcall(function()
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+		if animator then
+			local animation = Instance.new("Animation")
+			animation.AnimationId = LAUGH_ANIMATION_ID
+			local loadedTrack = animator:LoadAnimation(animation)
+			loadedTrack:Play(0.2, 1, LAUGH_ANIMATION_SPEED)
+			track = loadedTrack
+		end
+	end)
+	if track then
+		laughTracks[character] = track
+	end
+
+	-- 5) duración = la de la animación (si el motor ya la conoce) o 4 s
+	local duration = LAUGH_DEFAULT_DURATION
+	if track then
+		local waited = 0
+		while track.Length <= 0 and waited < 1 do
+			task.wait(0.1)
+			waited += 0.1
+		end
+		if track.Length > 0 then
+			duration = math.clamp(track.Length / LAUGH_ANIMATION_SPEED, 0.5, 12)
+		end
+	end
+
+	task.delay(duration, function()
+		if laughTracks[character] == track then
+			laughTracks[character] = nil
+		end
+		if track and track.IsPlaying then
+			pcall(function() track:Stop(0.2) end)
+		end
+		if character and character.Parent and character:HasTag("laugh") then
+			character:RemoveTag("laugh")
+		end
+		-- el cooldown empieza cuando la risa termina (natural o cortada)
+		if player.Parent then
+			cooldowns.createCooldown(player, cooldownName, cooldownNames[3])
+		end
+	end)
+end
+
 function others.cancelLaugh(player: Player): ()
 	if not player or not player.Parent then
 		return
 	end
 
 	local character: any = player.Character
+	-- [S69] el kit hace eco con cancelLaugh justo después de que el servidor suelta el
+	-- tag (y también tras un respawn): sin personaje no hay nada que hacer (antes
+	-- esto erroraba con character nil)
+	if not character or not character.Parent then
+		return
+	end
 	if not isStudio then
 		if not character:HasTag("exe") then
 			return

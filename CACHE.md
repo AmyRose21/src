@@ -3,7 +3,14 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 65 — S65: BLOCK 1 REWRITE of the decompiled client, part 1 of 2 — twin-run verification harness built (OLD git HEAD vs NEW working tree, identical traces), ALL 33 ability files of Block 1 rewritten (framework + the sonicexe/kolossos/tailsdoll/amy kits) and verified by the main session: compile, luau-analyze, static EQUIVALENCE and byte-identical twin runs on the 4 kit units; the root/secondary modules (downed, revive, continue, mobileButtons, healthbars/*, secondary/*) of Block 1 are NOT rewritten yet — see §35 for the exact per-file status. Previous (Session 64 — S64: GER — "hay errores en el
+> Last updated: 2026-12-30 (Session 69 — S69: SIX OWNER TASKS on clean code — options hub locked to the
+> owner (only "Bajos Recursos" for normal players, server-side too), Final Escape zone jump rebuilt with a
+> prepare/ready protocol + the round intro on every zone, Kolossos laugh restored, selection list wraps
+> tails↔dante, and 7 behaviour-preserving performance/leak fixes (GER history recorder gate, cooldown
+> replication 1 write/s instead of 10, DoomWings scan, KingCrimson capture, dead "movement" packets,
+> healthbars HUD walk, kafFireworks coroutine leak). 12 test files / 480 checks green. TWO REPO SCRIPTS DO
+> NOT COMPILE (movementGuard ñ identifier, springHandler_HILLTOP extra `end`) — reported, not fixed. See
+> §39. Previous (Session 65 — S65: BLOCK 1 REWRITE of the decompiled client, part 1 of 2 — twin-run verification harness built (OLD git HEAD vs NEW working tree, identical traces), ALL 33 ability files of Block 1 rewritten (framework + the sonicexe/kolossos/tailsdoll/amy kits) and verified by the main session: compile, luau-analyze, static EQUIVALENCE and byte-identical twin runs on the 4 kit units; the root/secondary modules (downed, revive, continue, mobileButtons, healthbars/*, secondary/*) of Block 1 are NOT rewritten yet — see §35 for the exact per-file status. Previous (Session 64 — S64: GER — "hay errores en el
 > apartado de Ger el spindash" + "algunos ataques ignoran el estado inmune
 > de Ger". THREE root causes, all verified in code and reproduced by the
 > bench on the OLD tree (37 failures) and fixed (121/121 on the new one):
@@ -372,6 +379,7 @@ Root:
 - `mobileButtons.luau` [m] — mobile HUD button factory (icons from dataStorage).
 - `CharacterLoadoutGUI.client.luau` [c] — "Arsenal V5" loadout editor (key L),
   cloud keys `Loadout_<char>_<slot>`, casts via `_G.CastCustomLoadoutSpell`.
+  [S69: OWNER-ONLY — the script destroys itself for everybody else (§39)].
 - `SpellThiefGUI.client.luau` [c] — Spell Thief HUD (30 spells, V cast,
   `SpellThiefRemote`: CastStoredSpell/ApplyCustomCooldown).
 - `GrabClient.client.luau` [c] — owner-only trophy/grab menu (`GrabEvent`).
@@ -385,7 +393,8 @@ Root:
   stand lend/revoke + receiver cast (`StandShareRemote`, key V).
 - `TheWorldClient.client.luau` [c] — Za Warudo time stop (key U, `TheWorldRemote`).
 - `KingCrimson.client.luau` [c] — Epitaph/Time Erase with 2.5s ghost replay
-  (keys T/Y, `KingCrimsonAction`).
+  (keys T/Y, `KingCrimsonAction`). [S69: the per-frame pose capture only runs on
+  Amy Prime / owner clients (§39)].
 - `RequiemClient.client.luau` [c] — GER Return-to-Zero rewind (keys G/H/J,
   `RequiemAction`).
 - `AdminStickyChaosUI.client.luau` [c] — portal stand panel (key X,
@@ -402,7 +411,9 @@ Root:
 - `DiagnosticoEscudo.client.luau` [c] — temp shield diagnostic (was removed
   once; re-added by rollback — candidate for deletion).
 - `FinalEscapeFix.client.luau` [c] — client fixes for finalEscape zones
-  (`finalEscapeZone` remote, chase music/camera cleanup).
+  (`finalEscapeZone` remote, chase music/camera cleanup). [S69: v2.0 — handles the
+  `(name, "prepare")` zone jump: HUD/camera back, map environment, intro with the map
+  name, answers `(name, "ready")`; marker `[FINAL ESCAPE v2.0]` (§39)].
 - `StudioDefaultSettings.client.luau` [c] — Studio-only dev defaults.
 - `LowResourceMode.client.luau`, `AmyPrimeVisuals.client.luau` [c] —
   self-destroying stubs (moved into `Client/GUIHub`).
@@ -589,6 +600,8 @@ for EVERY rig + late parts; was R6-only once), `PlayerHammerSystem`, `remove unu
 ### 5.5 Client/ (14 files — StarterPlayerScripts)
 
 - `LocalScript.client.luau` [c] — **DoomWings procedural wing engine**
+  [S69: backup scan = top-level character models every 3 s + native recursive
+  FindFirstChild on other top-level containers every 15 s (§39)].
   (scans for "DoomWings"/"Doom" parts; Blender bone chains Bone..Bone.007;
   states Hover/Idle/Gliding/FlyingForward/Physics/Dead; flight detected via
   **tags `flying`/`gliding`** or attr `IsSuperForm`). [S54: it only registers
@@ -603,9 +616,10 @@ for EVERY rig + late parts; was R6-only once), `PlayerHammerSystem`, `remove unu
 - `antiDex.client.luau` + `antiDecompileIntegration.client.luau` [c] —
   anti-exploit pair (mutual watchdog; UGCValidationService spam trick).
 - `adminCmds.client.luau` [c] — hides admin chat commands by RankLevel.
-- `GUIHub.client.luau` [c] — **GUIHub v4.1** owner menu (options:
+- `GUIHub.client.luau` [c] — **GUIHub v5.1 · S69** (was v4.1) owner menu (options:
   martillo/loadout/camara/bajos/musica/skins/cara/diag; cloud keys
-  `GUIHub_*`, `LowResourceMode_Active`).
+  `GUIHub_*`, `LowResourceMode_Active`). [S69: `loadout` and `camara` are
+  `ownerSolo`; normal players only get `bajos`; log prefix `[GUIHub v5.1]` (§39)].
 - `Camara de OM.client.luau` [c] — **OM Cam v6 · S56** over-shoulder camera
   (toggle from `displayStats.<player>.settings.omCamera`; QoL fixes F1-F8;
   S51 still camera for `dante`, S56 height stabiliser — §22, §26.2).
@@ -762,7 +776,10 @@ evasionMeter → shieldHealth → temporalHealth → health. EXE iframe V2
 
 `modules/cooldowns.luau`: NumberValues in
 `ReplicatedStorage.displayPlayers.<player>.cooldowns` (replicates to all
-clients for UI). Global bypass attr `workspace.NoCd`.
+clients for UI). Global bypass attr `workspace.NoCd`. [S69: the exact time
+lives in the module (weak table); the Value is written only when `math.ceil`
+changes; `getPlrCooldowns`/`decreaseCooldown` are exact; new `setCooldown`
+(used by the GER rewind) (§39)].
 
 ## 7. REMOTE EVENT CATALOG (ReplicatedStorage.remotes unless noted)
 
@@ -4754,3 +4771,104 @@ separated three real groups from false positives (hand-written files using names
 2. Open debt: behaviour twin units (kits, bootstrap, selection, buttons) in `scripts/harness`; the mock still
    lacks a few members for `playerSounds/init` and the freeCam ContextActionModule.
 3. Outside the client: the Server tree is hand-written (not in scope); ask before touching Workspace scripts.
+
+## 39. SESSION 69 (2026-12-30) — S69: SIX OWNER TASKS (options hub lock · performance · selection wrap · Final Escape zone jump · Kolossos laugh)
+
+### 39.1 Scope (HEAD `849ac78`; the repo is now clean readable code — no decompiled leftovers)
+Owner's six tasks (Spanish, "que empiece la acción"), all mandatory golden rules applied (fetch first, zip
+= only modified files, CACHE + LEARNING in English inside the zip, 100% verification):
+1. Options hub: normal players keep ONLY "Bajos Recursos"; AmyRose keeps everything ("personalizar
+   habilidades y todo lo demás no estará disponible para jugadores normales").
+2. Performance ("tampoco podemos meternos en cosas tan delicadas porque se pueden romper mecánicas").
+3. Map report (Studio asset issues: duplicated decals, unions, dynamic lights, particles, unanchored parts,
+   transparency, duplicated sounds, 29 maps / 267,720 instances, StreamingEnabled=false) = context for 2.
+4. Character selection: pressing back at Tails jumps to Dante and vice versa.
+5. Final Escape mode: character not placed well, start screen glitches, no map name / "da da da" animation.
+6. Restore Kolossos's laugh.
+
+### 39.2 Per-file status — the S69 zip contains EXACTLY the 17 code files below (rows 1–15; row 8 = three files) + CACHE.md + LEARNING.md = 19 files
+| # | File | Change | Marker (Studio Output) | Test (checks) |
+|---|------|--------|------------------------|---------------|
+| 1 | `Client/GUIHub.client.luau` | v5.1: `loadout` ("Habilidades") and `camara` ("Cámara") are `ownerSolo = true`; only `bajos` stays public | `[GUIHub v5.1]` | `guihub_v51` (172) |
+| 2 | `StarterGui/client/CharacterLoadoutGUI.client.luau` | owner gate at the top (Name/DisplayName AmyRose_Dm0/AmyRose/Amy or UserId 9052988857); non-owners: existing GUI destroyed + `script:Destroy()` | `[LOADOUT V5.1]` | `loadout_gate` (12) |
+| 3 | `Server/game/misc/DevGUIConfigStore.server.luau` | server side of the lock: `Loadout_*` cloud keys are saved/returned/mirrored ONLY for the owner (`puedeUsarLoadouts`); everything else still sanitized for all | — | `configstore_loadout` (26) |
+| 4 | `StarterGui/client/selection/init.luau` | `setSelectionCharacter` wraps: index < 1 → last (dante), > length → first (tails); both arrows visible when the list has > 1 entry | — | `selection_ring` (28) |
+| 5 | `Server/game/rounds.luau` | Final Escape zone jump: `(mapName, "prepare")` fired to ALL clients right after anchoring (before the 2 s wait); `(mapName, "ready")` confirmations per participant (max 3 s extra wait); `placeOnGround`: `RespectCanCollide`, 30-stud ray, keeps the spawn facing; `cleanupThreads` skips the running thread | — | `final_escape_zone` (82) |
+| 6 | `StarterGui/client/FinalEscapeFix.client.luau` | v2.0 (`--!nonstrict`): on "prepare" → white transition, movement frozen, spectate/selection hidden, abilities/timer/healthbars shown again, camera `Custom` on own Humanoid, environment + `mapName_selection` music of the NEW map, `intro.playIntro(0, mapName)`, then "ready" once a collidable floor is under the HRP (30 studs); movement restored 1 s after the intro ends (safety 16 s) | `[FINAL ESCAPE v2.0]` | `final_escape_zone` |
+| 7 | `StarterGui/client/secondary/intro/init.luau` | whole intro sequence moved into `module.playIntro(delaySeconds, mapName)` (re-entrant: token guard, rest positions reset, previous dummies destroyed, last env frame hidden); the `selectionTimer` listener still calls `playIntro(3)` | — | `final_escape_zone` |
+| 8 | `Server/game/abilities/others.luau` (+ `abilities/init.luau`, `Server/game/stunning.luau`) | `others.laugh(player)` rebuilt: EXE in-game, not dead/downed/stunned/grabbed/ragdolled/laughing/on cooldown → tag `laugh` → sound per EXE (`LAUGH_SOUND_IDS`: sonicexe 4809228552, kolossos 4763265782, tailsdoll 87477214022530) → server Animator track 115823399223215 at 1.15× → tag removed at the end → cooldown per EXE (`LAUGH_COOLDOWN_NAMES`, index 3 of `cooldownNames`); dispatcher key `laugh`; `"laugh"` added to `ABILITY_TAGS_TO_CANCEL` (a stun cuts the laugh); `cancelLaugh` nil-safe | — | `kolossos_laugh` (44) |
+| 9 | `Server/game/misc/StandPowers.luau` | PERF: the GER full-rewind recorder (whole Workspace scan at 10 Hz) only runs while somebody GER-capable is present (owner / `GlobalAmyPrime` / char `IsAmyPrime` / `HasStand == "GER"`); history discarded when nobody is; `snapshotCooldowns` asks the cooldowns module for the EXACT time; `restoreCooldowns` uses `mod.setCooldown` (direct `.Value` write only as fallback) | — | `standpowers_history` (30) |
+| 10 | `Server/modules/cooldowns.luau` | PERF: exact remaining time lives in a weak table; the replicated `NumberValue.Value` is written only when `math.ceil` changes (≈1 write/s instead of 10); `getPlrCooldowns`/`decreaseCooldown` use the exact time; external `.Value` writes are adopted; NEW `setCooldown(player, name, value)` | — | `cooldowns_replication` (43) |
+| 11 | `Client/LocalScript.client.luau` | PERF (DoomWings engine): backup scan no longer walks every instance of the Workspace every 3 s — top-level Models with a Humanoid every 3 s, other top-level Folders/Models with the native recursive `FindFirstChild` every 15 s; `DescendantAdded` path unchanged | — | `wings_scan` (12) |
+| 12 | `StarterGui/client/KingCrimson.client.luau` | PERF: the per-frame pose capture of every other player only runs on clients that can use the prediction (`GlobalAmyPrime` / char `IsAmyPrime`); keeps running while Epitaph / Time Erase is active or clones are alive | — | `kingcrimson_capture` (9) |
+| 13 | `StarterGui/client/default.luau` | PERF: `local ENVIAR_POSICION_POR_REMOTE = false` — the ~33 msg/s "movement" packets are not sent any more (the server listener `Server/game/misc/movement.server.luau` accepts only a `Vector3` and has discarded every `CFrame` since the first commit); flip to `true` to send again | — | `perf_static` (12) |
+| 14 | `StarterGui/client/healthbars/healthbarShortcuts.luau` | PERF: the "downed" tint loop iterates `background:GetChildren()` (the old filter already required `descendant.Parent == background`) instead of `healthbarsHud:GetDescendants()` | — | `perf_static` |
+| 15 | `Server/game/mapMechanics/kafFireworks.server.luau` | LEAK: the fireworks coroutine ends when the map leaves the Workspace (`maps.cleanup` destroys it); before, one infinite coroutine per round on "kind and fair" and all of them fired again at t=80 over a destroyed map; delayed firework skips a destroyed part | — | `kaf_fireworks` (10) |
+| 16 | `CACHE.md` | this section + file-map lines updated | — | — |
+| 17 | `LEARNING.md` | "SESSION 69" section (harness facts, API check, mistakes) | — | — |
+Run everything: `scripts/run_all_s69.sh` (12 test files, 480 checks, all green on the new code; each test
+was also run against the HEAD file and fails there at the expected assertions).
+
+### 39.3 Root causes found (code-verified) and how they were fixed
+- **Final Escape zone jump** (task 5): (a) the round intro (map name + players + tips + running dummies) was
+  triggered ONLY by `selectionTimer` reaching 0, so a zone change never played it; (b) after the spectate HUD
+  closes, the client hides the healthbars and nobody showed them again (the server had also set them false);
+  (c) placement relied on a fixed 2 s + 2 s wait, a raycast that ignored `CanCollide` (landed on invisible
+  hitboxes) and `CFrame.new(pos)` (lost the spawn rotation, 10-stud ray); (d) spectators received no zone
+  event. Fixed with the prepare/ready protocol (`ReplicatedStorage.finalEscapeZone`: `(name, "prepare")` →
+  clients get ready → `(name, "ready")`), the client intro, the placement fixes and the broadcast to everyone.
+- **Kolossos laugh** (task 6): the server never had a `laugh` handler (only `cancelLaugh` existed since the
+  initial commit; the dispatcher had no `laugh` key) → rebuilt in `others.laugh`.
+- **Movement remote**: client sends `hrp.CFrame`, server accepts only `Vector3` → every packet dropped since
+  the first commit; remote characters are replicated by the engine, so nothing visible depended on it.
+- **Cooldown replication**: the client only shows `math.ceil(Value)` (abilities/shortcuts.luau), but the
+  server wrote the Value 10×/s → replicated to every client each time.
+
+### 39.4 Verification (rule 6)
+- Compile: every modified file passes `luau-compile`; a whole-repo scan (414 files) found exactly TWO files
+  that do not compile as they are in the repo (see 39.5) — none of them is in the zip.
+- Analyzer: `scripts/analyze_diff.py` (HEAD vs working copy per file): no new diagnostics except the
+  expected "Unknown global/type" of the Roblox API (the CLI has no Roblox definitions).
+- Tests: 12 S69 test files in `scripts/tests/` (see table), run by `scripts/run_all_s69.sh`; each one fails
+  on the HEAD version of its file at the exact assertions of the change (e.g. cooldowns: 51 Value writes vs 5;
+  wings: 1212 `GetChildren` on the map vs 0; KingCrimson: 30 captures vs 0; fireworks: coroutine never ends).
+- Old regression tests (`scripts/tests_s55/`): `variant_gui` 479, `variant_resize` 54, `gui_integration`
+  26/1, `smoke_grabclient` 7/1, `dante_animator` 78/10, `dante_wingbeat_flow` 35/3, `guihub` 161/4 (the
+  v5.0 expectations of the old test; superseded by `guihub_v51`) — the failures are IDENTICAL at HEAD on
+  files this session did not touch (stale S55 expectations).
+- NOT verified: real in-game behaviour (no Studio here) — see 39.6 checklist.
+
+### 39.5 Findings NOT fixed (owner decides)
+- **`Server/game/misc/movementGuard.server.luau` DOES NOT COMPILE**: identifier `señuelo` (with ñ, 11 uses,
+  lines 446–460, honeypots section) since commit `246c5f4` (2026-12-22). In Roblox the whole anticheat script
+  is dead (syntax error). Fix = rename to `senuelo`. WARNING: fixing it turns the guardian ON with
+  `MODO = "corregir"` (line 64) — if you only want logs first, set `MODO = "observar"`.
+- **`Server/game/springHandler_HILLTOP.server.luau` DOES NOT COMPILE**: one extra `end` in
+  `setupAllSprings` (line ~121). Springs of every map are handled client-side
+  (`StarterGui/client/secondary/objects.luau`, instances named "spring"), so the server handler is a dead
+  leftover: fixing it would ADD a second server-side bounce on HILL TOP. Recommend deleting it.
+- **Movement smoothing feature is dead** (see 39.3): the client tween of remote characters in `default.luau`
+  never runs. To bring it back: make `movement.server.luau` accept a CFrame (validate `position.Position`
+  against the HRP) and set `ENVIAR_POSICION_POR_REMOTE = true` in `default.luau` — then remote characters
+  are anchored and tweened by the clients (big visible change, test with 2 players).
+- Studio-side performance (cannot be fixed from scripts; from the owner's Studio report):
+  `Workspace.StreamingEnabled = false` (TD client code reads map folders with WaitForChild/FindFirstChild —
+  enabling streaming needs its own project), duplicated decals (NOT PERFECT V2: 43,866 decals / 14 unique),
+  CSG unions, dynamic lights (YCR 1,477), particle emitters, unanchored parts, transparency layers,
+  duplicated sounds — map ASSET work in Studio.
+- Server-driven per-frame visuals (`mapMechanics/notPerfectAnimations.server.luau`,
+  `EmeraldPulseEffect.server.luau:31-51`): should move to the client; bigger change, not done.
+- `hazardWatchdog.server.luau` `GetPartsInPart` without a filter, `decoyAI.luau` one raycast per survivor per
+  tick, `movementGuard`/`RequiemSystem` per-Heartbeat loops: audited, cost small or mechanic-risk → untouched.
+- `Instance:GetDescendants(arr)` (reuse table) does NOT exist in the Roblox API (docs checked) — never use it.
+
+### 39.6 Next steps (resume here)
+1. Owner: install the S69 zip (17 files + CACHE + LEARNING), then test in game: (a) a normal player sees only
+   "Bajos Recursos" in the options hub and has no loadout editor (Output: `[GUIHub v5.1]`, `[LOADOUT V5.1]`);
+   the owner sees everything; (b) selection wraps tails ↔ dante with both arrows visible; (c) Final Escape:
+   every zone jump shows the white transition, the map name + intro, the HUD/healthbars come back, nobody
+   falls through the floor (Output: `[FINAL ESCAPE v2.0]`); (d) Kolossos Q = laugh with sound + animation +
+   cooldown, a stun cuts it; (e) cooldown numbers on the slots count down exactly as before (5,4,3,2,1);
+   (f) Amy Prime: Epitaph/Time Erase prediction and GER rewind of cooldowns still work.
+2. Decide on the two broken scripts (39.5) — one-line fixes, not included on purpose.
+3. Optional: revive the movement smoothing (39.5) only if wanted.

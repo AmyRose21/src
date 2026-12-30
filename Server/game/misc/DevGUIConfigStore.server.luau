@@ -31,6 +31,22 @@ getFunc.Parent = remotes
 local EXE_FIJO_CHARS = {
         tailsdoll = true,
 }
+
+-- [S69 · SOLO DUEÑA] "Personalizar habilidades" dejo de ser publico: la dueña
+-- (AmyRose) decidio removerlo de las jugadoras normales. Las claves
+-- "Loadout_<personaje>_Slot<N>" (habilidades personalizadas equipadas):
+--   · SOLO se entregan al cliente de la dueña (GetGUIConfigs devuelve una copia
+--     sin ellas al resto → las habilidades de las demas vuelven a "Nativa");
+--   · SOLO la dueña puede guardarlas (SaveGUIConfig las ignora del resto);
+--   · SOLO se espejan como atributos para la dueña → el gate de casteo de
+--     spellThief (esHabilidadEquipada) ya nunca las ve en una jugadora normal.
+-- La nube de las jugadoras normales NO se borra: si un dia se re-habilita la
+-- funcion, sus loadouts viejos siguen ahi. Unico criterio: UserId de la dueña
+-- (roblox.com/users/9052988857), igual que en el GUIHub. Marca: [LOADOUT V5.1]
+local LOADOUT_OWNER_USERIDS: { [number]: boolean } = { [9052988857] = true }
+local function puedeUsarLoadouts(player: Player): boolean
+        return LOADOUT_OWNER_USERIDS[player.UserId] == true
+end
 local function sanitizeLoadoutValue(key: string, value: any): any
         if value == nil then return nil end
         local charName = string.match(key, "^Loadout_([%w]+)_Slot%d+$")
@@ -44,15 +60,20 @@ end
 -- Player. El servidor (spellThief) valida con ellos qué habilidades
 -- personalizadas puede castear cada jugador, sin leer el DataStore.
 local function mirrorLoadoutAttributes(player: Player, data: { [string]: any })
+        local esDuenya = puedeUsarLoadouts(player)
         for key, value in pairs(data) do
-                if string.sub(key, 1, 8) == "Loadout_" then
+                if type(key) == "string" and string.sub(key, 1, 8) == "Loadout_" then
                         local safeValue = sanitizeLoadoutValue(key, value)
                         if safeValue ~= value then
                                 data[key] = safeValue -- auto-corrige la caché/nube heredada
                         end
-                        pcall(function()
-                                player:SetAttribute(key, safeValue)
-                        end)
+                        -- [S69] el espejo como atributo (lo lee el gate de spellThief) SOLO
+                        -- para la dueña: una jugadora normal nunca carga atributos de loadout
+                        if esDuenya then
+                                pcall(function()
+                                        player:SetAttribute(key, safeValue)
+                                end)
+                        end
                 end
         end
 end
@@ -93,11 +114,19 @@ end)
 -- Escuchar cuando un Script Local quiere guardar un dato
 saveEvent.OnServerEvent:Connect(function(player, key: string, value: any)
         if playerCache[player] then
+                if type(key) ~= "string" then
+                        return -- [S69] clave invalida: no rompe el handler ni guarda basura
+                end
                 -- [ARSENAL V3 · PROHIBICIÓN EXE] Sanear ANTES de guardar: un
                 -- cliente modificado no puede meter habilidades custom en las
                 -- ranuras de un EXE (Tails Doll). El gate de casteo de
                 -- spellThief queda como segunda capa de defensa.
                 if string.sub(key, 1, 8) == "Loadout_" then
+                        -- [S69] solo la dueña guarda loadouts; el resto ni se guarda
+                        -- ni se espeja (el cliente del resto ya no recibe estas claves)
+                        if not puedeUsarLoadouts(player) then
+                                return
+                        end
                         value = sanitizeLoadoutValue(key, value)
                         pcall(function()
                                 player:SetAttribute(key, value)
@@ -113,5 +142,18 @@ getFunc.OnServerInvoke = function(player)
         while not playerCache[player] and player.Parent do
                 task.wait(0.1)
         end
-        return playerCache[player] or {}
+        local data = playerCache[player] or {}
+        if puedeUsarLoadouts(player) then
+                return data
+        end
+        -- [S69] copia SIN las claves Loadout_* para las jugadoras normales.
+        -- Ojo: es una copia — la cache (y por tanto la nube) de la jugadora no
+        -- se toca, y los demas sistemas siguen leyendo playerCache[player].
+        local visible: { [string]: any } = {}
+        for key, value in pairs(data) do
+                if type(key) ~= "string" or string.sub(key, 1, 8) ~= "Loadout_" then
+                        visible[key] = value
+                end
+        end
+        return visible
 end

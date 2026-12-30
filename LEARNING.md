@@ -3,7 +3,9 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 65) (Session 64 — S64: GER — the EXE's spindash
+> Last updated: 2026-12-30 (Session 69 — six owner tasks on clean code: options hub lock, Final
+> Escape zone jump, Kolossos laugh, selection wrap, 7 performance/leak fixes; 480 checks green;
+> two repo scripts found not compiling. Earlier (Session 65) (Session 64 — S64: GER — the EXE's spindash
 > was invisible to GER (the `spindash` tag was listed by every detector but
 > set by nobody; `spindashBoost` is a CLIENT instance) and GER's immunity
 > were two shared tags that ~15 systems strip, with a damage engine that only
@@ -1876,3 +1878,58 @@
 - Identical copies (anim.client x2, Footstep x2) are rewritten once and `cmp`-checked; keep it that way.
 - Stubs with "Decompiling is disabled" have no source: report them, never invent code for them.
 - The sandbox drops `~/.local/share/luau` between turns; agents reinstalled it twice. Keep a note in the guide.
+
+## SESSION 69 — S69 (2026-12-30): six owner tasks on the clean repo — what was learned
+- **Verify every API assumption against the docs before using it.** I was sure `Instance:GetDescendants(reuseTable)`
+  existed; the official reference shows `GetDescendants()` with no parameters. Caught before the patch was
+  written; written into CACHE §39.5 so nobody "optimizes" with it later.
+- **Compile the WHOLE repo, not only the files you touch.** A 414-file `luau-compile` loop (space-safe:
+  `git ls-files -z` + `read -d ''`; a plain `for f in $(git ls-files)` splits names with spaces and gives
+  36 false failures) found two scripts that have never been able to run: `movementGuard.server.luau`
+  (identifier `señuelo` — Luau identifiers are ASCII) and `springHandler_HILLTOP.server.luau` (extra `end`).
+  Fixing them would ACTIVATE dead behaviour (the anticheat in "corregir" mode, a second server bounce on the
+  springs), so they were reported with the exact fix and left out of the zip. Lesson: a syntax fix is not
+  "behaviour-preserving" when the broken script is a whole feature.
+- **A whole-tree compile is cheap, an analyzer diff is cheap, a test that fails on HEAD is the proof.** Every
+  S69 test was run twice (new code green, HEAD file red at the exact assertion). `scripts/analyze_diff.py`
+  diffs luau-analyze output per file (the CLI has no Roblox defs → filter "Unknown global/type"; the plain
+  formatter is `file:line:col-col: (W0) Kind: msg`, not `(line,col)`).
+- **When a value is replicated for display only, check what the consumer actually shows.** The cooldown
+  NumberValue was written 10×/s while every client shows `math.ceil(Value)`: writing only when the ceil changes
+  is invisible. But the SERVER readers (`getPlrCooldowns`, Amy's aura `decreaseCooldown(…, 0.03)`, the GER
+  rewind) need the exact time → keep it in a module table, adopt external `.Value` writes, and add an explicit
+  `setCooldown` for the one external writer. Two traps found by reasoning, both covered by tests: a re-trigger
+  whose duration equals the last written Value (must set the state explicitly) and a restore equal to the last
+  shown Value (must go through the module).
+- **Gate expensive "feature" work on the feature's own precondition.** The GER recorder scanned the whole
+  Workspace at 10 Hz on every server; only the owner / Amy Prime / a lent GER stand can rewind → record only
+  then, discard the history when nobody can (never let a later rewind jump to a stale snapshot).
+- **Float noise breaks "analytical" tests at integer boundaries** (3.0000000000000004 → ceil 4): compare the
+  new implementation side by side with a REPLICA of the old loop on the same mock clock instead of a formula.
+- **Dead remote found by reading both ends:** the client sent `hrp.CFrame` 33×/s on "movement" while the server
+  handler (since the first commit) accepts only `Vector3` → every packet dropped, nothing visible depended on
+  it. Behaviour-preserving fix = stop sending behind a constant + report how to revive the feature.
+- Harness (S55 mock) facts learned this session, all reusable:
+  - `Mock.runScript`/`require` use `loadstring`; loaded chunks get the CLI's NATIVE builtins: `typeof(instance)`
+    returns "table" (a chunk-level `typeof` override is not seen; prepend a `typeof` shim to the module source
+    when it asserts `typeof(player) == "Instance"`) and the `coroutine` table is read-only. To give a loaded
+    chunk a scheduler-aware `coroutine.wrap`: `setfenv(fn, setmetatable({ coroutine = mine }, { __index =
+    getfenv(loadstring("return 1")) }))` inside a wrapper of `loadstring` (needed for `coroutine.wrap(function()
+    ... task.wait ... end)()` loops, which otherwise hang at the first wait).
+  - The mock's LocalPlayer is **AmyRose_Dm0 / 9052988857** (the owner): rename + change UserId before testing
+    "normal player" behaviour.
+  - `Signal:Fire` runs handlers inline and `setParent` fires `DescendantAdded` only for the linked instance
+    (not its subtree): wrap `Signal.Connect` to run handlers in coroutines when they yield, and build late
+    subtrees in-tree when testing DescendantAdded.
+  - An `__index` override that calls `inst:IsA(...)` recurses forever (C stack overflow): compare `k` and
+    `inst.ClassName` first. `Mock.step` runs RenderStepped every frame: add `tick`, `CFrame.Angles`,
+    `CFrame:VectorToObjectSpace` and rawset `Transform` when a per-frame loop must survive.
+  - `GetDescendants` costs nothing to count: wrap `Mock.InstanceAPI.GetDescendants/GetChildren/FindFirstChild`
+    to measure scans; the mock's recursive `FindFirstChild` walks `__children` (no GetChildren calls), which is
+    exactly how to prove "the map was not walked".
+- Patching: `scripts/patch.py` takes the file RELATIVE TO THE REPO (`Server/...`, not `repo/Server/...`);
+  write patch files with explicit `\t` (tab files) or 8 spaces (rounds.luau) after `cat -A`; the Read tool
+  still renders 8 spaces as a tab.
+- Process: the owner asked for six things at once with "careful, mechanics can break" on the performance one.
+  What worked: behaviour-preserving changes only (each provable by a test that is red on HEAD), a full report
+  of the audited-but-untouched items, and NO silent activation of dead scripts.

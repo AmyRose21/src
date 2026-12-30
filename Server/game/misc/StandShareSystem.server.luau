@@ -139,6 +139,7 @@ local function RevokeStandLocal(player: Player)
 	if player.Character then
 		player.Character:SetAttribute("SharedStand", nil)
 		player.Character:SetAttribute("GER_Active", nil)
+		StandPowers.clearGerShield(player.Character) -- [S64 · GER] quita SU marca y solo SUS tags
 		player.Character:RemoveTag("invincibility")
 		player.Character:RemoveTag("iframes")
 	end
@@ -225,6 +226,7 @@ RunService.Heartbeat:Connect(function()
 	if not hrp then return end
 
 	for _, exe in ipairs(CollectionService:GetTagged("exe")) do
+		if exe == char then continue end -- [S64 · GER] nunca contra la propia dueña (estado residual)
 		if exe:HasTag("dead") or exe:HasTag("stunned") then continue end
 		local exeHrp = exe:FindFirstChild("HumanoidRootPart")
 		if not exeHrp then continue end
@@ -241,9 +243,10 @@ RunService.Heartbeat:Connect(function()
 			end
 
 			if isAggressive then
+				-- [S64] el dano reflejado se lee ANTES de quitar los tags del ataque
+				local reflectedDamage = StandPowers.counterDamage(exe)
 				char:SetAttribute("GER_Active", nil)
-				char:RemoveTag("invincibility")
-				char:RemoveTag("iframes")
+				StandPowers.clearGerShield(char) -- [S64 · GER] la ventana termina: fuera SU escudo
 
 				local exePlayer = Players:GetPlayerFromCharacter(exe)
 				if exePlayer then
@@ -293,7 +296,7 @@ RunService.Heartbeat:Connect(function()
 					StandPowers.rewind(StandPowers.getOption("RewindSeconds"))
 				end
 				if exePlayer then
-					StandPowers.requiemStun(exePlayer, char, StandPowers.counterDamage(exe))
+					StandPowers.requiemStun(exePlayer, char, reflectedDamage)
 				end
 
 				local sfx = Instance.new("Sound", hrp)
@@ -692,8 +695,10 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 			
 		elseif myStand == "GER" then
 			char:SetAttribute("GER_Active", true)
-			char:AddTag("invincibility")
-			char:AddTag("iframes")
+			-- [S64 · GER] escudo con marca propia + guardián de tags (antes los
+			-- tags se ponían una vez y cualquier habilidad que los quitara dejaba
+			-- a la dueña expuesta durante los 15 s)
+			StandPowers.applyGerShield(char)
 			
 			local sfx = Instance.new("Sound", char.PrimaryPart)
 			sfx.SoundId = "rbxassetid://86154244646195"
@@ -707,8 +712,7 @@ standRemote.OnServerEvent:Connect(function(player: Player, action: string, arg1:
 				if char and char.Parent then
 					if char:GetAttribute("GER_Active") then
 						char:SetAttribute("GER_Active", nil)
-						char:RemoveTag("invincibility")
-						char:RemoveTag("iframes")
+						StandPowers.clearGerShield(char) -- [S64 · GER]
 					end
 				end
 			end)

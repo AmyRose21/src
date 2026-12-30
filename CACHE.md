@@ -3,7 +3,35 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 63 — S63: THE ROUND ENDED at the
+> Last updated: 2026-12-30 (Session 64 — S64: GER — "hay errores en el
+> apartado de Ger el spindash" + "algunos ataques ignoran el estado inmune
+> de Ger". THREE root causes, all verified in code and reproduced by the
+> bench on the OLD tree (37 failures) and fixed (121/121 on the new one):
+> (1) the EXE's spindash was INVISIBLE to GER — the detectors list a
+> `spindash` tag that nobody ever set and look for a `spindashBoost` object
+> that the CLIENT creates (never replicates) → no Return to Zero; fixed by
+> a server-side `spindash` tag in `others.spindash` (removed on every end
+> path) + the counter now ends the server-side spindash (`others.cancelSpindash`);
+> (2) GER's immunity was two shared tags (`iframes`/`invincibility`) set ONCE,
+> and ~15 TD systems remove those tags unconditionally when their own window
+> ends (amyBoost 20 s, hammer spin, hitReg's 7 s hit window, downed, KC, the
+> stand cleanup...) → Amy exposed while the server still believed GER was on;
+> AND the damage engine (`stunning.ApplyStun/ApplyDamage/Ragdoll`) only
+> honoured those tags on EXEs. FIX: a dedicated `GERShield` attribute +
+> tag guardian (`StandPowers.applyGerShield / clearGerShield / isGerShielded`,
+> both GER paths use it) + the engine gates every entry point on it (system
+> stuns, self-stuns, "Requiem" and "AdminChaos" still pass) + hitReg and the
+> 4 direct-damage gates of others.luau read it; (3) lifecycle: GER state
+> survived the round (no tags on the new character; the owner could be
+> rewound by her own stale GER when she was the EXE), a respawn lost the
+> shield, a protected target was never honoured by the engine. Now: round
+> start/end reset GER and tell the client, respawn re-applies, a leaving
+> target falls back to Amy, never against the owner, 2.5 s per-EXE
+> auto-cooldown (manual trigger bypasses it), the invisible-EXE branch no
+> longer hangs on the non-existent `game.others`, the reflected damage is
+> read BEFORE the attack tags are stripped (spindash = 20). Also answered:
+> recoding the whole decompiled TD client is possible but not advisable as
+> one shot — see §34.8. See §34. Previous (Session 63 — S63: THE ROUND ENDED at the
 > illusion's 0 — the owner was right: the round system. `rounds.luau`'s
 > absolute check (health ≤ 0 AND blood ≤ 0 → dead tag + round end) forgot
 > that a FRESH survivor's blood value is 0 (morphs.server creates blood = 0;
@@ -4214,3 +4242,219 @@ round, and the character never "respawns" out of the erase.
   isDowned/isDead are never set; the revive/finish prompts need the real
   `downed` tag, which is never given; the round needs health 0 AND blood 0
   and now also ignores the illusion.
+## 34. SESSION 64 (2026-12-30) — S64: GER — THE SPINDASH + "ATTACKS IGNORE GER'S IMMUNE STATE"
+
+### 34.1 The owner's report (Spanish) and what it meant
+
+"Hay errores en el apartado de Ger el spindash y creo que algunos ataques
+ignoran el estado Inmune de Ger y le hacen daño a Amy aún a pesar de tener
+Ger activada y protegiéndola." Two complaints: (a) GER misbehaves against the
+EXE's spindash, (b) with GER active some attacks still damage Amy (or the
+player she protects). Golden rules reconfirmed in the same message.
+
+### 34.2 Investigation (what GER is made of — verified lines at HEAD `6671702`)
+
+- Two GER paths share one detector. **Prime path** `RequiemSystem.server.luau`
+  (Amy Prime's own GER: G toggle, H manual Return to Zero, J menu, protected
+  target). **Shared path** `StandShareSystem.server.luau` (the "GER" stand
+  lent through the registry: 15 s window, `GER_Active`, one-shot counter).
+  Both decide "aggressive EXE" with `AGGRESSIVE_TAGS = {canHit, charging,
+  spindash, slashing, flying, pushing, grabbing, canGrab, canGrabPunch,
+  ChargeChokeActive, chokeGrabbing}` PLUS a physics check for
+  `spindashBoost/chargeBoost/slashBoost/pushBoost/attackBoost` inside the EXE's
+  HumanoidRootPart, 25 studs around the protected character.
+- **The spindash never reaches the server.** `StarterGui/client/abilities/
+  abilityBasics/sonicexe/spindash.luau` creates the `spindashBoost`
+  LinearVelocity in a LocalScript (client-only instance: the server's
+  `FindFirstChild("spindashBoost")` is always nil), and NO script ever set the
+  `spindash` tag (`grep AddTag("spindash")` → 0 hits in the whole repo; the
+  tag was listed by GER, by `beingChased` and by `stunning.ABILITY_TAGS_TO_CANCEL`
+  — all dead entries). The only server trace of a spindash is
+  `others.spindash` (`isSpindashing[player]`, hitbox `CanTouch`). So a
+  spindashing EXE was "aggressive" only if a previous M1 had left `canHit`
+  (2 s) on him. The engine even lists `spindashBoost` in `PHYSICS_TO_DESTROY`
+  — it never finds it either.
+- **Immunity = two shared tags.** Both paths did `char:AddTag("iframes");
+  char:AddTag("invincibility")` ONCE and removed them on end. But those tags
+  are the TD's generic i-frame tags and MANY systems remove them
+  unconditionally when their own window ends: `amy.luau` amyBoost (20 s,
+  659-660), `cancelAmyBoost`, hammer spin end (843), counter (992), throw
+  (1176-1177), ...; `hitReg.server.luau` 637-668 (the 7 s hit window);
+  `downed.server.luau` 505-543; `revives.luau` 157-175; `KingCrimsonServer`
+  53-54; `StandShareSystem` 90-91/142-143/245-246/710-711; `others.luau`
+  2800-2801; sonic/rouge/shadow/knuckles/blaze/cream/metalsonic/thief
+  abilities (their own windows). Any of them leaves Amy unprotected while the
+  server still has `requiemActive = true`.
+- **The engine only protects EXEs.** `stunning.ApplyStun` / `ApplyDamage` /
+  `Ragdoll` check real i-frames through `exeHasRealIframes` (requires the
+  `exe` tag). A survivor with the tags is protected ONLY where each ability
+  handler checks the tags itself (hitReg 695 melee, others.luau spindash 729,
+  chargeChoke 983, trap 2360, Kolossos charge 2635, decoyAI). Every
+  `ApplyStun`/`ApplyDamage` call from an EXE ability lands on her.
+- **Lifecycle holes (Prime path).** `requiemActive` survived the round
+  (roundEnded only cleared the history); the new character never got the tags
+  (and the client kept `isAutoActive = true`); with the owner as EXE in the
+  next round the loop would rewind HER (dist 0, `canHit`); a respawn lost the
+  shield; the protected target was only a tag holder; `sparedPlayer` was an
+  undefined global (dead code); `ExecuteReturnToZero` was a global function;
+  `require(gameFolder:WaitForChild("others"))` pointed at a module that does
+  not exist (`Server/game/others.luau` is absent — the real one is
+  `game/abilities/others.luau`) → the invisible-EXE branch hung forever.
+- Counter loop: `exeHistory[player] = nil` after a rewind, but the history
+  re-records 0.1 s later; an EXE still tagged aggressive could be re-anchored
+  and re-stunned every 0.1 s.
+- Reflected damage was computed AFTER stripping the attack tags → always the
+  15 minimum.
+
+### 34.3 The S64 fix (7 code files, no new instances)
+
+- **`Server/game/misc/StandPowers.luau`** (1121 lines) — new GER shield API:
+  - `GER_SHIELD_ATTRIBUTE = "GERShield"` (834).
+  - `isGerShielded(entity)` (850): attribute on the character (Player or
+    Model) and the character still in the DataModel.
+  - `applyGerShield(entity)` (877): sets the attribute, adds `iframes` +
+    `invincibility` (so client hitboxes keep filtering her) remembering which
+    ones GER OWNS, and starts the **guardian**: a `GetInstanceRemovedSignal`
+    listener per tag that re-adds the tag in the same instant another system
+    removes it; a `character.AncestryChanged` listener disconnects everything
+    when the character leaves the DataModel. Calling it again on the same
+    character does not duplicate guardians.
+  - `clearGerShield(entity)` (905): disconnects the guardian first, clears
+    the attribute and removes ONLY the tags GER added (a tag another ability
+    had before GER stays).
+  - `EXE_ATTACK_DAMAGE.spindash = 20` (781) so the counter reflects the
+    spindash instead of the 15 minimum.
+- **`Server/game/stunning.luau`** (1481): `gerShieldBlocks(character,
+  sourceChar, attackKey)` (423, exported as `stun.GerShieldBlocks` 438).
+  Gates `ApplyStun` (854, reason `"ger"`), `ApplyDamage` (1146, numeric
+  amounts use the synthetic key `"Damage"`), `Ragdoll` (1432). Pass through:
+  system stuns (no source and no key — ability endlag), self-inflicted stuns
+  (source == own character), `"Requiem"` (time rewind), `"AdminChaos"`.
+  The blocked attacker hears the same "miss" cue as the EXE i-frames.
+- **`Server/game/abilities/others.luau`** (3126): `others.spindash` adds the
+  server tag `spindash` (661); `endSonicSpindash` (217) and the no-HRP early
+  return (675) remove it — every end path (stun, cancel, block, counter) goes
+  through one of them. The four direct-damage gates read `GERShield` too:
+  spindash Touched 744, chargeChoke 998, Tails Doll trap scan 2377, Kolossos
+  charge 2652. Side effect (intended by the original lists): `beingChased`
+  now also treats a spindashing EXE as aggressive.
+- **`Server/game/misc/hitReg.server.luau`** (696): the melee gate also reads
+  `GERShield`.
+- **`Server/game/misc/RequiemSystem.server.luau`** (344, Prime GER):
+  `others()` loader (53: `game.abilities.others`, fallback `game.others`,
+  cached); `isProtectable` (64: not exe/minion); `currentProtectedChar` (70:
+  the chosen target or Amy Prime); `notifyOwner` (78: `UpdateStatus` to the
+  client); `refreshShield` (85: moves/clears the shield through the API);
+  `resetRequiem` (109: on roundEnded AND roundStarted — history, cooldowns,
+  `requiemActive = false`, shield cleared, client told OFF);
+  `CharacterAdded` hooks re-apply the shield on a respawn (116-140);
+  `executeReturnToZero(player, manual?)` (142): never against the owner, 2.5 s
+  per-EXE cooldown for the AUTOMATIC defense (the manual trigger bypasses
+  it), reflected damage read BEFORE stripping the tags, the server-side
+  spindash ended through `others.cancelSpindash` when the `spindash` tag was
+  present, the invisible branch uses the fixed loader; the Heartbeat loop
+  (238) and the remote handler (285) as before minus the dead `sparedPlayer`
+  global; `SetProtected` validates the argument (a present Player whose
+  character is protectable, or "Revoke"); `PlayerRemoving` (328): a leaving
+  target moves the shield to Amy Prime, a leaving owner clears everything.
+- **`Server/game/misc/StandShareSystem.server.luau`** (954, shared GER):
+  activation 701 → `applyGerShield`; window end 715 and consumed counter 249 →
+  `clearGerShield`; `RevokeStandLocal` 142 clears the shield too; the counter
+  loop skips `exe == char` (229); reflected damage read before the strip (247).
+- **`StarterGui/client/RequiemClient.client.luau`** (423): nil-safe
+  `LocalPlayer.Character` on `PlayRewind` (could error during a respawn).
+
+### 34.4 What the owner will see (behaviour)
+
+- Spindash: a spindashing EXE entering the 25-stud radius of the protected
+  character triggers the Return to Zero (rewind, 1 s anchor, 6 s stun, 20
+  reflected damage, and the match rewind only with the shared stand or the
+  manual trigger, as in S60). The EXE's spindash ends on the server; the
+  client cancels the ability when the stun lands.
+- Immunity: with GER on, nothing from an attacker damages, stuns, knocks down
+  or grabs the protected character — not even after Amy uses her own
+  abilities (boost, spin, counter) or after a hit window would have ended.
+  The "miss" cue plays on the attacker side like a dodge.
+- Round flow: GER turns OFF at the end/start of every round (the panel and the
+  highlight follow). Respawn inside a round keeps it. A protected player who
+  leaves hands the shield to Amy Prime.
+- Still passing on purpose: ability endlag (system stuns), Amy's own
+  self-stuns, the Requiem counter key, the admin Sticky Chaos.
+
+### 34.5 Verification (rule 6)
+
+- `luau-compile` OK on the 7 files. `luau-analyze` normalized diff vs HEAD:
+  only "Unknown type 'Model'/'Player'/'RBXScriptConnection'" notes (Roblox
+  types the CLI does not know; the files already had 21-270 of them) and the
+  expected disappearance of `ImportUnused 'stunning'` in RequiemSystem.
+- **NEW bench** `scripts/s64_harness/` (workspace, not in the zip, not for
+  Studio): a Roblox mock for the official Luau CLI 0.680 (`mock.luau`: virtual
+  clock scheduler with `task.*`, signals, Instance tree with tags/attributes/
+  events, data types, services; `world.luau`: the REAL Studio layout
+  `ServerScriptService.game.{stunning,abilities.others,abilities.amy,misc.*,
+  modules.cooldowns}` + mock modules for replication/soundEffects/gui/rounds/
+  AmyMusicManager/dataStorage; `build.py` embeds the real sources into one
+  bundle because the CLI cannot read files; `tests_s64.luau`).
+- `tests_s64.luau` = **121 checks on the REAL sources** (stunning,
+  StandPowers, cooldowns, tortureState, others, amy, hitReg, RequiemSystem,
+  StandShareSystem): A shield API (guardian, ownership, clear, destroy); B
+  engine gates + what still passes + S59 EXE i-frames unchanged; C the real
+  `amy.amyBoost` 20 s window no longer strips GER; D Prime GER through the
+  real remotes + real hitReg melee; D2 spindash tag + Return to Zero +
+  reflected 20 + no re-trigger loop; D3 respawn, protected target, round
+  reset, owner never rewound, ManualRequiem, invisible branch; E shared GER
+  window/counter through `StandShareRemote:UseStand`; F static checks; G
+  regressions (anti-stun window, KC phantom, The World, cooldowns).
+  Result: **121/121** on the new tree. **Proof run on the untouched HEAD
+  (`git worktree`): 46 pass / 37 fail** — exactly the reported bugs (no
+  spindash detection, tags stay stripped, Bob damaged while protected,
+  owner rewound by her own GER, respawn without shield...).
+- Not testable here: the real client cancel of the spindash when the stun
+  lands (the EXE's LocalScript runs only in Studio), the real look/sound of
+  the blocked hits, Deferred vs Immediate signal timing of the guardian (the
+  engine gate covers the gap either way).
+
+### 34.6 Studio checklist (owner)
+
+1. Replace the 7 files (guide `GUIA_INSTALACION_S64.md`). No new instances.
+2. As Amy Prime with GER ON (G): let the EXE spindash at you → Return to Zero,
+   EXE rewound + stunned, your bar untouched.
+3. Use Amy's boost / hammer spin / counter with GER ON → after their windows
+   end you still cannot be damaged (an EXE hit shows "miss").
+4. Protect another player (J menu) → that player is immune; if they leave,
+   you become immune.
+5. End a round with GER ON → GER is OFF next round (press G again).
+
+### 34.7 Assumptions / decisions for the owner
+
+- GER now resets at every round start/end (before: the state survived
+  broken). If you prefer it to persist across rounds, say so — it is one line.
+- The automatic counter has a 2.5 s per-EXE cooldown (anti-loop); the manual
+  H trigger ignores it.
+- With GER ON, Amy's recoil self-stun when the EXE blocks her counter is also
+  blocked (the engine cannot tell it from an external stun). Zero damage
+  either way.
+- Map hazards keep their own rules (they already check the generic tags,
+  which the guardian keeps in place).
+
+### 34.8 Answer to "can all the decompiled TD client code be rewritten into readable code?"
+
+Yes, technically — but not as one blind shot. Facts (machine-counted this
+session): 414 `.luau` files / 108,310 lines; **125 files (30%) carry a
+decompile header** (`-- Saved by UniversalSynSaveInstance`, `v0/v1/...`
+locals, `--[[ Line: N ]]` markers) = **21,575 lines (19%)**, concentrated in
+`StarterGui/client` (110 files: abilities 63, indicators 12, secondary 13,
+animator 6, selection 2...), `Workspace` (11) and `ReplicatedStorage` (4);
+5 of them are 2-line stubs (`Decompiling is disabled`, source lost). The
+Server tree (164 files) and `Client/` (11) are already hand-written. A
+faithful rewrite means: rename locals by ROLE (the
+`DICCIONARIO` comments some files already carry), rebuild control flow the
+decompiler flattened, and keep every remote message, attribute and tag name
+byte-identical, because server and client must agree. The safe path is
+incremental: one system at a time (start with the files touched most often —
+the stand clients, then `abilities/shortcuts.luau`), each rewrite shipped with
+a bench like the S64 one that runs the OLD and the NEW file against the same
+checks, and the owner testing in Studio before the next. A single "rewrite
+everything" pass would be unverifiable here (no Studio) and one wrong remote
+name breaks a whole ability. Recommendation: do it system by system on
+request; the harness built this session is the safety net for it.

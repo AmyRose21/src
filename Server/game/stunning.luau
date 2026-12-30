@@ -409,6 +409,34 @@ local function playExeWhiffCue(character: Model)
 	if whiffSound then whiffSound:Play() end
 end
 
+-- [S64 · GER] ESCUDO DE GOLD EXPERIENCE REQUIEM. StandPowers.applyGerShield
+-- marca al protegido con el atributo "GERShield" (ademas de los tags de
+-- siempre). ANTES el motor solo respetaba los i-frames de los EXEs: cualquier
+-- habilidad de un EXE que llamara a ApplyStun/ApplyDamage contra Amy le hacía
+-- dano aunque GER estuviera activo. AHORA el escudo se respeta aqui para
+-- CUALQUIER objetivo: no entra dano, ni stun, ni knockback, ni derribo.
+-- Pasan igual que en los EXEs: los stuns de sistema/admin (sin atacante ni
+-- clave, o "AdminChaos"), la clave "Requiem" (es un rebobinado del tiempo) y
+-- lo que el propio personaje se hace a si mismo (source = el mismo personaje:
+-- endlag de sus habilidades).
+local GER_SHIELD_ATTRIBUTE = "GERShield"
+local function gerShieldBlocks(character: Model, sourceChar: Model?, attackKey: string?): boolean
+	if character:GetAttribute(GER_SHIELD_ATTRIBUTE) ~= true then
+		return false
+	end
+	if sourceChar == nil and attackKey == nil then
+		return false
+	end
+	if attackKey == "AdminChaos" or attackKey == "Requiem" then
+		return false
+	end
+	if sourceChar ~= nil and sourceChar == character then
+		return false
+	end
+	return true
+end
+stun.GerShieldBlocks = gerShieldBlocks
+
 -- [EXE-IFRAME V3 · S59] Puerta PÚBLICA para las habilidades y el melee
 -- (hitReg): ¿este golpe debe pasar de largo sobre el EXE? Ahora SOLO lo
 -- bloquean los I-FRAMES REALES (tags): true = el llamador se salta TODO su
@@ -822,6 +850,11 @@ function stun.ApplyStun(
 		playExeWhiffCue(character)
 		return false, "iframe"
 	end
+	-- [S64 · GER] escudo de Gold Experience Requiem (supervivientes incluidos)
+	if gerShieldBlocks(character, iframeSourceChar, iframeAttackKey) then
+		playExeWhiffCue(character)
+		return false, "ger"
+	end
 	local antiStunWindow = exeIframeBlocksStun(character, iframeSourceChar, iframeAttackKey)
 	local damageLanded = false
 
@@ -1105,6 +1138,16 @@ function stun.ApplyDamage(
 		return shown ~= false, "phantom"
 	end
 
+	-- [S64 · GER] escudo de Requiem: el dano puro tampoco entra (con clave o
+	-- numerico; "AdminChaos" y "Requiem" siguen pasando como en ApplyStun).
+	local gerDamageKey = type(damageKeyOrValue) == "string" and damageKeyOrValue
+		or (type(damageKeyOrValue) == "table" and type(damageKeyOrValue.key) == "string" and damageKeyOrValue.key)
+		or "Damage"
+	if gerShieldBlocks(character, nil, gerDamageKey) then
+		playExeWhiffCue(character)
+		return false, "ger"
+	end
+
 	-- [EXE-IFRAME V3 · S59] El daño puro (torretas, zapper, embestida de Metal)
 	-- ENTRA durante el anti-aturdimiento: esa ventana solo bloquea stuns.
 	-- Lo unico que lo detiene son los i-frames REALES del EXE.
@@ -1384,6 +1427,9 @@ function stun.Ragdoll(targetEntity: Player | Model, duration: number)
 	-- reales (V3, inmunidad total) tampoco se lo llevan.
 	if (isExeWithIframe(character) and character:GetAttribute(EXE_IFRAME_STATE_ATTRIBUTE))
 		or exeHasRealIframes(character) or character:HasTag("KCPhantom") then -- [S60] fantasma de KC
+		return
+	end
+	if gerShieldBlocks(character, nil, "Ragdoll") then -- [S64] escudo de GER
 		return
 	end
 	if character:HasTag("ragdolled") then return end

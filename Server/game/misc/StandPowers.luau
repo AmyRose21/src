@@ -774,8 +774,11 @@ function StandPowers.getCounterDamage(wouldBeDamage: number?): number
 end
 
 -- Dano "que iba a infligir" el ataque en curso del EXE (para el reflejo).
+-- [S64] "spindash" es el tag servidor que others.spindash pone ahora (antes el
+-- unico rastro del spindash, "spindashBoost", lo creaba el cliente y el
+-- servidor nunca lo veia).
 local EXE_ATTACK_DAMAGE = {
-	spindashBoost = 20, chargeBoost = 20, slashBoost = 20, pushBoost = 20, attackBoost = 20,
+	spindash = 20, spindashBoost = 20, chargeBoost = 20, slashBoost = 20, pushBoost = 20, attackBoost = 20,
 	grabbing = 25, canGrab = 25, canGrabPunch = 25, chokeGrabbing = 25, ChargeChokeActive = 25,
 }
 function StandPowers.exeAttackDamage(exeChar: Model?): number
@@ -803,6 +806,117 @@ end
 -- panel) + stun que ignora anti-aturdimiento e i-frames + (opcional) retroceso.
 function StandPowers.counterDamage(exeChar: Model?): number
 	return StandPowers.getCounterDamage(StandPowers.exeAttackDamage(exeChar))
+end
+
+-- ===========================================================================
+-- 4b · GER — ESCUDO DE INMUNIDAD [S64 · "hay ataques que ignoran el estado
+--      inmune de GER y le hacen dano a Amy"]
+-- ===========================================================================
+-- ANTES: GER ponía los tags "iframes" + "invincibility" UNA vez sobre el
+-- personaje y nada más. Esos tags son compartidos por ~15 sistemas del TD que
+-- los QUITAN sin condición cuando termina su propia ventana (amyBoost a los
+-- 20 s, el giro del martillo, la ventana de golpe de hitReg a los 7 s,
+-- downed, revives, King Crimson, la limpieza del propio stand...). Cualquiera
+-- de ellos dejaba a Amy sin protección mientras el servidor seguía creyendo
+-- que GER estaba activo. Además el motor de daño (stunning.ApplyStun) solo
+-- respetaba esos tags en los EXEs, nunca en supervivientes.
+-- AHORA:
+--   · Atributo `GERShield` = true sobre el personaje (marca propia de GER,
+--     nada más la toca) + los dos tags de siempre (para que las hitboxes de
+--     los clientes sigan filtrando a Amy).
+--   · Guardián: mientras el escudo está activo, si OTRO sistema quita uno de
+--     los tags, GER lo vuelve a poner en el mismo instante.
+--   · El motor de daño (stunning) lee el atributo y no deja entrar daño, stun
+--     ni derribo de nadie (salvo stuns de sistema/admin y lo que Amy se haga
+--     a sí misma); hitReg y los golpes directos de others.luau también lo leen.
+--   · Al quitar el escudo solo se retiran los tags que GER puso (si otra
+--     habilidad los tenía antes, se respetan).
+StandPowers.GER_SHIELD_ATTRIBUTE = "GERShield"
+
+local gerShields = setmetatable({}, { __mode = "k" }) -- [Model] = { ownedIf, ownedInv, conns }
+
+local function gerCharacterOf(entity: any): Model?
+	if typeof(entity) == "Instance" then
+		if entity:IsA("Player") then
+			return entity.Character
+		elseif entity:IsA("Model") then
+			return entity
+		end
+	end
+	return nil
+end
+
+-- ¿Este personaje (o el de este jugador) tiene el escudo de GER activo?
+function StandPowers.isGerShielded(entity: any): boolean
+	local character = gerCharacterOf(entity)
+	return character ~= nil and character.Parent ~= nil and character:GetAttribute(StandPowers.GER_SHIELD_ATTRIBUTE) == true
+end
+
+local function disconnectShield(shield)
+	for _, c in ipairs(shield.conns) do
+		if c.Connected then c:Disconnect() end
+	end
+	table.clear(shield.conns)
+end
+
+local function watchTag(character: Model, shield, tagName: string, ownsTag: () -> boolean)
+	local conn = CollectionService:GetInstanceRemovedSignal(tagName):Connect(function(inst)
+		if inst ~= character or gerShields[character] ~= shield then return end
+		if not ownsTag() then return end
+		-- Otro sistema quitó el tag de GER: vuelve a estar en el mismo instante.
+		if character.Parent and not character:HasTag(tagName) then
+			character:AddTag(tagName)
+		end
+	end)
+	table.insert(shield.conns, conn)
+end
+
+-- Activa el escudo de GER sobre un personaje (o el personaje de un jugador).
+-- Llamarlo de nuevo sobre el mismo personaje no crea guardas duplicadas.
+-- Devuelve el personaje protegido (nil si no hay personaje).
+function StandPowers.applyGerShield(entity: any): Model?
+	local character = gerCharacterOf(entity)
+	if not character or not character.Parent then return nil end
+	local shield = gerShields[character]
+	if not shield then
+		shield = {
+			ownedIf = not character:HasTag("iframes"),
+			ownedInv = not character:HasTag("invincibility"),
+			conns = {},
+		}
+		gerShields[character] = shield
+		watchTag(character, shield, "iframes", function() return shield.ownedIf end)
+		watchTag(character, shield, "invincibility", function() return shield.ownedInv end)
+		table.insert(shield.conns, character.AncestryChanged:Connect(function(_, parent)
+			if parent == nil and gerShields[character] == shield then
+				disconnectShield(shield)
+				gerShields[character] = nil
+			end
+		end))
+	end
+	character:SetAttribute(StandPowers.GER_SHIELD_ATTRIBUTE, true)
+	if shield.ownedIf and not character:HasTag("iframes") then character:AddTag("iframes") end
+	if shield.ownedInv and not character:HasTag("invincibility") then character:AddTag("invincibility") end
+	return character
+end
+
+-- Quita el escudo de GER: apaga el guardián, borra la marca y retira SOLO los
+-- tags que GER puso. Si otro sistema los tenía antes de activar GER, se quedan.
+function StandPowers.clearGerShield(entity: any)
+	local character = gerCharacterOf(entity)
+	if not character then return end
+	local shield = gerShields[character]
+	if shield then
+		disconnectShield(shield)
+		gerShields[character] = nil
+	end
+	if character.Parent then
+		character:SetAttribute(StandPowers.GER_SHIELD_ATTRIBUTE, nil)
+		if shield then
+			if shield.ownedIf and character:HasTag("iframes") then character:RemoveTag("iframes") end
+			if shield.ownedInv and character:HasTag("invincibility") then character:RemoveTag("invincibility") end
+		end
+	end
 end
 
 -- Historial de la partida para el retroceso completo -------------------------

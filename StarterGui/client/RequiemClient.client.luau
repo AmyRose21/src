@@ -419,7 +419,9 @@ requiemRemote.OnClientEvent:Connect(function(action, arg1, arg2)
 		local exePlayer = arg1
 		if exePlayer and exePlayer.Character then
 			createAnimeClones(exePlayer)
-			if LocalPlayer == exePlayer or LocalPlayer.Character:GetAttribute("IsAmyPrime") then
+			-- [S64] Character puede ser nil un instante al reaparecer: guardia
+			local myChar = LocalPlayer.Character
+			if LocalPlayer == exePlayer or (myChar and myChar:GetAttribute("IsAmyPrime")) then
 				centerText.Visible = true
 				centerText.TextTransparency = 0
 				TweenService:Create(centerText, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {TextSize = 80}):Play()

@@ -692,7 +692,8 @@ local function executeHit(playerWhoHit: Player, hitObject: Model, clientDistance
 	if attackerChar:HasTag("kolossos") then weaponRange = 17
 	elseif attackerChar:HasTag("tailsdoll") then weaponRange = 15 end
 
-	if targetChar:HasTag("iframes") or targetChar:HasTag("invincibility") then return end
+	if targetChar:HasTag("iframes") or targetChar:HasTag("invincibility")
+		or targetChar:GetAttribute("GERShield") == true then return end -- [S64 · GER] escudo de Requiem (por si otro sistema le quitó los tags)
 	if targetChar:HasTag("downed") or targetChar:HasTag("dead") then return end
 	if attackerChar:HasTag("stunned") then return end
 

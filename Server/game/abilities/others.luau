@@ -212,6 +212,11 @@ local function endSonicSpindash(player: Player) -- // Force end it ?
 
 	setCharacterPartsTransparency(character, 0, nil)
 
+	-- [S64 · GER] el spindash terminó: fuera el tag de agresividad
+	if character:HasTag("spindash") then
+		character:RemoveTag("spindash")
+	end
+
 	local spindashData = isSpindashing[player]
 	if spindashData.connection then
 		spindashData.connection:Disconnect()
@@ -647,6 +652,14 @@ function others.spindash(player: Player): ()
 
 	spindashHitbox.CanTouch = true
 	isSpindashing[player] = { connection = nil, hitPlayers = {} }
+	-- [S64 · GER] Tag SERVIDOR del spindash. La detección de "EXE agresivo" de
+	-- Gold Experience Requiem (RequiemSystem / StandShareSystem) y la música de
+	-- persecución (beingChased) ya lo listaban, pero nadie lo ponía: el único
+	-- rastro del spindash ("spindashBoost") lo crea el cliente y el servidor
+	-- nunca lo ve. Sin este tag el spindash era invisible para GER.
+	if not character:HasTag("spindash") then
+		character:AddTag("spindash")
+	end
 
 	local attackerHrp = character:FindFirstChild("HumanoidRootPart")
 	if not attackerHrp then
@@ -659,6 +672,7 @@ function others.spindash(player: Player): ()
 		end
 
 		setCharacterPartsTransparency(character, 0, nil)
+		if character:HasTag("spindash") then character:RemoveTag("spindash") end -- [S64 · GER]
 		isSpindashing[player] = nil
 		return
 	end
@@ -726,7 +740,8 @@ function others.spindash(player: Player): ()
 			return
 		end
 
-		if targetCharacter:HasTag('iframes') or targetCharacter:HasTag("invincibility") then
+		if targetCharacter:HasTag('iframes') or targetCharacter:HasTag("invincibility")
+			or targetCharacter:GetAttribute("GERShield") == true then -- [S64 · GER] escudo de Requiem
 			return
         end
 		
@@ -980,7 +995,7 @@ function others.chargeChoke(player: Player): ()
             
             if targetChar and targetChar ~= character and not targetChar:HasTag("exe") and targetChar:FindFirstChild("Humanoid") then
                 
-                if targetChar:HasTag("invincibility") or targetChar:HasTag("iframes") then return end
+                if targetChar:HasTag("invincibility") or targetChar:HasTag("iframes") or targetChar:GetAttribute("GERShield") == true then return end -- [S64 · GER] escudo de Requiem
                 
                 if targetChar:GetAttribute("EpitaphActive") then
                     soundEffects.createSound(player, "miss", { soundId = "rbxassetid://4612375233" }):Play()
@@ -2358,7 +2373,8 @@ function others.trap(player: Player): ()
 					and not scanCharacter:HasTag("downed")
 					and not scanCharacter:HasTag("dead")
 					and not scanCharacter:HasTag("iframes")
-					and not scanCharacter:HasTag("invincibility") then
+					and not scanCharacter:HasTag("invincibility")
+					and scanCharacter:GetAttribute("GERShield") ~= true then -- [S64 · GER] escudo de Requiem
 
 					local scanDisplayer = displayPlayers:FindFirstChild(scanPlayer.Name)
 					local healthValue = scanDisplayer and scanDisplayer:FindFirstChild("health")
@@ -2632,7 +2648,8 @@ function others.charge(player: Player): ()
 			end
 		end
 
-		if targetCharacter:HasTag('iframes') or targetCharacter:HasTag("invincibility") then
+		if targetCharacter:HasTag('iframes') or targetCharacter:HasTag("invincibility")
+			or targetCharacter:GetAttribute("GERShield") == true then -- [S64 · GER] escudo de Requiem
 			return
 		end
 		

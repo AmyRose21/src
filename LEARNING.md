@@ -3,7 +3,25 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 63 — S63: the round ended at the
+> Last updated: 2026-12-30 (Session 64 — S64: GER — the EXE's spindash
+> was invisible to GER (the `spindash` tag was listed by every detector but
+> set by nobody; `spindashBoost` is a CLIENT instance) and GER's immunity
+> were two shared tags that ~15 systems strip, with a damage engine that only
+> protected EXEs → Amy damaged "with GER active". Fix: server `spindash`
+> tag + the counter ends the server-side spindash; a dedicated `GERShield`
+> attribute with a tag guardian (`StandPowers.applyGerShield/clearGerShield`)
+> enforced centrally in `stunning` (+ hitReg + the 4 direct gates of
+> others.luau); GER lifecycle (round reset, respawn, protected target,
+> never against the owner, anti-loop cooldown, fixed `game.abilities.others`
+> path). New lessons: a protection made of SHARED tags is stripped by every
+> other system's cleanup — give it its own marker and enforce it in the
+> central engine; for every tag/object a detector lists, grep the WRITER and
+> remember client-created instances never reach the server; per-character
+> state must be re-applied on respawn or reset per round; never let a
+> protection system act on its own owner; build the bench so it FAILS on the
+> old tree (37 failures) before trusting its green (121/121). Also the
+> honest answer on recoding the decompiled client (125 files / 21,575 lines,
+> incrementally). Previous (Session 63 — S63: the round ended at the
 > illusion's 0: the round-end check (health ≤ 0 AND blood ≤ 0 → dead tag +
 > round over) forgot that a fresh survivor's blood STARTS at 0, so the fake
 > bar ended the round and really killed Amy (her respawn). One condition now
@@ -1674,3 +1692,78 @@
   of the shared value can see them.
 - Files touched: `Server/game/rounds.luau` (+the guard), `GUIA_INSTALACION_S63.md`
   (NEW), `CACHE.md` (header, §33), this file.
+
+## Session 64 — S64: GER — the spindash was invisible + the immunity was made of shared tags
+
+- **RESULT** (CACHE §34): 7 code files, no new instances. `others.spindash`
+  now sets a SERVER tag `spindash` (the detectors listed it, nobody wrote it)
+  and GER's counter ends the server-side spindash; GER's immunity is a
+  dedicated `GERShield` attribute with a tag guardian
+  (`StandPowers.applyGerShield / clearGerShield / isGerShielded`) enforced
+  in `stunning.ApplyStun / ApplyDamage / Ragdoll`, in `hitReg` and in the four
+  direct-damage gates of `others.luau`; the Prime GER handles respawn,
+  protected target, round reset, its own owner (never a target) and a 2.5 s
+  anti-loop cooldown; the `game.abilities.others` path replaces a
+  `WaitForChild("others")` that hung the invisible-EXE branch forever.
+- **THE LESSON — A PROTECTION MADE OF SHARED TAGS IS NOT A PROTECTION**: GER
+  expressed "immune" with `iframes` + `invincibility`, the same tags every
+  other ability uses — and each of those abilities removes them when its own
+  window ends. One `amyBoost` (20 s) and Amy was exposed with the server still
+  believing GER was on. LESSON: when a state must survive other systems'
+  cleanups, give it its OWN marker (an attribute nobody else touches), keep a
+  guardian that restores the shared signals others rely on, and enforce the
+  marker where the damage actually happens — not in each caller.
+- **THE LESSON — THE ENGINE ONLY PROTECTED ONE CLASS OF TARGETS**: the
+  central i-frame gate in `stunning` was EXE-only; for survivors the
+  protection lived scattered in ~6 handlers, so every EXE ability that called
+  `ApplyStun` directly went through. LESSON: when a rule is "X is immune",
+  the gate belongs in the central engine for ALL targets; per-ability checks
+  are defense in depth, never the only line.
+- **THE LESSON — A DETECTOR CAN DEPEND ON SOMETHING THAT NEVER EXISTS**: three
+  systems listed a `spindash` tag and two looked for a `spindashBoost` object;
+  `grep AddTag("spindash")` → 0 writers, and the boost is created by a
+  LocalScript (client instances never replicate to the server). LESSON: for
+  every tag/object/attribute a detector reads, grep the WRITER and check on
+  WHICH SIDE it is written; a server check for a client-only instance is dead
+  code that looks alive.
+- **THE LESSON — PER-CHARACTER STATE DIES WITH THE CHARACTER**: `requiemActive`
+  was a script variable that survived rounds while its tags lived on a
+  character that got replaced. LESSON: anything applied to a character must be
+  re-applied on `CharacterAdded` or reset at round boundaries, and the client
+  must be told (the UI kept saying "protected").
+- **THE LESSON — NEVER LET A PROTECTION SYSTEM ACT ON ITS OWNER**: with the
+  stale state, the owner as EXE was inside her own 25-stud radius (distance 0)
+  and the loop rewound HER. LESSON: every "act on nearby threats" loop needs
+  an explicit `target ~= self` guard; stale state turns helpers into hazards.
+- **THE LESSON — BUILD THE BENCH SO IT FAILS ON THE OLD TREE FIRST**: the
+  suite (121 checks on the real sources) was run against an untouched
+  `git worktree` of HEAD before trusting it: 37 failures, each one a reported
+  symptom (no Return to Zero on the spindash, Bob damaged while protected,
+  owner rewound by her own GER). LESSON: a green suite proves nothing until
+  the same suite is red on the code that had the bug.
+- **BENCH LESSONS (cost me an hour each)**: (1) a helper that CREATES a
+  folder by player name on every call made a second "EXE_Sonic" scoreboard —
+  `FindFirstChild` then read the stale one; helpers must be idempotent.
+  (2) `ApplyStun(player, duration, source, knockbackInfo, damage)` — the
+  damage is the FIFTH argument; I passed it fourth and the control "passed"
+  for the wrong reason. (3) A leftover engine stun (its own timer, not the
+  tag) paused the EXE history recorder; reset stuns with the engine's API
+  (`RestoreStun`), not by deleting tags. (4) A history window defined by
+  COUNT (45 snapshots) spans more than 4.5 s when the tick runs at ~9 Hz.
+  (5) `hitReg` has a 0.3 s swing cooldown keyed on `os.clock()` — a virtual
+  clock that starts at 0 makes the first 0.3 s "on cooldown". (6) The
+  official Luau CLI gives every module its OWN global environment and freezes
+  `_G`/`os`; the shared world only works through `setfenv` + one ENV table,
+  and `require("./x")` takes NO extension. (7) The CLI cannot read files from
+  Luau: embed the real sources into a generated bundle.
+- **THE OWNER'S QUESTION ANSWERED WITH NUMBERS, NOT OPTIMISM**: "can all the
+  decompiled client be rewritten?" — 125 of 414 files (21,575 of 108,310
+  lines) carry a decompile header; the Server tree is already hand-written.
+  Possible, but only incrementally with the old-vs-new bench on every file;
+  a single blind pass is unverifiable outside Studio.
+- Files touched: `Server/game/misc/StandPowers.luau`, `Server/game/stunning.luau`,
+  `Server/game/abilities/others.luau`, `Server/game/misc/hitReg.server.luau`,
+  `Server/game/misc/RequiemSystem.server.luau`,
+  `Server/game/misc/StandShareSystem.server.luau`,
+  `StarterGui/client/RequiemClient.client.luau`, `GUIA_INSTALACION_S64.md`
+  (NEW), `CACHE.md` (header, §34), this file.

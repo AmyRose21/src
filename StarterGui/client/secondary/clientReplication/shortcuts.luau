@@ -1,2363 +1,2514 @@
-local v0 = {}
+--[[
+    CLIENT REPLICATION · SHORTCUTS  (client side)
+
+    Every effect the server replicates to this client is played here. secondary/clientReplication/
+    init.luau calls setShortcuts(...) once with the framework objects; that call defines the other
+    81 functions of the module as closures over them (until then the module table only holds
+    setShortcuts). replication.luau maps the reliable "replication" RemoteEvent onto these
+    functions, unreliableReplication.luau maps the unreliable one, and a few ability modules call
+    them directly through require(clientReplication.shortcuts).
+
+    Naming: `character` is always the local player's character (argument 3 of setShortcuts). The
+    character an effect is played on is `targetCharacter` (the replication events pass it first).
+    Comments that were Spanish in the decompiled file were translated to English.
+    The decompiler's `do ... end` blocks that copy a variable into a block local are kept as they
+    are: the callbacks inside close over the block-local copy (`...Copy`), never over the original.
+    TweenInfo values that the decompiled file creates but never reads are kept as `local _`.
+
+    setShortcuts(...) arguments (from secondary/clientReplication/init.luau):
+      dataStorage           module        client dataStorage (requestAsset)
+      displayStats          Folder        ReplicatedStorage.displayStats (adminSettings.fakeUsername)
+      character             Model         local player's character
+      humanoidRootPart      BasePart      character.HumanoidRootPart (force constraints, distances)
+      humanoid              Humanoid      character.Humanoid (FloorMaterial, MoveDirection)
+      donations             Instance      workspace.game.donations (screen static only)
+      exeList               Instance      workspace.game.exeList (hands + screen static)
+      rules                 Instance      workspace.game.rules (screen static only)
+      credits               Instance      workspace.game.credits (screen static only)
+      mapList               Instance      workspace.game.mapList (screen static only)
+      characterInfo         Instance      workspace.game.characterInfo (screen static only)
+      stats                 Folder        PlayerGui.stats (isRunning / canRun attributes)
+      settings              Instance      displayStats.<player>.settings (goreAndBlood)
+      displayPlayers        Folder        ReplicatedStorage.displayPlayers (shieldHealth per player)
+      animator              Animator      per init.luau the character's Animator instance; this module
+                                          calls animator.requestHitAnimation() / requestPushedAnimation()
+                                          on it, i.e. it expects the client animator ModuleScript
+                                          (role not verified, see report)
+      screenEffects         module        clientReplication.screenEffects
+      collectionService     CollectionService
+      debris                Debris
+      soundService          SoundService  (soundEffects SoundGroup)
+      runService            RunService
+      tweenService          TweenService
+      spectateHud           Instance      hud.spectate
+      localStorage          Folder        ReplicatedStorage.localStorage (effect prefabs)
+      particlesStorage      Folder        localStorage.particlesStorage (effect prefabs)
+      currentMap            Folder        workspace.game.currentMap (parent of world effects)
+      blur                  BlurEffect    Lighting.blur
+      colorCorrection       ColorCorrectionEffect  Lighting.colorCorrection
+      gameOverSetting       BoolValue     settingsDisplay.gameOver
+      secondaryHud          Instance      hud.secondaryHud (saved / revived notification)
+      regularSoundEffects   Folder        SoundService.soundEffects.regularSoundEffects
+      gamemodeMessage       Instance      hud.gamemodeMessage
+      abilitiesRemote       RemoteEvent   remotes.abilities (FireServer "doShieldActionEffect")
+
+    Other exported functions (all defined by setShortcuts; `targetCharacter` = the character the
+    effect is played on; shakeScreen(shakes, minAngle, maxAngle) tilts the camera once per 0.05 s
+    for `shakes` times by random(-minAngle, maxAngle) / 360 radians, see screenEffects.shakeScreen):
+      HUD:            setGamemodeMessage(message) · setSaveNotification(player, kind) ·
+                      setEscapedTransition() · setHurtFrame() · shakeScreen(shakes, minAngle, maxAngle)
+                      blindPlayer() · dazePlayer() · electrocutePlayer(targetCharacter, strong)
+      helpers:        getRotationBetween(fromVector, toVector) · positionShake(position) ·
+                      moveObject(model, targetCFrame) · chargedPlayer() · setSoundState(state,
+                      ancestor, targetSound) · tweenProjectilePosition(part, position, lookAt, duration,
+                      targetCFrame) · createKnockback(velocity, duration, decay)
+                      activateAmyBoostGhost(targetCharacter) · deactivateAmyBoostGhost(targetCharacter)
+                      setPeelOutEffects(targetCharacter, state) · setSilverThrowVelocity(velocity)
+      exe list:       setExeListHands(model) · setPhysicalScreenStatic(model) ·
+                      setBloodStains(targetCharacter) · startHemorrhage(targetCharacter)
+      speed / boost:  setSpeedRadiusParticles(targetCharacter) · setChargeEffect(targetCharacter,
+                      { position, parent }) · setSmokeCharge(targetCharacter) ·
+                      setForcedLandingParticles(targetCharacter) · exitRingEffect(model) ·
+                      flickRing(model) · setChargeSpindashEffect(targetCharacter) ·
+                      setSpindash(targetCharacter) · stopSpindash(targetCharacter) ·
+                      syncTailsBeam(targetCharacter, targetPos)
+      attacks:        setBarrier(barrier) · setHomingAttack(targetCharacter) ·
+                      stopHomingAttack(targetCharacter) · setMetalSonicFireState(targetCharacter,
+                      enabled) · setShoeEffectsState(targetCharacter, enabled) ·
+                      setJetpackParticles / chargeJetpackParticles / stopJetpackParticles
+                      (targetCharacter) · setHammerProjectileImpact(part) ·
+                      setOrbStartUpParticles(targetCharacter, force) · setOrbProjectileEffects() ·
+                      setOrbProjectileImpact(orb) · bloodyHitParticles(targetCharacter) ·
+                      regularHitParticles(targetCharacter) · playHitAnimation() ·
+                      playHardBlockAnimation() · playEvadeAnimation(targetCharacter) ·
+                      setFireTornadoParticles(targetCharacter) · setHeatWaveParticles(targetCharacter) ·
+                      setHeatWavePunchParticles(targetCharacter) · setHeatWaveTarget(targetCharacter,
+                      projectile) · setSelfDestructEffects(targetCharacter)
+      healing:        healingParticles(targetCharacter) · stopHealingParticles(targetCharacter) ·
+                      healedParticles(targetCharacter)
+      shields:        createShield(targetCharacter, shieldName, casterCharacter) ·
+                      doShieldAction(targetCharacter, shieldName) ·
+                      doShieldActionEffect(targetCharacter, shieldName) ·
+                      removeShield(targetCharacter, casterCharacter, shieldName)
+      lasers:         setLaser(origin, thickness, color, targetPosition, length, targetCharacter,
+                      fadeDelay, invisible, returnPart) · setCannonLaser(shooter, targetPosition,
+                      length, targetCharacter, returnPart, instant, forceSound) ·
+                      setZapperLaser(same as setCannonLaser) · setGrappleProjectile(shooter,
+                      targetPosition, length, targetCharacter, returnPart, instant)
+                      cannon: setCannonStartupParticles / setCannonChargedParticles /
+                      stopCannonParticles / setArmCannonAboutToShootParticles (targetCharacter)
+                      zapper: setZapperChargingParticles / setZapperChargedParticles /
+                      stopZapperParticles (targetCharacter)
+      turrets:        shootTurret(turret) · repairTurret(turret) · damageTurret(turret) ·
+                      explodeTurret(turret) · tweenFlashbangPosition(flashbang, targetCFrame, speed)
+      water:          replicateWaterSplashEffect(cframe) · replicateWaterRippleEffect(targetCharacter)
+                      · replicateMoveWaterEffect(targetCharacter)
+]]
+local module = {}
 local activeBoostGhosts = {}
-local TweenServ = game:GetService("TweenService")
-local DebrisServ = game:GetService("Debris")
+local TweenServ = game:GetService("TweenService") -- never read
+local DebrisServ = game:GetService("Debris") -- never read
 local peelOutLoops = {}
 
-v0.setShortcuts = function(
-	v1, 
-	v2, 
-	v3, 
-	v4,
-	v5, 
-	v6, 
-	v7, 
-	v8, 
-	v9, 
-	v10,
-	v11, 
-	v12, 
-	v13, 
-	v14, 
-	v15, 
-	v16, 
-	v17, 
-	v18, 
-	v19, 
-	v20,
-	v21, 
-	v22, 
-	v23,
-	v24, 
-	v25, 
-	v26, 
-	v27, 
-	v28, 
-	v29, 
-	v30,
-	v31,
-	v32
-) --[[ Line: 3 ]] --[[ Name: setShortcuts ]]
+function module.setShortcuts(dataStorage, displayStats, character, humanoidRootPart, humanoid, donations, exeList, rules, credits, mapList, characterInfo, stats, settings, displayPlayers, animator, screenEffects, collectionService, debris, soundService, runService, tweenService, spectateHud, localStorage, particlesStorage, currentMap, blur, colorCorrection, gameOverSetting, secondaryHud, regularSoundEffects, gamemodeMessage, abilitiesRemote)
 	local bloodVisualCooldowns = {}
-	
-    local l_saved_0 = v29.saved
-    local l_text_0 = l_saved_0.text
-    local v35 = TweenInfo.new(0.05, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v36 = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local _ = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local _ = TweenInfo.new(0.6, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v39 = TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v40 = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v41 = TweenInfo.new(3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v42 = TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v43 = TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false)
-    local v44 = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-    local v45 = TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-    local _ = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-    local v47 = TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-    local v48 = TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-    local v49 = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, math.huge, true, 0)
-    local _ = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, true, 0)
-    local v51 = v21:Create(l_saved_0, v45, { TextTransparency = 1 })
-    local v52 = v21:Create(l_saved_0.stroke, v45, { Transparency = 1 })
-    local v53 = v21:Create(l_text_0, v45, { TextTransparency = 1 })
-    local v54 = v21:Create(l_text_0.stroke, v45, { Transparency = 1 })
-    local v55 = v21:Create(v31, v45, { TextTransparency = 1 })
-    
-    local v56 = nil
-    local strokeChild = v31:FindFirstChild("stroke") or v31:FindFirstChildOfClass("UIStroke")
-    if strokeChild then
-        v56 = v21:Create(strokeChild, v45, { Transparency = 1 })
-    end
+
+	local savedLabel = secondaryHud.saved
+	local savedTextLabel = savedLabel.text
+	local projectileTweenInfo = TweenInfo.new(0.05, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local laserTweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local _ = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local _ = TweenInfo.new(0.6, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local chargingColorTweenInfo = TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local lightBrightnessTweenInfo = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local debuffRestoreTweenInfo = TweenInfo.new(3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local dazeRestoreTweenInfo = TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local bloodSplatTweenInfo = TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false)
+	local healedFlashTweenInfo = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
+	local textFadeTweenInfo = TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
+	local _ = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
+	local barrierTweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
+	local moveObjectTweenInfo = TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
+	local flickRingTweenInfo = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, math.huge, true, 0)
+	local _ = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, true, 0)
+	local savedLabelFadeTween = tweenService:Create(savedLabel, textFadeTweenInfo, { TextTransparency = 1 })
+	local savedStrokeFadeTween = tweenService:Create(savedLabel.stroke, textFadeTweenInfo, { Transparency = 1 })
+	local savedTextFadeTween = tweenService:Create(savedTextLabel, textFadeTweenInfo, { TextTransparency = 1 })
+	local savedTextStrokeFadeTween = tweenService:Create(savedTextLabel.stroke, textFadeTweenInfo, { Transparency = 1 })
+	local gamemodeMessageFadeTween = tweenService:Create(gamemodeMessage, textFadeTweenInfo, { TextTransparency = 1 })
+
+	local gamemodeMessageStrokeFadeTween = nil
+	local strokeChild = gamemodeMessage:FindFirstChild("stroke") or gamemodeMessage:FindFirstChildOfClass("UIStroke")
+	if strokeChild then
+		gamemodeMessageStrokeFadeTween = tweenService:Create(strokeChild, textFadeTweenInfo, { Transparency = 1 })
+	end
 
 	local staticDecals = {
-		5232079380, 
-		5232079610, 
-		5232079894, 
-		5232086852 
+		5232079380,
+		5232079610,
+		5232079894,
+		5232086852
 	}
-    local staticImages = {
-        { 236543215, 0 }, 
-        { 236543215, 180 }, 
-        { 236777652, 0 }, 
-        { 236777652, 180 }
-    }
-	local chargeHitSounds = { 
+	local staticImages = {
+		{ 236543215, 0 },
+		{ 236543215, 180 },
+		{ 236777652, 0 },
+		{ 236777652, 180 }
+	}
+	local chargeHitSounds = {
 		109094622253199,
-		78329062337604, 
+		78329062337604,
 		108724965974499,
 		97360955145998
 	}
-    v0.getRotationBetween = function(v60, v61) --[[ Line: 95 ]] --[[ Name: getRotationBetween ]]
-        local _ = v60:Dot(v61)
-        local v63 = v60:Cross(v61)
-        return CFrame.Angles(v63.X, v63.Y, v63.Z)
-    end
-    v0.positionShake = function(v64) --[[ Line: 105 ]] --[[ Name: positionShake ]]
-        -- upvalues: v4 (copy), v0 (ref)
-        local l_Magnitude_0 = (v64 - v4.Position).Magnitude
-        if l_Magnitude_0 <= 40 then
-            v0.shakeScreen(8, 12, 22)
-            return
-        elseif l_Magnitude_0 <= 75 then
-            v0.shakeScreen(8, 7, 12)
-            return
-        else
-            if l_Magnitude_0 <= 120 then
-                v0.shakeScreen(8, 5, 9)
-            end
-            return
-        end
-    end
-    v0.moveObject = function(v66, v67) --[[ Line: 128 ]] --[[ Name: moveObject ]]
-        -- upvalues: v21 (copy), v48 (copy)
-        if v66 ~= nil and v66.PrimaryPart ~= nil then
-            v21:Create(v66.PrimaryPart, v48, {
-                CFrame = v67
-            }):Play()
-        end
-    end
-    v0.setExeListHands = function(v68) --[[ Line: 138 ]] --[[ Name: setExeListHands ]]
-        -- upvalues: v20 (copy), v21 (copy)
-        local l_gui_0 = v68:WaitForChild("gui")
-        local l_hand1_0 = l_gui_0:WaitForChild("hand1")
-        local l_hand2_0 = l_gui_0:WaitForChild("hand2")
-        local l_Position_0 = l_hand1_0.Position
-        local l_Position_1 = l_hand2_0.Position
-        local v74 = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-        local v75 = nil
-        local v76 = nil
-        local v77 = nil
-        local v78 = false
-        v77 = v20.RenderStepped:Connect(function() --[[ Line: 168 ]]
-            -- upvalues: v78 (ref), l_Position_0 (copy), l_Position_1 (copy), v75 (ref), v21 (ref), l_hand1_0 (copy), v74 (copy), v76 (ref), l_hand2_0 (copy)
-            if v78 == false then
-                v78 = true
-                local v79 = math.random(-10, 10) / 1000
-                local v80 = math.random(-5, 5) / 1000
-                local v81 = math.random(-10, 10) / 1000
-                local v82 = math.random(-5, 5) / 1000
-                local v83 = UDim2.new(l_Position_0.X.Scale + v79, 0, l_Position_0.Y.Scale + v80, 0)
-                local v84 = UDim2.new(l_Position_1.X.Scale + v81, 0, l_Position_1.Y.Scale + v82, 0)
-                v75 = v21:Create(l_hand1_0, v74, {
-                    Rotation = math.random(-45, 45), 
-                    Position = v83
-                })
-                v76 = v21:Create(l_hand2_0, v74, {
-                    Rotation = math.random(-45, 45), 
-                    Position = v84
-                })
-                v75:Play()
-                v76:Play()
-                task.wait(0.08)
-                v78 = false
-            end
-        end)
-    end
-    v0.setPhysicalScreenStatic = function(v85) --[[ Line: 209 ]] --[[ Name: setPhysicalScreenStatic ]]
-        -- upvalues: v20 (copy), staticDecals (copy), staticImages (copy)
-        if not v85 then return end
-        
-        -- [FIX] Usar spawn para que si falta un borde en el mapa, no trabe el script principal
-        task.spawn(function()
-            local v86 = v85:FindFirstChild("gui") and v85.gui:FindFirstChild("static") or v85:WaitForChild("static", 5)
-            local l_border_0 = v85:WaitForChild("border", 5)
-            local _ = v85:WaitForChild("light", 5)
-            
-            if not l_border_0 or not v86 then return end
 
-            local v89 = false
-            local v90 = 1
-            local v91 = nil
-            v91 = v20.RenderStepped:Connect(function() --[[ Line: 229 ]]
-                if v89 == false then
-                    v89 = true
-                    if v90 + 1 <= #staticDecals then
-                        v90 = v90 + 1
-                    else
-                        v90 = 1
-                        if l_border_0.Transparency == 1 then
-                            l_border_0.Transparency = 0
-                        else
-                            l_border_0.Transparency = 1
-                        end
-                    end
-                    if v86 then
-                        local success1, _ = pcall(function() return v86.Texture end)
-                        local success2, _ = pcall(function() return v86.Image end)
-                        if success1 then
-                            v86.Texture = "rbxassetid://" .. staticDecals[v90]
-                        elseif success2 then
-                            v86.Image = "rbxassetid://" .. staticImages[v90][1]
-                            v86.Rotation = staticImages[v90][2]
-                        end
-                    end
-                    task.wait(0.05)
-                    v89 = false
-                end
-            end)
-        end)
-    end
-    v0.setExeListHands(v7)
-    v0.setPhysicalScreenStatic(v7)
-    v0.setPhysicalScreenStatic(v8)
-    v0.setPhysicalScreenStatic(v9)
-    v0.setPhysicalScreenStatic(v10)
-    v0.setPhysicalScreenStatic(v6)
-    v0.setPhysicalScreenStatic(v11)
-    v0.setBloodStains = function(v92) --[[ Line: 291 ]] --[[ Name: setBloodStains ]]
-        -- upvalues: v13 (copy), v16 (copy), v0 (ref)
-        if v13.goreAndBlood.Value == true then
-            v16.setScreenBloodStain(v92)
-            v16.shakeController()
-            v0.shakeScreen(4, 2, 5)
-        end
-    end
-    v0.startHemorrhage = function(v93) --[[ Line: 308 ]] --[[ Name: startHemorrhage ]]
-        -- upvalues: v17 (copy), v24 (copy)
-        if v17:HasTag(v93, "slashBleedout") then
-            local l_main_0 = v93:WaitForChild("torso"):WaitForChild("main")
-            local v95 = v24:WaitForChild("hemorrhage"):Clone()
-            local v96 = nil
-            v95.Parent = l_main_0
-            for _, v98 in pairs(v95:GetChildren()) do
-                if v98.ClassName == "ParticleEmitter" then
-                    v98.Enabled = true
-                end
-            end
-            do
-                local l_v96_0 = v96
-                l_v96_0 = v17:GetInstanceRemovedSignal("slashBleedout"):Connect(function(v100) --[[ Line: 338 ]]
-                    -- upvalues: v93 (copy), l_v96_0 (ref), v95 (copy)
-                    if v100 == v93 then
-                        l_v96_0:Disconnect()
-                        l_v96_0 = nil
-                        for _, v102 in pairs(v95:GetChildren()) do
-                            if v102.ClassName == "ParticleEmitter" then
-                                v102.Enabled = false
-                            end
-                        end
-                        task.delay(2, function() --[[ Line: 359 ]]
-                            -- upvalues: v95 (ref)
-                            v95:Destroy()
-                        end)
-                    end
-                end)
-            end
-        end
-    end
-    v0.setGamemodeMessage = function(v103) --[[ Line: 370 ]] --[[ Name: setGamemodeMessage ]]
-        -- upvalues: v31 (copy), v30 (copy), v55 (copy), v56 (copy)
-        v31.TextTransparency = 0
-        local strokeChild = v31:FindFirstChild("stroke") or v31:FindFirstChildOfClass("UIStroke")
-        if strokeChild then
-            strokeChild.Transparency = 0
-        end
-        v31.Text = v103
-        v31.Visible = true
-        v30.heartbeat:Play()
-        task.delay(4, function() --[[ Line: 386 ]]
-            -- upvalues: v55 (ref), v56 (ref), v31 (ref)
-            v55:Play()
-            if v56 then v56:Play() end
-            task.delay(1, function() --[[ Line: 394 ]]
-                -- upvalues: v31 (ref)
-                v31.Visible = false
-            end)
-        end)
-    end
-	
-    v0.setSaveNotification = function(v104, v105) --[[ Line: 403 ]] --[[ Name: setSaveNotification ]]
-        -- upvalues: v2 (copy), v17 (copy), v1 (copy), l_saved_0 (copy), l_text_0 (copy), v30 (copy), v51 (copy), v53 (copy), v52 (copy), v54 (copy)
-        local v106 = workspace:WaitForChild(v104.Name)
-        local l_Name_0 = v104.Name
-        local l_v2_FirstChild_0 = v2:FindFirstChild(v104.Name)
-        if #v17:GetTagged("blackout") > 0 then
-            local v109 = v1.requestAsset("characters", "survivors")
-            for _, v111 in pairs(v109) do
-                if v17:HasTag(v106, v111) then
-                    l_Name_0 = v111
-                end
-            end
-        end
-        if l_v2_FirstChild_0 ~= nil then
-            local l_adminSettings_0 = l_v2_FirstChild_0:FindFirstChild("adminSettings")
-            if l_adminSettings_0 ~= nil then
-                local l_fakeUsername_0 = l_adminSettings_0:WaitForChild("fakeUsername")
-                if l_fakeUsername_0.Value ~= "" then
-                    l_Name_0 = l_fakeUsername_0.Value
-                end
-            end
-        end
-        if v105 == "savedBy" then
-            l_saved_0.Text = "SAVED BY "
-            l_text_0.Text = l_Name_0
-        elseif v105 == "savedSomeone" then
-            l_saved_0.Text = "SAVED "
-            l_text_0.Text = l_Name_0
-        elseif v105 == "revivedBy" then
-            l_saved_0.Text = "REVIVED BY "
-            l_text_0.Text = l_Name_0
-        end
-        if v105 ~= "revivedBy" then
-            task.delay(0.3, function() --[[ Line: 477 ]]
-                -- upvalues: v30 (ref)
-                v30.saved:Play()
-            end)
-        end
-        l_saved_0.TextTransparency = 0
-        l_saved_0.stroke.Transparency = 0
-        l_text_0.TextTransparency = 0
-        l_text_0.stroke.Transparency = 0
-        l_saved_0.Visible = true
-        task.delay(4, function() --[[ Line: 496 ]]
-            -- upvalues: v51 (ref), v53 (ref), v52 (ref), v54 (ref), l_saved_0 (ref)
-            v51:Play()
-            v53:Play()
-            v52:Play()
-            v54:Play()
-            task.delay(1, function() --[[ Line: 507 ]]
-                -- upvalues: l_saved_0 (ref)
-                l_saved_0.Visible = false
-            end)
-        end)
-    end
-    v0.setSpeedRadiusParticles = function(v114)
-	if v17:HasTag(v114, "speedRadius") then
-		local l_torso_0 = v114:FindFirstChild("torso")
-		local l_arm1_0 = v114:FindFirstChild("arm1")
-		local l_arm2_0 = v114:FindFirstChild("arm2")
-		
-		-- Acceso seguro a las partes de colisión y manos del personaje
-		local l_collision_0 = l_torso_0 and l_torso_0:FindFirstChild("collision")
-		local l_hand_0 = l_arm1_0 and l_arm1_0:FindFirstChild("hand")
-		if l_hand_0 and l_hand_0:FindFirstChild("hand") then l_hand_0 = l_hand_0.hand end
-		local l_hand_1 = l_arm2_0 and l_arm2_0:FindFirstChild("hand")
-		if l_hand_1 and l_hand_1:FindFirstChild("hand2") then l_hand_1 = l_hand_1.hand2 end
+	-- the CFrame rotation that maps fromVector onto toVector (the dot product is computed, never read)
+	function module.getRotationBetween(fromVector, toVector)
+		local _ = fromVector:Dot(toVector)
+		local crossProduct = fromVector:Cross(toVector)
+		return CFrame.Angles(crossProduct.X, crossProduct.Y, crossProduct.Z)
+	end
 
-		-- Tabla para guardar los efectos que clonaremos para el SpellThief
-		local clonedEffects = {}
-		
-		-- Buscamos el dummy de Silver en ReplicatedStorage (accesible para clientes)
-		local rsDummies = game:GetService("ReplicatedStorage"):FindFirstChild("dummies")
-		local selectionDummies = rsDummies and rsDummies:FindFirstChild("selection")
-		local silverDummy = selectionDummies and selectionDummies:FindFirstChild("silver dummy")
-
-		-- 1. Efectos del Torso (Collision -> particles -> speedRadius)
-		if l_collision_0 then
-			local particlesAtt = l_collision_0:FindFirstChild("particles")
-			local speedRadiusPE = particlesAtt and particlesAtt:FindFirstChild("speedRadius")
-			
-			if speedRadiusPE then
-				-- Silver nativo
-				speedRadiusPE.Enabled = true
-			elseif silverDummy then
-				-- SpellThief: Clonamos las partículas del aura verde
-				local s_col = silverDummy:FindFirstChild("torso") and silverDummy.torso:FindFirstChild("collision")
-				local s_part = s_col and s_col:FindFirstChild("particles")
-				local s_sr = s_part and s_part:FindFirstChild("speedRadius")
-				if s_sr then
-					local myAtt = l_collision_0:FindFirstChild("Thief_SpeedRadiusAtt")
-					if not myAtt then
-						myAtt = Instance.new("Attachment")
-						myAtt.Name = "Thief_SpeedRadiusAtt"
-						myAtt.Parent = l_collision_0
-						table.insert(clonedEffects, myAtt)
-					end
-					local clonePE = s_sr:Clone()
-					clonePE.Enabled = true
-					clonePE.Parent = myAtt
-					table.insert(clonedEffects, clonePE)
-				end
+	-- camera shake whose strength falls with the distance between position and the local root part
+	function module.positionShake(position)
+		local distance = (position - humanoidRootPart.Position).Magnitude
+		if distance <= 40 then
+			module.shakeScreen(8, 12, 22)
+			return
+		elseif distance <= 75 then
+			module.shakeScreen(8, 7, 12)
+			return
+		else
+			if distance <= 120 then
+				module.shakeScreen(8, 5, 9)
 			end
+			return
 		end
-		
-		-- 2. Efectos de las Manos (handNeon y hand2Neon)
-		local function handleHandParticles(myHand, dummyArmName, neonName)
-			if not myHand then return end
-			local nativeNeon = myHand:FindFirstChild(neonName)
-			if nativeNeon then
-				-- Silver nativo
-				if nativeNeon:FindFirstChild("sparks") then nativeNeon.sparks.Enabled = true end
-				if nativeNeon:FindFirstChild("handSparks") then nativeNeon.handSparks:Emit(25) end
-			elseif silverDummy then
-				-- SpellThief: Buscamos en el dummy y clonamos directamente los emisores de partículas a las manos actuales
-				local s_arm = silverDummy:FindFirstChild(dummyArmName)
-				local s_neon = s_arm and s_arm:FindFirstChild(neonName, true)
-				if s_neon then
-					for _, p in ipairs(s_neon:GetChildren()) do
-						if p:IsA("ParticleEmitter") then
-							local pClone = p:Clone()
-							if pClone.Name == "handSparks" then
-								pClone:Emit(25)
-								pClone.Enabled = false -- Solo es una explosión (emit) no continuo
-							else
-								pClone.Enabled = true
-							end
-							pClone.Parent = myHand
-							table.insert(clonedEffects, pClone)
-						end
-					end
-				end
-			end
-		end
-		
-		handleHandParticles(l_hand_0, "arm1", "handNeon")
-		handleHandParticles(l_hand_1, "arm2", "hand2Neon")
+	end
 
-		local v122 = nil
-		local v123 = nil
-		local v124 = nil
-		
-		-- Refrescar aliados que YA tienen el buff cuando se castea
-		for _, v126 in pairs(v17:GetTagged("speedRadiusBoost")) do
-			local l_HumanoidRootPart_0 = v126:FindFirstChild("HumanoidRootPart")
-			if l_HumanoidRootPart_0 and not l_HumanoidRootPart_0:FindFirstChild("speedRadius") then
-				local v128 = v24.speedRadius:Clone()
-				v128.speedRadius.Enabled = true
-				v128.Parent = l_HumanoidRootPart_0
-			end
+	-- tweens the model's PrimaryPart to targetCFrame (2 s, Sine)
+	function module.moveObject(model, targetCFrame)
+		if model ~= nil and model.PrimaryPart ~= nil then
+			tweenService:Create(model.PrimaryPart, moveObjectTweenInfo, {
+				CFrame = targetCFrame
+			}):Play()
 		end
-		
-		-- Añadir el círculo a quienes se acerquen
-		v122 = v17:GetInstanceAddedSignal("speedRadiusBoost"):Connect(function(v129)
-			local l_HumanoidRootPart_1 = v129:FindFirstChild("HumanoidRootPart")
-			if l_HumanoidRootPart_1 and not l_HumanoidRootPart_1:FindFirstChild("speedRadius") then
-				local v131 = v24.speedRadius:Clone()
-				v131.speedRadius.Enabled = true
-				v131.Parent = l_HumanoidRootPart_1
+	end
+
+	-- the two "hand" images of an exe list screen keep twitching while the connection lives
+	function module.setExeListHands(exeListModel)
+		local gui = exeListModel:WaitForChild("gui")
+		local hand1 = gui:WaitForChild("hand1")
+		local hand2 = gui:WaitForChild("hand2")
+		local hand1BasePosition = hand1.Position
+		local hand2BasePosition = hand2.Position
+		local handTweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+		local hand1Tween = nil
+		local hand2Tween = nil
+		local renderSteppedConnection = nil -- never read: the loop runs as long as the connection exists
+		local twitching = false
+		renderSteppedConnection = runService.RenderStepped:Connect(function()
+			if twitching == false then
+				twitching = true
+				local hand1OffsetX = math.random(-10, 10) / 1000
+				local hand1OffsetY = math.random(-5, 5) / 1000
+				local hand2OffsetX = math.random(-10, 10) / 1000
+				local hand2OffsetY = math.random(-5, 5) / 1000
+				local hand1TargetPosition = UDim2.new(hand1BasePosition.X.Scale + hand1OffsetX, 0, hand1BasePosition.Y.Scale + hand1OffsetY, 0)
+				local hand2TargetPosition = UDim2.new(hand2BasePosition.X.Scale + hand2OffsetX, 0, hand2BasePosition.Y.Scale + hand2OffsetY, 0)
+				hand1Tween = tweenService:Create(hand1, handTweenInfo, {
+					Rotation = math.random(-45, 45),
+					Position = hand1TargetPosition
+				})
+				hand2Tween = tweenService:Create(hand2, handTweenInfo, {
+					Rotation = math.random(-45, 45),
+					Position = hand2TargetPosition
+				})
+				hand1Tween:Play()
+				hand2Tween:Play()
+				task.wait(0.08)
+				twitching = false
 			end
 		end)
-		
-		-- Quitar el círculo a quienes se alejen
-		v123 = v17:GetInstanceRemovedSignal("speedRadiusBoost"):Connect(function(v132)
-			local l_HumanoidRootPart_2 = v132:FindFirstChild("HumanoidRootPart")
-			if l_HumanoidRootPart_2 and l_HumanoidRootPart_2:FindFirstChild("speedRadius") then
-				l_HumanoidRootPart_2.speedRadius.speedRadius.Enabled = false
-				task.delay(1, function()
-					if l_HumanoidRootPart_2:FindFirstChild("speedRadius") then
-						l_HumanoidRootPart_2.speedRadius:Destroy()
+	end
+
+	-- cycles the "static" texture of a list screen every 0.05 s and blinks its border every cycle
+	function module.setPhysicalScreenStatic(model)
+		if not model then return end
+
+		-- [FIX] spawned so that a map without a border cannot block the main script
+		task.spawn(function()
+			local staticSurface = model:FindFirstChild("gui") and model.gui:FindFirstChild("static") or model:WaitForChild("static", 5)
+			local border = model:WaitForChild("border", 5)
+			local _ = model:WaitForChild("light", 5) -- only waits (up to 5 s); the value is never read
+
+			if not border or not staticSurface then return end
+
+			local busy = false
+			local frameIndex = 1
+			local renderSteppedConnection = nil -- never read: the loop runs as long as the connection exists
+			renderSteppedConnection = runService.RenderStepped:Connect(function()
+				if busy == false then
+					busy = true
+					if frameIndex + 1 <= #staticDecals then
+						frameIndex = frameIndex + 1
+					else
+						frameIndex = 1
+						if border.Transparency == 1 then
+							border.Transparency = 0
+						else
+							border.Transparency = 1
+						end
+					end
+					if staticSurface then
+						local success1, _ = pcall(function() return staticSurface.Texture end)
+						local success2, _ = pcall(function() return staticSurface.Image end)
+						if success1 then
+							staticSurface.Texture = "rbxassetid://" .. staticDecals[frameIndex]
+						elseif success2 then
+							staticSurface.Image = "rbxassetid://" .. staticImages[frameIndex][1]
+							staticSurface.Rotation = staticImages[frameIndex][2]
+						end
+					end
+					task.wait(0.05)
+					busy = false
+				end
+			end)
+		end)
+	end
+	module.setExeListHands(exeList)
+	module.setPhysicalScreenStatic(exeList)
+	module.setPhysicalScreenStatic(rules)
+	module.setPhysicalScreenStatic(credits)
+	module.setPhysicalScreenStatic(mapList)
+	module.setPhysicalScreenStatic(donations)
+	module.setPhysicalScreenStatic(characterInfo)
+
+	-- blood stain on the screen plus a small shake (only while gore and blood are enabled)
+	function module.setBloodStains(targetCharacter)
+		if settings.goreAndBlood.Value == true then
+			screenEffects.setScreenBloodStain(targetCharacter)
+			screenEffects.shakeController()
+			module.shakeScreen(4, 2, 5)
+		end
+	end
+
+	-- bleeding particles on a "slashBleedout" character until its tag is removed
+	function module.startHemorrhage(targetCharacter)
+		if collectionService:HasTag(targetCharacter, "slashBleedout") then
+			local torsoMain = targetCharacter:WaitForChild("torso"):WaitForChild("main")
+			local hemorrhageEffect = particlesStorage:WaitForChild("hemorrhage"):Clone()
+			local hemorrhageConnection = nil
+			hemorrhageEffect.Parent = torsoMain
+			for _, child in pairs(hemorrhageEffect:GetChildren()) do
+				if child.ClassName == "ParticleEmitter" then
+					child.Enabled = true
+				end
+			end
+			-- decompiler artifact (kept): the callbacks below close over block-local copies of the
+			-- connection variables declared above (see the header)
+			do
+				local hemorrhageConnectionCopy = hemorrhageConnection
+				hemorrhageConnectionCopy = collectionService:GetInstanceRemovedSignal("slashBleedout"):Connect(function(removedInstance)
+					if removedInstance == targetCharacter then
+						hemorrhageConnectionCopy:Disconnect()
+						hemorrhageConnectionCopy = nil
+						for _, particleChild in pairs(hemorrhageEffect:GetChildren()) do
+							if particleChild.ClassName == "ParticleEmitter" then
+								particleChild.Enabled = false
+							end
+						end
+						task.delay(2, function()
+							hemorrhageEffect:Destroy()
+						end)
 					end
 				end)
 			end
-		end)
+		end
+	end
 
-		-- Desactivación (Fin de la habilidad)
-		do
-			local l_v122_0, l_v123_0, l_v124_0 = v122, v123, v124
-			l_v124_0 = v17:GetInstanceRemovedSignal("speedRadius"):Connect(function(v137)
-				if v137 == v114 then
-					l_v124_0:Disconnect()
-					l_v124_0 = nil
-					l_v122_0:Disconnect()
-					l_v122_0 = nil
-					l_v123_0:Disconnect()
-					l_v123_0 = nil
-					
-					-- 1. Limpieza de aliados
-					for _, v139 in pairs(v17:GetTagged("morphed")) do
-						local l_HumanoidRootPart_3 = v139:FindFirstChild("HumanoidRootPart")
-						if l_HumanoidRootPart_3 and l_HumanoidRootPart_3:FindFirstChild("speedRadius") then
-							local l_speedRadius_0 = l_HumanoidRootPart_3.speedRadius
-							l_speedRadius_0.speedRadius.Enabled = false
-							task.delay(1, function()
-								if l_speedRadius_0 ~= nil then
-									l_speedRadius_0:Destroy()
-								end
-							end)
-						end
-					end
-					
-					-- 2. Limpieza del SpellThief (Efectos Clonados)
-					for _, effect in ipairs(clonedEffects) do
-						if effect and effect.Parent then
-							if effect:IsA("ParticleEmitter") then
-								effect.Enabled = false
-							end
-							task.delay(1, function()
-								if effect and effect.Parent then effect:Destroy() end
-							end)
-						end
-					end
-					
-					-- 3. Limpieza de Silver nativo
-					if l_collision_0 and l_collision_0:FindFirstChild("particles") and l_collision_0.particles:FindFirstChild("speedRadius") then
-						l_collision_0.particles.speedRadius.Enabled = false
-					end
-					if l_hand_0 and l_hand_0:FindFirstChild("handNeon") then
-						l_hand_0.handNeon.sparks.Enabled = false
-					end
-					if l_hand_1 and l_hand_1:FindFirstChild("hand2Neon") then
-						l_hand_1.hand2Neon.sparks.Enabled = false
-					end
+	-- shows the gamemode message for 4 s (heartbeat sound), then fades it out over 1 s
+	function module.setGamemodeMessage(messageText)
+		gamemodeMessage.TextTransparency = 0
+		local strokeChild = gamemodeMessage:FindFirstChild("stroke") or gamemodeMessage:FindFirstChildOfClass("UIStroke")
+		if strokeChild then
+			strokeChild.Transparency = 0
+		end
+		gamemodeMessage.Text = messageText
+		gamemodeMessage.Visible = true
+		regularSoundEffects.heartbeat:Play()
+		task.delay(4, function()
+			gamemodeMessageFadeTween:Play()
+			if gamemodeMessageStrokeFadeTween then gamemodeMessageStrokeFadeTween:Play() end
+			task.delay(1, function()
+				gamemodeMessage.Visible = false
+			end)
+		end)
+	end
+
+	-- "SAVED BY <name>" / "SAVED <name>" / "REVIVED BY <name>" notification. The name is the
+	-- player's name, or the survivor character's name during a blackout, or the fake username
+	-- from the player's admin settings
+	function module.setSaveNotification(player, notificationKind)
+		local characterModel = workspace:WaitForChild(player.Name)
+		local displayName = player.Name
+		local playerStatsFolder = displayStats:FindFirstChild(player.Name)
+		if #collectionService:GetTagged("blackout") > 0 then
+			local survivorNames = dataStorage.requestAsset("characters", "survivors")
+			for _, survivorName in pairs(survivorNames) do
+				if collectionService:HasTag(characterModel, survivorName) then
+					displayName = survivorName
 				end
+			end
+		end
+		if playerStatsFolder ~= nil then
+			local adminSettings = playerStatsFolder:FindFirstChild("adminSettings")
+			if adminSettings ~= nil then
+				local fakeUsername = adminSettings:WaitForChild("fakeUsername")
+				if fakeUsername.Value ~= "" then
+					displayName = fakeUsername.Value
+				end
+			end
+		end
+		if notificationKind == "savedBy" then
+			savedLabel.Text = "SAVED BY "
+			savedTextLabel.Text = displayName
+		elseif notificationKind == "savedSomeone" then
+			savedLabel.Text = "SAVED "
+			savedTextLabel.Text = displayName
+		elseif notificationKind == "revivedBy" then
+			savedLabel.Text = "REVIVED BY "
+			savedTextLabel.Text = displayName
+		end
+		if notificationKind ~= "revivedBy" then
+			task.delay(0.3, function()
+				regularSoundEffects.saved:Play()
 			end)
 		end
+		savedLabel.TextTransparency = 0
+		savedLabel.stroke.Transparency = 0
+		savedTextLabel.TextTransparency = 0
+		savedTextLabel.stroke.Transparency = 0
+		savedLabel.Visible = true
+		task.delay(4, function()
+			savedLabelFadeTween:Play()
+			savedTextFadeTween:Play()
+			savedStrokeFadeTween:Play()
+			savedTextStrokeFadeTween:Play()
+			task.delay(1, function()
+				savedLabel.Visible = false
+			end)
+		end)
 	end
-end
-    v0.setBarrier = function(v142) --[[ Line: 662 ]] --[[ Name: setBarrier ]]
-		-- upvalues: v17 (copy), v21 (copy), v47 (copy)
-		if v17:HasTag(v142, 'Blehhh') then
+
+	-- speed radius aura (native on Silver, cloned from the "silver dummy" for a SpellThief) plus a
+	-- ring under every ally tagged "speedRadiusBoost"; everything is removed when the caster's
+	-- "speedRadius" tag goes away
+	function module.setSpeedRadiusParticles(targetCharacter)
+		if collectionService:HasTag(targetCharacter, "speedRadius") then
+			local torsoFolder = targetCharacter:FindFirstChild("torso")
+			local arm1 = targetCharacter:FindFirstChild("arm1")
+			local arm2 = targetCharacter:FindFirstChild("arm2")
+
+			-- safe access to the collision part and the hands of the character
+			local collision = torsoFolder and torsoFolder:FindFirstChild("collision")
+			local hand = arm1 and arm1:FindFirstChild("hand")
+			if hand and hand:FindFirstChild("hand") then hand = hand.hand end
+			local hand2 = arm2 and arm2:FindFirstChild("hand")
+			if hand2 and hand2:FindFirstChild("hand2") then hand2 = hand2.hand2 end
+
+			-- table holding the effects we clone for the SpellThief
+			local clonedEffects = {}
+
+			-- the Silver dummy in ReplicatedStorage (reachable by clients)
+			local rsDummies = game:GetService("ReplicatedStorage"):FindFirstChild("dummies")
+			local selectionDummies = rsDummies and rsDummies:FindFirstChild("selection")
+			local silverDummy = selectionDummies and selectionDummies:FindFirstChild("silver dummy")
+
+			-- 1. Torso effects (Collision -> particles -> speedRadius)
+			if collision then
+				local particlesAtt = collision:FindFirstChild("particles")
+				local speedRadiusPE = particlesAtt and particlesAtt:FindFirstChild("speedRadius")
+
+				if speedRadiusPE then
+					-- native Silver
+					speedRadiusPE.Enabled = true
+				elseif silverDummy then
+					-- SpellThief: clone the green aura particles
+					local s_col = silverDummy:FindFirstChild("torso") and silverDummy.torso:FindFirstChild("collision")
+					local s_part = s_col and s_col:FindFirstChild("particles")
+					local s_sr = s_part and s_part:FindFirstChild("speedRadius")
+					if s_sr then
+						local myAtt = collision:FindFirstChild("Thief_SpeedRadiusAtt")
+						if not myAtt then
+							myAtt = Instance.new("Attachment")
+							myAtt.Name = "Thief_SpeedRadiusAtt"
+							myAtt.Parent = collision
+							table.insert(clonedEffects, myAtt)
+						end
+						local clonePE = s_sr:Clone()
+						clonePE.Enabled = true
+						clonePE.Parent = myAtt
+						table.insert(clonedEffects, clonePE)
+					end
+				end
+			end
+
+			-- 2. Hand effects (handNeon and hand2Neon)
+			local function handleHandParticles(myHand, dummyArmName, neonName)
+				if not myHand then return end
+				local nativeNeon = myHand:FindFirstChild(neonName)
+				if nativeNeon then
+					-- native Silver
+					if nativeNeon:FindFirstChild("sparks") then nativeNeon.sparks.Enabled = true end
+					if nativeNeon:FindFirstChild("handSparks") then nativeNeon.handSparks:Emit(25) end
+				elseif silverDummy then
+					-- SpellThief: look in the dummy and clone the emitters straight onto the current hands
+					local s_arm = silverDummy:FindFirstChild(dummyArmName)
+					local s_neon = s_arm and s_arm:FindFirstChild(neonName, true)
+					if s_neon then
+						for _, p in ipairs(s_neon:GetChildren()) do
+							if p:IsA("ParticleEmitter") then
+								local pClone = p:Clone()
+								if pClone.Name == "handSparks" then
+									pClone:Emit(25)
+									pClone.Enabled = false -- it is only a burst (emit), not continuous
+								else
+									pClone.Enabled = true
+								end
+								pClone.Parent = myHand
+								table.insert(clonedEffects, pClone)
+							end
+						end
+					end
+				end
+			end
+
+			handleHandParticles(hand, "arm1", "handNeon")
+			handleHandParticles(hand2, "arm2", "hand2Neon")
+
+			local boostAddedConnection = nil
+			local boostRemovedConnection = nil
+			local speedRadiusRemovedConnection = nil
+
+			-- refresh the allies that ALREADY have the buff when it is cast
+			for _, boostedCharacter in pairs(collectionService:GetTagged("speedRadiusBoost")) do
+				local boostedRootPart = boostedCharacter:FindFirstChild("HumanoidRootPart")
+				if boostedRootPart and not boostedRootPart:FindFirstChild("speedRadius") then
+					local radiusClone = particlesStorage.speedRadius:Clone()
+					radiusClone.speedRadius.Enabled = true
+					radiusClone.Parent = boostedRootPart
+				end
+			end
+
+			-- add the ring to whoever gets close (is tagged)
+			boostAddedConnection = collectionService:GetInstanceAddedSignal("speedRadiusBoost"):Connect(function(addedCharacter)
+				local addedRootPart = addedCharacter:FindFirstChild("HumanoidRootPart")
+				if addedRootPart and not addedRootPart:FindFirstChild("speedRadius") then
+					local radiusClone = particlesStorage.speedRadius:Clone()
+					radiusClone.speedRadius.Enabled = true
+					radiusClone.Parent = addedRootPart
+				end
+			end)
+
+			-- remove the ring from whoever moves away (loses the tag)
+			boostRemovedConnection = collectionService:GetInstanceRemovedSignal("speedRadiusBoost"):Connect(function(removedCharacter)
+				local removedRootPart = removedCharacter:FindFirstChild("HumanoidRootPart")
+				if removedRootPart and removedRootPart:FindFirstChild("speedRadius") then
+					removedRootPart.speedRadius.speedRadius.Enabled = false
+					task.delay(1, function()
+						if removedRootPart:FindFirstChild("speedRadius") then
+							removedRootPart.speedRadius:Destroy()
+						end
+					end)
+				end
+			end)
+
+			-- deactivation (end of the ability)
+			do
+				local boostAddedConnectionCopy, boostRemovedConnectionCopy, speedRadiusRemovedConnectionCopy =
+					boostAddedConnection, boostRemovedConnection, speedRadiusRemovedConnection
+				speedRadiusRemovedConnectionCopy = collectionService:GetInstanceRemovedSignal("speedRadius"):Connect(function(removedCharacter)
+					if removedCharacter == targetCharacter then
+						speedRadiusRemovedConnectionCopy:Disconnect()
+						speedRadiusRemovedConnectionCopy = nil
+						boostAddedConnectionCopy:Disconnect()
+						boostAddedConnectionCopy = nil
+						boostRemovedConnectionCopy:Disconnect()
+						boostRemovedConnectionCopy = nil
+
+						-- 1. ally cleanup
+						for _, morphedCharacter in pairs(collectionService:GetTagged("morphed")) do
+							local morphedRootPart = morphedCharacter:FindFirstChild("HumanoidRootPart")
+							if morphedRootPart and morphedRootPart:FindFirstChild("speedRadius") then
+								local speedRadiusModel = morphedRootPart.speedRadius
+								speedRadiusModel.speedRadius.Enabled = false
+								task.delay(1, function()
+									if speedRadiusModel ~= nil then
+										speedRadiusModel:Destroy()
+									end
+								end)
+							end
+						end
+
+						-- 2. SpellThief cleanup (cloned effects)
+						for _, effect in ipairs(clonedEffects) do
+							if effect and effect.Parent then
+								if effect:IsA("ParticleEmitter") then
+									effect.Enabled = false
+								end
+								task.delay(1, function()
+									if effect and effect.Parent then effect:Destroy() end
+								end)
+							end
+						end
+
+						-- 3. native Silver cleanup
+						if collision and collision:FindFirstChild("particles") and collision.particles:FindFirstChild("speedRadius") then
+							collision.particles.speedRadius.Enabled = false
+						end
+						if hand and hand:FindFirstChild("handNeon") then
+							hand.handNeon.sparks.Enabled = false
+						end
+						if hand2 and hand2:FindFirstChild("hand2Neon") then
+							hand2.hand2Neon.sparks.Enabled = false
+						end
+					end
+				end)
+			end
+		end
+	end
+
+	-- a "barrier" part grows from 0 to its size, turns transparent when tagged "destroyedBarrier"
+	-- and shrinks away when its "barrier" tag is removed; all connections end with the part
+	function module.setBarrier(barrier)
+		if collectionService:HasTag(barrier, 'Blehhh') then
 			return
 		end
-		--
-		if v17:HasTag(v142, "barrier") then
-			v142:AddTag('Blehhh');
-			--
-			local l_Size_0 = v142.Size
-			warn(l_Size_0)
-            local v144 = nil
-            local v145 = nil
-            local v146 = nil
-            v142.Transparency = 0
-            v142.particles.sparks:Emit(30)
-            v142.Size = Vector3.new(0, 0, 0, 0)
-            v21:Create(v142, v47, {
-                Size = l_Size_0
-            }):Play()
-            v144 = v17:GetInstanceAddedSignal("destroyedBarrier"):Connect(function(v147) --[[ Line: 687 ]]
-                -- upvalues: v142 (copy)
-                if v147 == v142 then
-                    v142.particles.sparks:Emit(30)
-                    v142.Transparency = 1
-                    v142.CanCollide = false
-                end
-            end)
-            v145 = v17:GetInstanceRemovedSignal("barrier"):Connect(function(v148) --[[ Line: 702 ]]
-                -- upvalues: v142 (copy), v21 (ref), v47 (ref)
-                if v148 == v142 then
-                    v142.particles.removed:Emit(15)
-                    v21:Create(v142, v47, {
-                        Size = Vector3.new(0, 0, 0, 0)
-                    }):Play()
-                end
-            end)
-            do
-                local l_v144_0, l_v145_0, l_v146_0 = v144, v145, v146
-                l_v146_0 = v142.Destroying:Connect(function() --[[ Line: 715 ]]
-                    -- upvalues: l_v146_0 (ref), l_v144_0 (ref), l_v145_0 (ref)
-                    l_v146_0:Disconnect()
-                    l_v146_0 = nil
-                    l_v144_0:Disconnect()
-                    l_v144_0 = nil
-                    l_v145_0:Disconnect()
-                    l_v145_0 = nil
-                end)
-            end
-        end
-    end
-    v0.setHomingAttack = function(v152) --[[ Line: 736 ]] --[[ Name: setHomingAttack ]]
-        local l_leg1_0 = v152:WaitForChild("leg1")
-        local l_leg2_0 = v152:WaitForChild("leg2")
-        l_leg1_0.shoe.effect1.sparks:Emit(30)
-        l_leg1_0.shoe.effect1.fire.Enabled = true
-        l_leg2_0.shoe.effect2.sparks:Emit(30)
-        l_leg2_0.shoe.effect2.fire.Enabled = true
-    end
-    v0.stopHomingAttack = function(v155) --[[ Line: 754 ]] --[[ Name: stopHomingAttack ]]
-        local l_leg1_1 = v155:WaitForChild("leg1")
-        local l_leg2_1 = v155:WaitForChild("leg2")
-        l_leg1_1.shoe.effect1.fire.Enabled = false
-        l_leg2_1.shoe.effect2.fire.Enabled = false
-    end
-    v0.setMetalSonicFireState = function(v158, v159) --[[ Line: 768 ]] --[[ Name: setMetalSonicFireState ]]
-        local l_particles_0 = v158:WaitForChild("torso"):WaitForChild("back"):WaitForChild("particles")
-        if v159 == true then
-            l_particles_0.sparks:Emit(25)
-            l_particles_0.fire.LockedToPart = true
-            l_particles_0.fire_B.LockedToPart = true
-            l_particles_0.light.Enabled = true
-        else
-            l_particles_0.fire.LockedToPart = false
-            l_particles_0.fire_B.LockedToPart = false
-            l_particles_0.light.Enabled = false
-        end
-        l_particles_0.fire.Enabled = v159
-        l_particles_0.fire_B.Enabled = v159
-    end
-    v0.setChargeEffect = function(v161, v162) --[[ Line: 804 ]] --[[ Name: setChargeEffect ]]
-        -- upvalues: v24 (copy), v18 (copy), v3 (copy), v4 (copy), v0 (ref), chargeHitSounds (copy)
-        local v163 = v24.smoke_2:Clone()
-        v163.Parent = v162[2]
-        v163.WorldPosition = v162[1]
-        v163.smoke:Emit(20)
-        local v164 = v24.hit:Clone()
-        v164.Parent = v162[2]
-        v164.WorldPosition = v162[1]
-        v164.strikes:Emit(50)
-        v18:AddItem(v163, 2)
-        v18:AddItem(v164, 2)
-        if v161 ~= v3 and v4:FindFirstChild("chargedBoost") == nil then
-            local l_Magnitude_1 = (v4.Position - v162[1]).Magnitude
-            if l_Magnitude_1 <= 25 then
-                v0.shakeScreen(6, 10, 20)
-            elseif l_Magnitude_1 <= 50 then
-                v0.shakeScreen(6, 5, 10)
-            elseif l_Magnitude_1 <= 75 then
-                v0.shakeScreen(6, 3, 7)
-            end
-        end
-        task.delay(2, function() --[[ Line: 853 ]]
-            -- upvalues: v161 (copy), chargeHitSounds (ref)
-            local l_torso_2 = v161:WaitForChild("torso"):WaitForChild("torso")
-            local v167 = math.random(1, #chargeHitSounds)
-            l_torso_2.chargeHit.SoundId = "rbxassetid://" .. chargeHitSounds[v167]
-        end)
-    end
-    v0.setSmokeCharge = function(v168) --[[ Line: 868 ]] --[[ Name: setSmokeCharge ]]
-        -- upvalues: v24 (copy), v18 (copy)
-        local l_HumanoidRootPart_4 = v168:WaitForChild("HumanoidRootPart")
-        local v170 = v24.smoke_2:Clone()
-        v170.Parent = l_HumanoidRootPart_4
-        v170.WorldPosition = l_HumanoidRootPart_4.Position - Vector3.new(0, 5, 0, 0)
-        v170.smoke.Enabled = true
-        task.delay(1, function() --[[ Line: 883 ]]
-            -- upvalues: v170 (copy)
-            v170.smoke.Enabled = false
-        end)
-        v18:AddItem(v170, 1.5)
-    end
-        v0.exitRingEffect = function(v171) --[[ Name: exitRingEffect ]]
-        if not v171 then return end
-        
-        -- [FIX] Usamos WaitForChild con timeout de 3 segundos para evitar bloqueos infinitos
-        local ring = v171:WaitForChild("ring", 3)
-        if not ring then return end
-        
-        local attachment = ring:WaitForChild("attachment", 3)
-        if not attachment then return end
-        
-        local sparkles = attachment:FindFirstChild("sparkles") -- FindFirstChild es mejor aquí
-        if sparkles then
-            sparkles:Emit(50)
-        end
-    end
-
-    v0.flickRing = function(v172) --[[ Line: 907 ]] --[[ Name: flickRing ]]
-        -- upvalues: v21 (copy), v49 (copy)
-        local l_ring_0 = v172:WaitForChild("ring")
-        local l_Highlight_0 = v172:FindFirstChildOfClass("Highlight")
-        local v175 = v21:Create(l_ring_0, v49, {
-            Transparency = 0.9
-        })
-        local v176 = nil
-        local v177 = nil
-        v175:Play()
-        v176 = l_ring_0:GetPropertyChangedSignal("Transparency"):Connect(function() --[[ Line: 925 ]]
-            -- upvalues: l_Highlight_0 (copy), l_ring_0 (copy), v176 (ref), v175 (copy)
-            l_Highlight_0.OutlineTransparency = l_ring_0.Transparency
-			l_Highlight_0.FillTransparency = l_ring_0.Transparency
-            if l_ring_0.Transparency == 1 then
-                v176:Disconnect()
-                v176 = nil
-                v175:Cancel()
-            end
-        end)
-        v177 = v172.Destroying:Connect(function() --[[ Line: 949 ]]
-            -- upvalues: v177 (ref), v176 (ref)
-            v177:Disconnect()
-            v177 = nil
-            if v176 ~= nil then
-                v176:Disconnect()
-                v176 = nil
-            end
-        end)
-    end
-    v0.setShoeEffectsState = function(v178, v179) --[[ Line: 970 ]] --[[ Name: setShoeEffectsState ]]
-        local l_leg1_2 = v178:WaitForChild("leg1")
-        local l_leg2_2 = v178:WaitForChild("leg2")
-        local l_shoe_0 = l_leg1_2:WaitForChild("shoe")
-        local l_shoe_1 = l_leg2_2:WaitForChild("shoe")
-        local l_effect1_0 = l_shoe_0:WaitForChild("effect1")
-        local l_effect2_0 = l_shoe_1:WaitForChild("effect2")
-        l_effect1_0.fire.Enabled = v179
-        l_effect1_0.sparks.Enabled = v179
-        l_effect2_0.fire.Enabled = v179
-        l_effect2_0.sparks.Enabled = v179
-    end
-    v0.setForcedLandingParticles = function(v186) --[[ Line: 996 ]] --[[ Name: setForcedLandingParticles ]]
-        -- upvalues: v17 (copy), v3 (copy), v0 (ref), v4 (copy), v23 (copy), v18 (copy)
-        local v187 = RaycastParams.new()
-        v187.FilterType = Enum.RaycastFilterType.Exclude
-        v187.FilterDescendantsInstances = {
-            v17:GetTagged("morphed")
-        }
-        local l_HumanoidRootPart_5 = v186:WaitForChild("HumanoidRootPart")
-        local v189 = workspace:Raycast(l_HumanoidRootPart_5.Position, Vector3.new(0, -20, 0, 0), v187)
-        if v3 == v186 then
-            v0.shakeScreen(4, 10, 20)
-        else
-            local l_Magnitude_2 = (v4.Position - l_HumanoidRootPart_5.Position).Magnitude
-            if l_Magnitude_2 <= 20 then
-                v0.shakeScreen(6, 10, 20)
-            elseif l_Magnitude_2 <= 40 then
-                v0.shakeScreen(6, 5, 10)
-            elseif l_Magnitude_2 <= 60 then
-                v0.shakeScreen(6, 3, 7)
-            end
-        end
-        if v189 ~= nil then
-            local v191 = v23:WaitForChild("boostEffect"):Clone()
-            v191.Parent = workspace
-            v191.Position = v189.Position
-            v191.glow.Enabled = true
-            v191.specks:Emit(30)
-            v191.effect:Emit(20)
-            v191.attachment.shockwave:Emit(2)
-            task.delay(1, function() --[[ Line: 1059 ]]
-                -- upvalues: v191 (copy)
-                v191.glow.Enabled = false
-            end)
-            v18:AddItem(v191, 2)
-        end
-    end
-    v0.chargedPlayer = function() --[[ Line: 1070 ]] --[[ Name: chargedPlayer ]]
-        -- upvalues: v4 (copy), v0 (ref), v18 (copy)
-        local l_LinearVelocity_0 = Instance.new("LinearVelocity")
-        l_LinearVelocity_0.Name = "chargedBoost"
-        l_LinearVelocity_0.VectorVelocity = Vector3.new(0, 50, 0, 0)
-        l_LinearVelocity_0.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-        l_LinearVelocity_0.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-        l_LinearVelocity_0.MaxAxesForce = Vector3.new(0, 20000, 0, 0)
-        l_LinearVelocity_0.Parent = v4
-        v0.shakeScreen(4, 10, 20)
-        v18:AddItem(l_LinearVelocity_0, 0.1)
-    end
-    v0.setSoundState = function(v193, v194, v195) --[[ Line: 1095 ]] --[[ Name: setSoundState ]]
-        -- upvalues: v19 (copy)
-        if v194:IsAncestorOf(v195) == true then
-            v195.SoundGroup = v19.soundEffects
-            if v193 == "play" then
-                v195:Play()
-                return
-            elseif v193 == "stop" then
-                v195:Stop()
-            end
-        end
-    end
-    v0.setEscapedTransition = function() --[[ Line: 1117 ]] --[[ Name: setEscapedTransition ]]
-        -- upvalues: v16 (copy), v28 (copy), v22 (copy)
-        v16.setTransition(1, Color3.fromRGB(255, 255, 255))
-        if v28.Value == false then
-            v22.Visible = true
-        end
-    end
-    v0.setHurtFrame = function() --[[ Line: 1130 ]] --[[ Name: setHurtFrame ]]
-        -- upvalues: v16 (copy), v0 (ref)
-        v16.createHurtEffect(Color3.fromRGB(255, 255, 255), 0.5)
-        v0.shakeScreen(4, 1, 3)
-        v16.shakeController()
-    end
-    v0.shakeScreen = function(v196, v197, v198) --[[ Line: 1140 ]] --[[ Name: shakeScreen ]]
-        -- upvalues: v16 (copy)
-        v16.shakeScreen(v196, v197, v198)
-        v16.shakeController()
-    end
-    v0.setJetpackParticles = function(v199) --[[ Line: 1148 ]] --[[ Name: setJetpackParticles ]]
-        local l_middle_0 = v199:WaitForChild("middle")
-        local l_hole_0 = v199["1"]:WaitForChild("hole")
-        local l_hole2_0 = v199["2"]:WaitForChild("hole")
-        local l_holeAttachment_0 = l_hole_0:WaitForChild("holeAttachment")
-        local l_holeAttachment_1 = l_hole2_0:WaitForChild("holeAttachment")
-        l_middle_0.light.Enabled = true
-        l_holeAttachment_0.fire.Enabled = true
-        l_holeAttachment_1.fire.Enabled = true
-        l_holeAttachment_0.specks:Emit(30)
-        l_holeAttachment_1.specks:Emit(30)
-        l_holeAttachment_0.smoke:Emit(15)
-        l_holeAttachment_1.smoke:Emit(15)
-        task.delay(0.5, function() --[[ Line: 1179 ]]
-            -- upvalues: l_middle_0 (copy), l_holeAttachment_0 (copy), l_holeAttachment_1 (copy)
-            l_middle_0.light.Enabled = false
-            l_holeAttachment_0.fire.Enabled = false
-            l_holeAttachment_1.fire.Enabled = false
-        end)
-    end
-    v0.chargeJetpackParticles = function(v205) --[[ Line: 1190 ]] --[[ Name: chargeJetpackParticles ]]
-        local l_hole_1 = v205["1"]:WaitForChild("hole")
-        local l_hole2_1 = v205["2"]:WaitForChild("hole")
-        local l_holeAttachment_2 = l_hole_1:WaitForChild("holeAttachment")
-        local l_holeAttachment_3 = l_hole2_1:WaitForChild("holeAttachment")
-        l_holeAttachment_2.smoke:Emit(2)
-        l_holeAttachment_3.smoke:Emit(2)
-        l_holeAttachment_2.specks.Enabled = true
-        l_holeAttachment_3.specks.Enabled = true
-    end
-    v0.stopJetpackParticles = function(v210) --[[ Line: 1212 ]] --[[ Name: stopJetpackParticles ]]
-        local l_hole_2 = v210["1"]:WaitForChild("hole")
-        local l_hole2_2 = v210["2"]:WaitForChild("hole")
-        local l_holeAttachment_4 = l_hole_2:WaitForChild("holeAttachment")
-        local l_holeAttachment_5 = l_hole2_2:WaitForChild("holeAttachment")
-        l_holeAttachment_4.fire.Enabled = false
-        l_holeAttachment_5.fire.Enabled = false
-        l_holeAttachment_4.specks.Enabled = false
-        l_holeAttachment_5.specks.Enabled = false
-    end
-    v0.tweenProjectilePosition = function(v215, v216, v217, v218, v219) --[[ Line: 1234 ]] --[[ Name: tweenProjectilePosition ]]
-        -- upvalues: v21 (copy), v35 (copy)
-        if v215 ~= nil then
-            local v220 = v219 or CFrame.new(v216)
-            if v217 ~= nil and v219 == nil then
-                v220 = CFrame.new(v216, v217)
-            end
-            if v218 == nil then
-                v21:Create(v215, v35, {
-                    CFrame = v220
-                }):Play()
-                return
-            else
-                local v221 = TweenInfo.new(v218, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out, 0, false, 0)
-                if v215.Name == "heatWave" then
-                    v221 = TweenInfo.new(v218, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-                end
-                v21:Create(v215, v221, {
-                    CFrame = v220
-                }):Play()
-            end
-        end
-    end
-    v0.setHammerProjectileImpact = function(v222) --[[ Line: 1271 ]] --[[ Name: setHammerProjectileImpact ]]
-        -- upvalues: v24 (copy), v18 (copy)
-        local l_Sound_0 = Instance.new("Sound")
-        local v224 = v24.hit:Clone()
-        l_Sound_0.Name = "impact"
-        l_Sound_0.SoundId = "rbxassetid://9113225979"
-        l_Sound_0.Volume = 1
-        l_Sound_0.Parent = v222
-        l_Sound_0:Play()
-        v224.Parent = v222
-        v224.WorldPosition = v222.Position
-        v224.strikes:Emit(15)
-        v18:AddItem(l_Sound_0, 2)
-        v18:AddItem(v224, 2)
-    end
-    v0.setOrbStartUpParticles = function(v225, v226) --[[ Line: 1303 ]] --[[ Name: setOrbStartUpParticles ]]
-        -- upvalues: v17 (copy)
-        if v17:HasTag(v225, "chargingOrb") or v226 == true then
-            local l_middle_1 = v225:WaitForChild("arm2"):WaitForChild("hand"):WaitForChild("hand2"):WaitForChild("middle")
-            l_middle_1.charge:Emit(10)
-            l_middle_1.charge.Enabled = true
-            l_middle_1.core.Enabled = true
-            l_middle_1.charge.Transparency = NumberSequence.new(0, 0)
-            l_middle_1.core.Transparency = NumberSequence.new(0, 0)
-            local v228 = nil
-            local v229 = nil
-            do
-                local l_v228_0, l_v229_0 = v228, v229
-                l_v228_0 = l_middle_1.charge:GetPropertyChangedSignal("Enabled"):Connect(function() --[[ Line: 1334 ]]
-                    -- upvalues: l_middle_1 (copy), l_v228_0 (ref), l_v229_0 (ref)
-                    if l_middle_1.charge.Enabled == false then
-                        l_v228_0:Disconnect()
-                        l_v228_0 = nil
-                        l_v229_0:Disconnect()
-                        l_v229_0 = nil
-                        l_middle_1.charge.Enabled = false
-                        l_middle_1.core.Enabled = false
-                        l_middle_1.charge.Transparency = NumberSequence.new(1, 1)
-                        l_middle_1.core.Transparency = NumberSequence.new(1, 1)
-                    end
-                end)
-                l_v229_0 = v17:GetInstanceRemovedSignal("chargingOrb"):Connect(function(v232) --[[ Line: 1361 ]]
-                    -- upvalues: v225 (copy), l_middle_1 (copy)
-                    if v232 == v225 then
-                        l_middle_1.charge.Enabled = false
-                    end
-                end)
-            end
-        end
-    end
-    v0.setOrbProjectileEffects = function(_) --[[ Line: 1373 ]] --[[ Name: setOrbProjectileEffects ]]
-        -- upvalues: v17 (copy), v24 (copy)
-        for _, v235 in pairs(v17:GetTagged("orb")) do
-            if v235:FindFirstChild("endAttachment") == nil then
-                local v236 = v24:WaitForChild("orbProjectile"):Clone()
-                local l_Attachment_0 = Instance.new("Attachment")
-                l_Attachment_0.Name = "endAttachment"
-                v236.Parent = v235
-                l_Attachment_0.Parent = v235
-                l_Attachment_0.Position = Vector3.new(0, 0, 12, 0)
-                v236.beam.Attachment1 = l_Attachment_0
-            end
-        end
-    end
-    v0.setOrbProjectileImpact = function(v238) --[[ Line: 1401 ]] --[[ Name: setOrbProjectileImpact ]]
-        -- upvalues: v17 (copy), v4 (copy), v24 (copy), v0 (ref)
-        if v238 == nil then
-            v238 = v17:GetTagged("orb")[1]
-        end
-        local l_orbProjectile_0 = v238 and v238:FindFirstChild("orbProjectile")
-        local l_Magnitude_3 = (v4.Position - v238.Position).Magnitude
-		v238.Transparency = 1
-		if l_orbProjectile_0 then
-			l_orbProjectile_0:Destroy()
+		if collectionService:HasTag(barrier, "barrier") then
+			barrier:AddTag('Blehhh');
+			local originalSize = barrier.Size
+			warn(originalSize)
+			local destroyedBarrierConnection = nil
+			local barrierRemovedConnection = nil
+			local barrierDestroyingConnection = nil
+			barrier.Transparency = 0
+			barrier.particles.sparks:Emit(30)
+			barrier.Size = Vector3.new(0, 0, 0, 0)
+			tweenService:Create(barrier, barrierTweenInfo, {
+				Size = originalSize
+			}):Play()
+			destroyedBarrierConnection = collectionService:GetInstanceAddedSignal("destroyedBarrier"):Connect(function(destroyedBarrier)
+				if destroyedBarrier == barrier then
+					barrier.particles.sparks:Emit(30)
+					barrier.Transparency = 1
+					barrier.CanCollide = false
+				end
+			end)
+			barrierRemovedConnection = collectionService:GetInstanceRemovedSignal("barrier"):Connect(function(removedBarrier)
+				if removedBarrier == barrier then
+					barrier.particles.removed:Emit(15)
+					tweenService:Create(barrier, barrierTweenInfo, {
+						Size = Vector3.new(0, 0, 0, 0)
+					}):Play()
+				end
+			end)
+			do
+				local destroyedBarrierConnectionCopy, barrierRemovedConnectionCopy, barrierDestroyingConnectionCopy =
+					destroyedBarrierConnection, barrierRemovedConnection, barrierDestroyingConnection
+				barrierDestroyingConnectionCopy = barrier.Destroying:Connect(function()
+					barrierDestroyingConnectionCopy:Disconnect()
+					barrierDestroyingConnectionCopy = nil
+					destroyedBarrierConnectionCopy:Disconnect()
+					destroyedBarrierConnectionCopy = nil
+					barrierRemovedConnectionCopy:Disconnect()
+					barrierRemovedConnectionCopy = nil
+				end)
+			end
 		end
-        local l_Sound_1 = Instance.new("Sound")
-        l_Sound_1.Volume = 1
-        l_Sound_1.SoundId = "rbxassetid://85711612191029"
-        l_Sound_1.Parent = v238
-        l_Sound_1:Play()
-        local v243 = v24.orbImpact:Clone()
-        v243.Parent = v238
-        v243.WorldPosition = v238.Position
-        v243.sparks:Emit(30)
-        v243.wave:Emit(5)
-        if l_Magnitude_3 <= 25 then
-            v0.shakeScreen(5, 8, 16)
-            return
-        elseif l_Magnitude_3 <= 50 then
-            v0.shakeScreen(5, 4, 8)
-            return
-        else
-            if l_Magnitude_3 <= 75 then
-                v0.shakeScreen(5, 2, 4)
-            end
-            return
-        end
-    end
-    v0.bloodyHitParticles = function(v244) --[[ Line: 1465 ]] --[[ Name: bloodyHitParticles ]]
-        -- upvalues: v13 (copy), v24 (copy), v17 (copy), v23 (copy), v25 (copy), v20 (copy), v3 (copy), v0 (ref), v21 (copy), v43 (copy), v18 (copy)
-		
-        if bloodVisualCooldowns[v244] and (tick() - bloodVisualCooldowns[v244] < 1.25) then
-            return
-        end
-		
-        bloodVisualCooldowns[v244] = tick()
-		
-        if v13.goreAndBlood.Value == true then
-            local _ = v244:WaitForChild("HumanoidRootPart")
-            local l_torso_3 = v244:WaitForChild("torso"):WaitForChild("torso")
-            local v247 = v24:WaitForChild("blood"):Clone()
-            local v248 = {}
-            if v17:HasTag(v244, "metalsonic") then
-                v247.blood.Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0))
-                v247.blood_2.Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0))
-            end
-            local function v259() --[[ Line: 1493 ]]
-                -- upvalues: v23 (ref), v244 (copy), v25 (ref), v248 (copy), v20 (ref), v3 (ref), v17 (ref), v0 (ref), v21 (ref), v43 (ref), v18 (ref)
-                local v249 = v23.bloodPart:Clone()
-                v249.Velocity = Vector3.new(math.random(-10, 10), 0, math.random(-10, 10))
-                v249.CFrame = v244:GetPivot()
-                v249.Parent = v25
-                table.insert(v248, v249)
-                local v250 = nil
-                local v251 = false
-                v250 = v20.RenderStepped:Connect(function() --[[ Line: 1514 ]]
-                    -- upvalues: v251 (ref), v3 (ref), v244 (ref), v17 (ref), v248 (ref), v249 (copy), v23 (ref), v0 (ref), v21 (ref), v43 (ref), v25 (ref), v250 (ref)
-                    if v251 == false then
-                        v251 = true
-						-- FIX START: Force gravity and strict raycast check
-                        v249.Velocity = v249.Velocity - Vector3.new(0, 1.5, 0)
-                        
-                        local v252 = RaycastParams.new()
-                        v252.FilterType = Enum.RaycastFilterType.Exclude
-                        v252.FilterDescendantsInstances = {
-                            v3, 
-                            v244, 
-                            v17:GetTagged("morphed"), 
-                            v248
-                        }
-                        
-                        -- Raycast downwards from the drop
-local v253 = workspace:Raycast(v249.Position, Vector3.new(0, -4, 0), v252)
+	end
 
-local isValidSurface = false
-if v253 ~= nil then
-    local hitPart = v253.Instance
-    
-    -- Solo permite que la sangre caiga si la parte está ANCLADA (Es parte del mapa)
-    -- Y si es visible y sólida. Esto ignora jugadores, hitboxes móviles y accesorios.
-    if hitPart.Anchored == true 
-       and hitPart.CanCollide == true 
-       and hitPart.Transparency < 1 
-       and hitPart.Name ~= "HumanoidRootPart" then
-        isValidSurface = true
-    end
-end
+	-- Shadow's homing attack: shoe sparks burst and the shoe fire stays on
+	function module.setHomingAttack(targetCharacter)
+		local leg1 = targetCharacter:WaitForChild("leg1")
+		local leg2 = targetCharacter:WaitForChild("leg2")
+		leg1.shoe.effect1.sparks:Emit(30)
+		leg1.shoe.effect1.fire.Enabled = true
+		leg2.shoe.effect2.sparks:Emit(30)
+		leg2.shoe.effect2.fire.Enabled = true
+	end
 
-if isValidSurface then
-                            local v254 = v23.blood:Clone()
-                            local v255 = math.random(2, 5) / 10
-                            local v256 = Vector3.new((v254.Size.X + math.random(0, 25) / 10) * v255, v254.Size.Y, (v254.Size.Z + math.random(0, 25) / 10) * v255)
-                            local v257 = v0.getRotationBetween(v254.CFrame.UpVector, v253.Normal)
-                            local v258 = v21:Create(v254, v43, {
-                                Size = v256
-                            })
-                            if v17:HasTag(v244, "metalsonic") then
-                                v254.Color = Color3.fromRGB(0, 0, 0)
-                            end
-                            v254.splat.PlaybackSpeed = math.random(80, 120) / 100
-                            v254.splat:Play()
-                            v254.bloodAttachment.blood:Emit(10)
-                            v254.Size = Vector3.new(0, 0, 0, 0)
-                            v254.Position = v253.Position
-                            v254.CFrame = v254.CFrame * v257
-                            v254.Parent = v25
-                            v258:Play()
-                            v250:Disconnect()
-                            v250 = nil
-                        end
+	function module.stopHomingAttack(targetCharacter)
+		local leg1 = targetCharacter:WaitForChild("leg1")
+		local leg2 = targetCharacter:WaitForChild("leg2")
+		leg1.shoe.effect1.fire.Enabled = false
+		leg2.shoe.effect2.fire.Enabled = false
+	end
+
+	-- Metal Sonic's back fire: enabled keeps the flames on (locked to the part, light on)
+	function module.setMetalSonicFireState(targetCharacter, enabled)
+		local backParticles = targetCharacter:WaitForChild("torso"):WaitForChild("back"):WaitForChild("particles")
+		if enabled == true then
+			backParticles.sparks:Emit(25)
+			backParticles.fire.LockedToPart = true
+			backParticles.fire_B.LockedToPart = true
+			backParticles.light.Enabled = true
+		else
+			backParticles.fire.LockedToPart = false
+			backParticles.fire_B.LockedToPart = false
+			backParticles.light.Enabled = false
+		end
+		backParticles.fire.Enabled = enabled
+		backParticles.fire_B.Enabled = enabled
+	end
+
+	-- smoke burst and strikes at hitInfo = { position, parent }; the local player is shaken by the
+	-- distance to it when the charge belongs to someone else and they are not being boosted
+	-- (no chargedBoost constraint); a random charge hit sound is picked 2 s later
+	function module.setChargeEffect(targetCharacter, hitInfo)
+		local smokeAttachment = particlesStorage.smoke_2:Clone()
+		smokeAttachment.Parent = hitInfo[2]
+		smokeAttachment.WorldPosition = hitInfo[1]
+		smokeAttachment.smoke:Emit(20)
+		local hitAttachment = particlesStorage.hit:Clone()
+		hitAttachment.Parent = hitInfo[2]
+		hitAttachment.WorldPosition = hitInfo[1]
+		hitAttachment.strikes:Emit(50)
+		debris:AddItem(smokeAttachment, 2)
+		debris:AddItem(hitAttachment, 2)
+		if targetCharacter ~= character and humanoidRootPart:FindFirstChild("chargedBoost") == nil then
+			local distance = (humanoidRootPart.Position - hitInfo[1]).Magnitude
+			if distance <= 25 then
+				module.shakeScreen(6, 10, 20)
+			elseif distance <= 50 then
+				module.shakeScreen(6, 5, 10)
+			elseif distance <= 75 then
+				module.shakeScreen(6, 3, 7)
+			end
+		end
+		task.delay(2, function()
+			local torsoPart = targetCharacter:WaitForChild("torso"):WaitForChild("torso")
+			local soundIndex = math.random(1, #chargeHitSounds)
+			torsoPart.chargeHit.SoundId = "rbxassetid://" .. chargeHitSounds[soundIndex]
+		end)
+	end
+
+	-- 1.5 s of smoke under the character's root part
+	function module.setSmokeCharge(targetCharacter)
+		local rootPart = targetCharacter:WaitForChild("HumanoidRootPart")
+		local smokeAttachment = particlesStorage.smoke_2:Clone()
+		smokeAttachment.Parent = rootPart
+		smokeAttachment.WorldPosition = rootPart.Position - Vector3.new(0, 5, 0, 0)
+		smokeAttachment.smoke.Enabled = true
+		task.delay(1, function()
+			smokeAttachment.smoke.Enabled = false
+		end)
+		debris:AddItem(smokeAttachment, 1.5)
+	end
+
+	-- 50 sparkles from the ring of a model that has one
+	function module.exitRingEffect(model)
+		if not model then return end
+
+		-- [FIX] WaitForChild with a 3 second timeout to avoid infinite blocking
+		local ring = model:WaitForChild("ring", 3)
+		if not ring then return end
+
+		local attachment = ring:WaitForChild("attachment", 3)
+		if not attachment then return end
+
+		local sparkles = attachment:FindFirstChild("sparkles") -- FindFirstChild is better here
+		if sparkles then
+			sparkles:Emit(50)
+		end
+	end
+
+	-- the ring flickers (transparency tween that repeats forever) until it becomes fully
+	-- transparent or its model is destroyed; the highlight follows the ring's transparency
+	function module.flickRing(model)
+		local ring = model:WaitForChild("ring")
+		local highlight = model:FindFirstChildOfClass("Highlight")
+		local transparencyTween = tweenService:Create(ring, flickRingTweenInfo, {
+			Transparency = 0.9
+		})
+		local transparencyConnection = nil
+		local destroyingConnection = nil
+		transparencyTween:Play()
+		transparencyConnection = ring:GetPropertyChangedSignal("Transparency"):Connect(function()
+			highlight.OutlineTransparency = ring.Transparency
+			highlight.FillTransparency = ring.Transparency
+			if ring.Transparency == 1 then
+				transparencyConnection:Disconnect()
+				transparencyConnection = nil
+				transparencyTween:Cancel()
+			end
+		end)
+		destroyingConnection = model.Destroying:Connect(function()
+			destroyingConnection:Disconnect()
+			destroyingConnection = nil
+			if transparencyConnection ~= nil then
+				transparencyConnection:Disconnect()
+				transparencyConnection = nil
+			end
+		end)
+	end
+
+	-- fire and sparks of both shoe effects on or off
+	function module.setShoeEffectsState(targetCharacter, enabled)
+		local leg1 = targetCharacter:WaitForChild("leg1")
+		local leg2 = targetCharacter:WaitForChild("leg2")
+		local shoe1 = leg1:WaitForChild("shoe")
+		local shoe2 = leg2:WaitForChild("shoe")
+		local effect1 = shoe1:WaitForChild("effect1")
+		local effect2 = shoe2:WaitForChild("effect2")
+		effect1.fire.Enabled = enabled
+		effect1.sparks.Enabled = enabled
+		effect2.fire.Enabled = enabled
+		effect2.sparks.Enabled = enabled
+	end
+
+	-- landing shock wave on the ground under the character; the local player is shaken by distance
+	-- (always when landing themselves)
+	function module.setForcedLandingParticles(targetCharacter)
+		local raycastParams = RaycastParams.new()
+		raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+		raycastParams.FilterDescendantsInstances = {
+			collectionService:GetTagged("morphed")
+		}
+		local rootPart = targetCharacter:WaitForChild("HumanoidRootPart")
+		local groundHit = workspace:Raycast(rootPart.Position, Vector3.new(0, -20, 0, 0), raycastParams)
+		if character == targetCharacter then
+			module.shakeScreen(4, 10, 20)
+		else
+			local distance = (humanoidRootPart.Position - rootPart.Position).Magnitude
+			if distance <= 20 then
+				module.shakeScreen(6, 10, 20)
+			elseif distance <= 40 then
+				module.shakeScreen(6, 5, 10)
+			elseif distance <= 60 then
+				module.shakeScreen(6, 3, 7)
+			end
+		end
+		if groundHit ~= nil then
+			local boostEffect = localStorage:WaitForChild("boostEffect"):Clone()
+			boostEffect.Parent = workspace
+			boostEffect.Position = groundHit.Position
+			boostEffect.glow.Enabled = true
+			boostEffect.specks:Emit(30)
+			boostEffect.effect:Emit(20)
+			boostEffect.attachment.shockwave:Emit(2)
+			task.delay(1, function()
+				boostEffect.glow.Enabled = false
+			end)
+			debris:AddItem(boostEffect, 2)
+		end
+	end
+
+	-- 0.1 s upward push on the local root part plus a shake
+	function module.chargedPlayer()
+		local boostVelocity = Instance.new("LinearVelocity")
+		boostVelocity.Name = "chargedBoost"
+		boostVelocity.VectorVelocity = Vector3.new(0, 50, 0, 0)
+		boostVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+		boostVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		boostVelocity.MaxAxesForce = Vector3.new(0, 20000, 0, 0)
+		boostVelocity.Parent = humanoidRootPart
+		module.shakeScreen(4, 10, 20)
+		debris:AddItem(boostVelocity, 0.1)
+	end
+
+	-- plays or stops a sound that lives under ancestor, putting it in the soundEffects group
+	function module.setSoundState(state, ancestor, targetSound)
+		if ancestor:IsAncestorOf(targetSound) == true then
+			targetSound.SoundGroup = soundService.soundEffects
+			if state == "play" then
+				targetSound:Play()
+				return
+			elseif state == "stop" then
+				targetSound:Stop()
+			end
+		end
+	end
+
+	-- white transition when the local player escapes; the spectate HUD shows unless the game is over
+	function module.setEscapedTransition()
+		screenEffects.setTransition(1, Color3.fromRGB(255, 255, 255))
+		if gameOverSetting.Value == false then
+			spectateHud.Visible = true
+		end
+	end
+
+	function module.setHurtFrame()
+		screenEffects.createHurtEffect(Color3.fromRGB(255, 255, 255), 0.5)
+		module.shakeScreen(4, 1, 3)
+		screenEffects.shakeController()
+	end
+
+	function module.shakeScreen(shakes, minAngle, maxAngle)
+		screenEffects.shakeScreen(shakes, minAngle, maxAngle)
+		screenEffects.shakeController()
+	end
+
+	-- jetpack burst (light, fire, specks and smoke) that ends after 0.5 s
+	function module.setJetpackParticles(targetCharacter)
+		local middle = targetCharacter:WaitForChild("middle")
+		local hole1 = targetCharacter["1"]:WaitForChild("hole")
+		local hole2 = targetCharacter["2"]:WaitForChild("hole")
+		local hole1Attachment = hole1:WaitForChild("holeAttachment")
+		local hole2Attachment = hole2:WaitForChild("holeAttachment")
+		middle.light.Enabled = true
+		hole1Attachment.fire.Enabled = true
+		hole2Attachment.fire.Enabled = true
+		hole1Attachment.specks:Emit(30)
+		hole2Attachment.specks:Emit(30)
+		hole1Attachment.smoke:Emit(15)
+		hole2Attachment.smoke:Emit(15)
+		task.delay(0.5, function()
+			middle.light.Enabled = false
+			hole1Attachment.fire.Enabled = false
+			hole2Attachment.fire.Enabled = false
+		end)
+	end
+
+	function module.chargeJetpackParticles(targetCharacter)
+		local hole1 = targetCharacter["1"]:WaitForChild("hole")
+		local hole2 = targetCharacter["2"]:WaitForChild("hole")
+		local hole1Attachment = hole1:WaitForChild("holeAttachment")
+		local hole2Attachment = hole2:WaitForChild("holeAttachment")
+		hole1Attachment.smoke:Emit(2)
+		hole2Attachment.smoke:Emit(2)
+		hole1Attachment.specks.Enabled = true
+		hole2Attachment.specks.Enabled = true
+	end
+
+	function module.stopJetpackParticles(targetCharacter)
+		local hole1 = targetCharacter["1"]:WaitForChild("hole")
+		local hole2 = targetCharacter["2"]:WaitForChild("hole")
+		local hole1Attachment = hole1:WaitForChild("holeAttachment")
+		local hole2Attachment = hole2:WaitForChild("holeAttachment")
+		hole1Attachment.fire.Enabled = false
+		hole2Attachment.fire.Enabled = false
+		hole1Attachment.specks.Enabled = false
+		hole2Attachment.specks.Enabled = false
+	end
+
+	-- tweens a part's CFrame: straight to position (or the given targetCFrame), or looking at
+	-- lookAt; with a duration a Bounce tween is used (Linear for a "heatWave" part)
+	function module.tweenProjectilePosition(part, position, lookAt, duration, targetCFrame)
+		if part ~= nil then
+			local goalCFrame = targetCFrame or CFrame.new(position)
+			if lookAt ~= nil and targetCFrame == nil then
+				goalCFrame = CFrame.new(position, lookAt)
+			end
+			if duration == nil then
+				tweenService:Create(part, projectileTweenInfo, {
+					CFrame = goalCFrame
+				}):Play()
+				return
+			else
+				local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out, 0, false, 0)
+				if part.Name == "heatWave" then
+					tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+				end
+				tweenService:Create(part, tweenInfo, {
+					CFrame = goalCFrame
+				}):Play()
+			end
+		end
+	end
+
+	-- impact sound and strikes on a part
+	function module.setHammerProjectileImpact(part)
+		local impactSound = Instance.new("Sound")
+		local hitAttachment = particlesStorage.hit:Clone()
+		impactSound.Name = "impact"
+		impactSound.SoundId = "rbxassetid://9113225979"
+		impactSound.Volume = 1
+		impactSound.Parent = part
+		impactSound:Play()
+		hitAttachment.Parent = part
+		hitAttachment.WorldPosition = part.Position
+		hitAttachment.strikes:Emit(15)
+		debris:AddItem(impactSound, 2)
+		debris:AddItem(hitAttachment, 2)
+	end
+
+	-- orb charge particles on the character's second hand while it is tagged "chargingOrb"
+	-- (or when force is true); they switch off as soon as the charge emitter is disabled
+	function module.setOrbStartUpParticles(targetCharacter, force)
+		if collectionService:HasTag(targetCharacter, "chargingOrb") or force == true then
+			local middle = targetCharacter:WaitForChild("arm2"):WaitForChild("hand"):WaitForChild("hand2"):WaitForChild("middle")
+			middle.charge:Emit(10)
+			middle.charge.Enabled = true
+			middle.core.Enabled = true
+			middle.charge.Transparency = NumberSequence.new(0, 0)
+			middle.core.Transparency = NumberSequence.new(0, 0)
+			local enabledConnection = nil
+			local chargingOrbRemovedConnection = nil
+			do
+				local enabledConnectionCopy, chargingOrbRemovedConnectionCopy = enabledConnection, chargingOrbRemovedConnection
+				enabledConnectionCopy = middle.charge:GetPropertyChangedSignal("Enabled"):Connect(function()
+					if middle.charge.Enabled == false then
+						enabledConnectionCopy:Disconnect()
+						enabledConnectionCopy = nil
+						chargingOrbRemovedConnectionCopy:Disconnect()
+						chargingOrbRemovedConnectionCopy = nil
+						middle.charge.Enabled = false
+						middle.core.Enabled = false
+						middle.charge.Transparency = NumberSequence.new(1, 1)
+						middle.core.Transparency = NumberSequence.new(1, 1)
+					end
+				end)
+				chargingOrbRemovedConnectionCopy = collectionService:GetInstanceRemovedSignal("chargingOrb"):Connect(function(removedCharacter)
+					if removedCharacter == targetCharacter then
+						middle.charge.Enabled = false
+					end
+				end)
+			end
+		end
+	end
+
+	-- every tagged "orb" part without one gets the beam prefab and an end attachment
+	function module.setOrbProjectileEffects(_)
+		for _, orb in pairs(collectionService:GetTagged("orb")) do
+			if orb:FindFirstChild("endAttachment") == nil then
+				local projectileClone = particlesStorage:WaitForChild("orbProjectile"):Clone()
+				local endAttachment = Instance.new("Attachment")
+				endAttachment.Name = "endAttachment"
+				projectileClone.Parent = orb
+				endAttachment.Parent = orb
+				endAttachment.Position = Vector3.new(0, 0, 12, 0)
+				projectileClone.beam.Attachment1 = endAttachment
+			end
+		end
+	end
+
+	-- orb impact: the orb (first tagged one when nil) turns invisible, its beam is destroyed,
+	-- impact sparks / wave / sound play and the local player is shaken by distance
+	function module.setOrbProjectileImpact(orb)
+		if orb == nil then
+			orb = collectionService:GetTagged("orb")[1]
+		end
+		local orbProjectile = orb and orb:FindFirstChild("orbProjectile")
+		local distance = (humanoidRootPart.Position - orb.Position).Magnitude
+		orb.Transparency = 1
+		if orbProjectile then
+			orbProjectile:Destroy()
+		end
+		local impactSound = Instance.new("Sound")
+		impactSound.Volume = 1
+		impactSound.SoundId = "rbxassetid://85711612191029"
+		impactSound.Parent = orb
+		impactSound:Play()
+		local impactAttachment = particlesStorage.orbImpact:Clone()
+		impactAttachment.Parent = orb
+		impactAttachment.WorldPosition = orb.Position
+		impactAttachment.sparks:Emit(30)
+		impactAttachment.wave:Emit(5)
+		if distance <= 25 then
+			module.shakeScreen(5, 8, 16)
+			return
+		elseif distance <= 50 then
+			module.shakeScreen(5, 4, 8)
+			return
+		else
+			if distance <= 75 then
+				module.shakeScreen(5, 2, 4)
+			end
+			return
+		end
+	end
+
+	-- blood burst on a character (at most every 1.25 s per character, only with gore and blood
+	-- enabled): one attachment on the torso plus one drop that falls, lands on an anchored map
+	-- part and grows a splat there
+	function module.bloodyHitParticles(targetCharacter)
+		if bloodVisualCooldowns[targetCharacter] and (tick() - bloodVisualCooldowns[targetCharacter] < 1.25) then
+			return
+		end
+
+		bloodVisualCooldowns[targetCharacter] = tick()
+
+		if settings.goreAndBlood.Value == true then
+			local _ = targetCharacter:WaitForChild("HumanoidRootPart") -- only waits; the value is never read
+			local torsoPart = targetCharacter:WaitForChild("torso"):WaitForChild("torso")
+			local bloodAttachment = particlesStorage:WaitForChild("blood"):Clone()
+			local bloodDrops = {}
+			if collectionService:HasTag(targetCharacter, "metalsonic") then
+				bloodAttachment.blood.Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0))
+				bloodAttachment.blood_2.Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0))
+			end
+			-- spawns one drop that falls until it hits a valid surface
+			local function spawnBloodDrop()
+				local bloodDrop = localStorage.bloodPart:Clone()
+				bloodDrop.Velocity = Vector3.new(math.random(-10, 10), 0, math.random(-10, 10))
+				bloodDrop.CFrame = targetCharacter:GetPivot()
+				bloodDrop.Parent = currentMap
+				table.insert(bloodDrops, bloodDrop)
+				local dropConnection = nil
+				local dropBusy = false
+				dropConnection = runService.RenderStepped:Connect(function()
+					if dropBusy == false then
+						dropBusy = true
+						-- FIX START: force gravity and a strict raycast check
+						bloodDrop.Velocity = bloodDrop.Velocity - Vector3.new(0, 1.5, 0)
+
+						local raycastParams = RaycastParams.new()
+						raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+						raycastParams.FilterDescendantsInstances = {
+							character,
+							targetCharacter,
+							collectionService:GetTagged("morphed"),
+							bloodDrops
+						}
+
+						-- raycast downwards from the drop
+						local groundHit = workspace:Raycast(bloodDrop.Position, Vector3.new(0, -4, 0), raycastParams)
+
+						local isValidSurface = false
+						if groundHit ~= nil then
+							local hitPart = groundHit.Instance
+
+							-- only let the blood land when the part is ANCHORED (part of the map)
+							-- and visible and solid; this ignores players, moving hitboxes and accessories
+							if hitPart.Anchored == true
+								and hitPart.CanCollide == true
+								and hitPart.Transparency < 1
+								and hitPart.Name ~= "HumanoidRootPart" then
+								isValidSurface = true
+							end
+						end
+
+						if isValidSurface then
+							local splat = localStorage.blood:Clone()
+							local sizeScale = math.random(2, 5) / 10
+							local splatSize = Vector3.new((splat.Size.X + math.random(0, 25) / 10) * sizeScale, splat.Size.Y, (splat.Size.Z + math.random(0, 25) / 10) * sizeScale)
+							local rotation = module.getRotationBetween(splat.CFrame.UpVector, groundHit.Normal)
+							local splatTween = tweenService:Create(splat, bloodSplatTweenInfo, {
+								Size = splatSize
+							})
+							if collectionService:HasTag(targetCharacter, "metalsonic") then
+								splat.Color = Color3.fromRGB(0, 0, 0)
+							end
+							splat.splat.PlaybackSpeed = math.random(80, 120) / 100
+							splat.splat:Play()
+							splat.bloodAttachment.blood:Emit(10)
+							splat.Size = Vector3.new(0, 0, 0, 0)
+							splat.Position = groundHit.Position
+							splat.CFrame = splat.CFrame * rotation
+							splat.Parent = currentMap
+							splatTween:Play()
+							dropConnection:Disconnect()
+							dropConnection = nil
+						end
 						-- FIX END
-                        task.wait(0.1)
-                        v251 = false
-                    end
-                end)
-                v18:AddItem(v249, 3)
-            end
-                v259()
-            v259 = nil
-            v247.Parent = l_torso_3
-            v247.WorldCFrame = l_torso_3.CFrame
-            v247.blood:Emit(12)
-            v247.blood_2:Emit(100)
-            v18:AddItem(v247, 3)
-        end
-    end
-	v0.regularHitParticles = function(v261)
-		if not v261 then return end
+						task.wait(0.1)
+						dropBusy = false
+					end
+				end)
+				debris:AddItem(bloodDrop, 3)
+			end
+			spawnBloodDrop()
+			spawnBloodDrop = nil
+			bloodAttachment.Parent = torsoPart
+			bloodAttachment.WorldCFrame = torsoPart.CFrame
+			bloodAttachment.blood:Emit(12)
+			bloodAttachment.blood_2:Emit(100)
+			debris:AddItem(bloodAttachment, 3)
+		end
+	end
 
-		-- Fallback maestro para soportar Decoys, Clones y Skins
-		local torsoFolder = v261:FindFirstChild("torso")
-		local l_torso_4 = (torsoFolder and torsoFolder:FindFirstChild("torso")) or v261:FindFirstChild("HumanoidRootPart")
-		if not l_torso_4 then return end
+	-- hit sparks on the character's torso (root part as a fallback), so decoys, clones and skins
+	-- are supported as well
+	function module.regularHitParticles(targetCharacter)
+		if not targetCharacter then return end
 
-		local hitAsset = v24:FindFirstChild("hit")
+		local torsoFolder = targetCharacter:FindFirstChild("torso")
+		local hitPart = (torsoFolder and torsoFolder:FindFirstChild("torso")) or targetCharacter:FindFirstChild("HumanoidRootPart")
+		if not hitPart then return end
+
+		local hitAsset = particlesStorage:FindFirstChild("hit")
 		if not hitAsset then return end
 
-		local v263 = hitAsset:Clone()
-		v263.Parent = l_torso_4
-		v263.WorldCFrame = l_torso_4.CFrame
+		local hitAttachment = hitAsset:Clone()
+		hitAttachment.Parent = hitPart
+		hitAttachment.WorldCFrame = hitPart.CFrame
 
-		if v263:FindFirstChild("strikes") then
-			v263.strikes:Emit(10)
+		if hitAttachment:FindFirstChild("strikes") then
+			hitAttachment.strikes:Emit(10)
 		end
-		v18:AddItem(v263, 3)
+		debris:AddItem(hitAttachment, 3)
 	end
-    v0.playHitAnimation = function() --[[ Line: 1642 ]] --[[ Name: playHitAnimation ]]
-        -- upvalues: v15 (copy)
-        v15.requestHitAnimation():Play(0.2)
-    end
-    v0.playHardBlockAnimation = function() --[[ Line: 1652 ]] --[[ Name: playHardBlockAnimation ]]
-        local animatorModule = require(script.Parent.Parent.Parent:WaitForChild("animator"))
-        if animatorModule and animatorModule.requestHardBlockAnimation then
-            animatorModule.requestHardBlockAnimation():Play(0.2, nil, 0.8)
-        end
-    end
-	
-	 -- [NUEVO] LÓGICA DEL FANTASMA DE EVASIÓN CORREGIDA
-    v0.playEvadeAnimation = function(targetCharacter)
-        if not targetCharacter then return end
-        
-        -- 1. Capturar la pose EXACTA creando el clon en el mismo frame
-        local ghostFolder = Instance.new("Folder")
-        ghostFolder.Name = "EvadeGhost_" .. targetCharacter.Name
-        ghostFolder.Parent = workspace.CurrentCamera
-        
-        for _, part in ipairs(targetCharacter:GetDescendants()) do
-            if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and part.Transparency < 1 then
-                local wasArchivable = part.Archivable
-                part.Archivable = true
-                local clone = part:Clone()
-                part.Archivable = wasArchivable
-                
-                if clone then
-                    -- Limpiar scripts, físicas, partículas, dejando solo la malla visual
-                    for _, child in ipairs(clone:GetChildren()) do
-                        if not child:IsA("DataModelMesh") and not child:IsA("Decal") and not child:IsA("Texture") then
-                            child:Destroy()
-                        end
-                    end
-                    
-                    clone.Anchored = true
-                    clone.CanCollide = false
-                    clone.CanTouch = false
-                    clone.CanQuery = false
-                    clone.Massless = true
-                    clone.CFrame = part.CFrame
-                    
-                    -- Efecto de energía de evasión (Color Neon Celeste)
-                    clone.Color = Color3.fromRGB(0, 150, 255)
-                    clone.Material = Enum.Material.Neon
-                    clone.Transparency = 0.3
-                    
-                    if clone:IsA("MeshPart") then
-                        clone.TextureID = "" 
-                    end
-                    
-                    clone.Parent = ghostFolder
-                    
-                    game:GetService("TweenService"):Create(clone, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 1}):Play()
-                    
-                    local decal = clone:FindFirstChildOfClass("Decal")
-                    if decal then
-                        game:GetService("TweenService"):Create(decal, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 1}):Play()
-                    end
-                end
-            end
-        end
-        game:GetService("Debris"):AddItem(ghostFolder, 0.6)
-        
-        -- 2. Reproducir la animación SOLO si es nuestro personaje local (v3)
-        if targetCharacter == v3 then
-            local animatorModule = require(script.Parent.Parent.Parent:WaitForChild("animator"))
-            if animatorModule and animatorModule.playEvadeAnimation then
-                animatorModule.playEvadeAnimation()
-            end
-        end
-    end
-	
-    v0.setFireTornadoParticles = function(v264) --[[ Line: 1662 ]] --[[ Name: setFireTornadoParticles ]]
-        -- upvalues: v17 (copy)
-        if v17:HasTag(v264, "spinning") or v17:HasTag(v264, "thiefSpinning") then -- [FIX ISOLATION]
-            local l_torso_5 = v264:FindFirstChild("torso")
-            local l_collision_1 = l_torso_5 and l_torso_5:FindFirstChild("collision")
-            local hrp = v264:FindFirstChild("HumanoidRootPart")
-            
-            if l_collision_1 then
-                -- Usamos WaitForChild seguro
-                local specks = l_collision_1:WaitForChild("specks", 2)
-                local fire = l_collision_1:WaitForChild("fire", 2)
-                local spikes = l_collision_1:WaitForChild("spikes", 2)
-                
-                if specks and specks:IsA("ParticleEmitter") then specks:Emit(50) end
-                if fire and fire:IsA("ParticleEmitter") then fire.Enabled = true end
-                if spikes and spikes:IsA("ParticleEmitter") then spikes.Enabled = true end
-            end
-            
-            -- [NUEVO VISUAL FIRME ANTI-TILT: FIRE TORNADO MESH]
-            local visualMeshConn = nil
-            local meshClone = nil
-            
-            if hrp and l_torso_5 and l_torso_5:FindFirstChild("torso") then
-                local actualTorso = l_torso_5.torso
-                local localStorage = game:GetService("ReplicatedStorage"):FindFirstChild("localStorage")
-                local tornadoPrefab = localStorage and localStorage:FindFirstChild("fireTornado")
-                
-                if tornadoPrefab then
-                    meshClone = tornadoPrefab:Clone()
-                    meshClone.Name = "FirmFireTornadoVisual"
-                    meshClone.Anchored = true -- Al aislar sus físicas evitamos peso fantasma
-                    meshClone.CanCollide = false
-                    meshClone.CanTouch = false
-                    meshClone.CanQuery = false
-                    meshClone.Massless = true
-                    meshClone.Parent = hrp -- Conservamos la relación limpia 
-                    
-                    -- Render de cámara libre (Inclinación bloqueada, copia estricta del Yaw animado del Torso)
-                    visualMeshConn = game:GetService("RunService").RenderStepped:Connect(function()
-                        if not meshClone or not meshClone.Parent or not actualTorso or not hrp.Parent then
-                            if visualMeshConn then visualMeshConn:Disconnect() end
-                            return
-                        end
-                        
-                        -- Cachar la orientación frontal pura (1, 0, 1 quita cualquier inclinación diagonal y caídas)
-                        local flatLook = actualTorso.CFrame.LookVector * Vector3.new(1, 0, 1)
-                        if flatLook.Magnitude > 0.001 then
-                            flatLook = flatLook.Unit
-                            meshClone.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flatLook)
-                        else
-                            -- Fallback natural
-                            meshClone.CFrame = CFrame.new(hrp.Position)
-                        end
-                    end)
-                end
-            end
-            
-            local v268 = nil
-            do
-                local l_v268_0 = v268
-                
-                local function cleanupTornadoParticles(removedChar)
-                    if removedChar == v264 then
-                        if l_v268_0 then l_v268_0:Disconnect() l_v268_0 = nil end
-                        
-                        -- Detener Inyeccion Fix Visual!
-                        if visualMeshConn then visualMeshConn:Disconnect() visualMeshConn = nil end
-                        if meshClone then meshClone:Destroy() end
-                        
-                        if l_collision_1 then
-                            local fire = l_collision_1:FindFirstChild("fire")
-                            local spikes = l_collision_1:FindFirstChild("spikes")
-                            if fire and fire:IsA("ParticleEmitter") then fire.Enabled = false end
-                            if spikes and spikes:IsA("ParticleEmitter") then spikes.Enabled = false end
-                        end
-                    end
-                end
 
-                if v17:HasTag(v264, "spinning") then
-                    l_v268_0 = v17:GetInstanceRemovedSignal("spinning"):Connect(cleanupTornadoParticles)
-                else
-                    l_v268_0 = v17:GetInstanceRemovedSignal("thiefSpinning"):Connect(cleanupTornadoParticles)
-                end
-            end
-        end
-    end
-	
-	
-    v0.setHeatWaveParticles = function(v271) --[[ Line: 1708 ]] --[[ Name: setHeatWaveParticles ]]
-        local l_arm1_1 = v271.arm1
-        local l_arm2_1 = v271.arm2
-        local l_hand_2 = l_arm1_1.hand.hand
-        local l_hand2_1 = l_arm2_1.hand.hand2
-        l_hand_2.specks:Emit(30)
-        l_hand_2.fire.Enabled = true
-        l_hand2_1.specks:Emit(30)
-        l_hand2_1.fire.Enabled = true
-        task.delay(1, function() --[[ Line: 1729 ]]
-            -- upvalues: l_hand_2 (copy), l_hand2_1 (copy)
-            l_hand_2.fire.Enabled = false
-            l_hand2_1.fire.Enabled = false
-        end)
-    end
-    v0.setHeatWavePunchParticles = function(v276) --[[ Line: 1739 ]] --[[ Name: setHeatWavePunchParticles ]]
-        -- upvalues: v3 (copy), v17 (copy), v24 (copy), v23 (copy), v25 (copy), v18 (copy)
-        local v277 = RaycastParams.new()
-        v277.FilterType = Enum.RaycastFilterType.Exclude
-        v277.FilterDescendantsInstances = {
-            v3, 
-            v17:GetTagged("morphed")
-        }
-        local l_arm1_2 = v276.arm1
-        local l_arm2_2 = v276.arm2
-        local l_hand_3 = l_arm1_2.hand.hand
-        local l_hand2_2 = l_arm2_2.hand.hand2
-        local v282 = workspace:Raycast(l_hand_3.Position + Vector3.new(0, 2, 0, 0), Vector3.new(0, -5, 0, 0), v277)
-        local v283 = v24.smoke_2:Clone()
-        if v282 ~= nil then
-            local v284 = v23.impact:Clone()
-            local l_Instance_0 = v282.Instance
-            v284.Parent = v25
-            v284:PivotTo(CFrame.new(v282.Position))
-            v284.CFrame = v284.CFrame * CFrame.Angles(1.5707963267948966, 0, 0)
-            v284.Position = v284.Position + Vector3.new(0, 0.5, 0, 0)
-            v284.Material = v282.Material
-            v284.Color = v282.Instance.Color
-            v284.MaterialVariant = tostring(l_Instance_0.MaterialVariant)
-            for _ = math.random(3, 5), 0, -1 do
-                local v287 = v23.stuff:Clone()
-                v287.Material = v282.Material
-                v287.Color = v282.Instance.Color
-                v287.MaterialVariant = tostring(l_Instance_0.MaterialVariant)
-                v287.Parent = v25
-                v287:PivotTo(CFrame.new(v284.Position))
-                v287.Orientation = Vector3.new(math.random(-360, 360), math.random(-360, 360), math.random(-360, 360))
-                v287.Velocity = Vector3.new(math.random(-20, 20), 50, math.random(-20, 20))
-            end
-        end
-        l_hand_3.fire.Enabled = false
-        l_hand2_2.fire.Enabled = false
-        v283.Parent = l_hand_3
-        v283.smoke:Emit(30)
-        v18:AddItem(v283, 2)
-    end
-    v0.setHeatWaveTarget = function(v288, v289)
-        local l_HumanoidRootPart_7 = v288:WaitForChild("HumanoidRootPart")
-        local l_LinearVelocity_1 = Instance.new("LinearVelocity")
-        local v292 = v24.heatWave:Clone()
-        local v293 = v15.requestPushedAnimation()
-        local v294 = nil
-        local v295 = nil
-        if v288 == v3 then
-            local l_attachment_0 = v289:WaitForChild("attachment")
-            local v297 = CFrame.new(v4.Position, l_attachment_0.WorldPosition)
-            local v298 = false
-            l_LinearVelocity_1.Name = "knocked"
-            l_LinearVelocity_1.VectorVelocity = v297.LookVector * 50
-            l_LinearVelocity_1.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-            l_LinearVelocity_1.MaxForce = 65000
-            l_LinearVelocity_1.Parent = v4
-            v293:Play(0.2)
-            do
-                local l_v297_0, l_v298_0 = v297, v298
-                v294 = v20.Heartbeat:Connect(function()
-                    if l_v298_0 == false then
-                        l_v298_0 = true
-                        l_v297_0 = CFrame.new(v4.Position, (Vector3.new(l_attachment_0.WorldPosition.X, v4.Position.Y, l_attachment_0.WorldPosition.Z)))
-                        l_LinearVelocity_1.VectorVelocity = l_v297_0.LookVector * 50
-                        task.wait(0.1)
-                        l_v298_0 = false
-                    end
-                end)
-            end
-        end
-        v292.heatWave.Enabled = true
-        v292.fire.Enabled = true
-        v292.Parent = l_HumanoidRootPart_7
-        v295 = v289.Destroying:Connect(function()
-            v295:Disconnect()
-            v295 = nil
-            if v294 ~= nil then
-                v294:Disconnect()
-                v294 = nil
-            end
-            l_LinearVelocity_1:Destroy()
-            if v288 == v3 then
-                v293:Stop(0.2)
-            end
-            v292.heatWave.Enabled = false
-            v292.fire.Enabled = false
-            task.delay(1, function()
-                v292:Destroy()
-            end)
-        end)
-    end
-    v0.healingParticles = function(v301) --[[ Line: 1935 ]] --[[ Name: healingParticles ]]
-        -- upvalues: v24 (copy)
-        local l_HumanoidRootPart_8 = v301:WaitForChild("HumanoidRootPart")
-        local l_torso_7 = v301:WaitForChild("torso"):WaitForChild("torso")
-        if l_torso_7:FindFirstChild("healingParticles") == nil then
-            local v304 = v24:WaitForChild("healing"):Clone()
-            v304.Name = "healingParticles"
-            v304.Parent = l_torso_7
-            v304.WorldCFrame = l_torso_7.CFrame + l_HumanoidRootPart_8.CFrame.LookVector * 1
-            v304.light.Enabled = true
-            v304.sparkles.Enabled = true
-            v304.circles.Enabled = true
-        end
-    end
-    v0.stopHealingParticles = function(v305) --[[ Line: 1968 ]] --[[ Name: stopHealingParticles ]]
-        -- upvalues: v18 (copy)
-        local l_Attachment_1 = v305:WaitForChild("torso"):WaitForChild("torso"):FindFirstChildOfClass("Attachment")
-        if l_Attachment_1 ~= nil and l_Attachment_1.Name == "healingParticles" then
-            l_Attachment_1.light.Enabled = false
-            l_Attachment_1.sparkles.Enabled = false
-            l_Attachment_1.circles.Enabled = false
-            v18:AddItem(l_Attachment_1, 2)
-            return
-        else
-            return
-        end
-    end
-    v0.healedParticles = function(v307)
-		local torsoFolder = v307:FindFirstChild("torso")
+	function module.playHitAnimation()
+		animator.requestHitAnimation():Play(0.2)
+	end
+
+	function module.playHardBlockAnimation()
+		local animatorModule = require(script.Parent.Parent.Parent:WaitForChild("animator"))
+		if animatorModule and animatorModule.requestHardBlockAnimation then
+			animatorModule.requestHardBlockAnimation():Play(0.2, nil, 0.8)
+		end
+	end
+
+	-- [NEW] corrected evade ghost logic: a neon blue copy of every visible body part is left
+	-- behind and fades out in 0.5 s; the evade animation only plays for the local character
+	function module.playEvadeAnimation(targetCharacter)
+		if not targetCharacter then return end
+
+		-- 1. capture the EXACT pose by creating the clone in the same frame
+		local ghostFolder = Instance.new("Folder")
+		ghostFolder.Name = "EvadeGhost_" .. targetCharacter.Name
+		ghostFolder.Parent = workspace.CurrentCamera
+
+		for _, part in ipairs(targetCharacter:GetDescendants()) do
+			if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and part.Transparency < 1 then
+				local wasArchivable = part.Archivable
+				part.Archivable = true
+				local clone = part:Clone()
+				part.Archivable = wasArchivable
+
+				if clone then
+					-- remove scripts, physics and particles, keeping only the visual mesh
+					for _, child in ipairs(clone:GetChildren()) do
+						if not child:IsA("DataModelMesh") and not child:IsA("Decal") and not child:IsA("Texture") then
+							child:Destroy()
+						end
+					end
+
+					clone.Anchored = true
+					clone.CanCollide = false
+					clone.CanTouch = false
+					clone.CanQuery = false
+					clone.Massless = true
+					clone.CFrame = part.CFrame
+
+					-- evade energy look (neon light blue)
+					clone.Color = Color3.fromRGB(0, 150, 255)
+					clone.Material = Enum.Material.Neon
+					clone.Transparency = 0.3
+
+					if clone:IsA("MeshPart") then
+						clone.TextureID = ""
+					end
+
+					clone.Parent = ghostFolder
+
+					game:GetService("TweenService"):Create(clone, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 1}):Play()
+
+					local decal = clone:FindFirstChildOfClass("Decal")
+					if decal then
+						game:GetService("TweenService"):Create(decal, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 1}):Play()
+					end
+				end
+			end
+		end
+		game:GetService("Debris"):AddItem(ghostFolder, 0.6)
+
+		-- 2. play the animation ONLY for our own local character
+		if targetCharacter == character then
+			local animatorModule = require(script.Parent.Parent.Parent:WaitForChild("animator"))
+			if animatorModule and animatorModule.playEvadeAnimation then
+				animatorModule.playEvadeAnimation()
+			end
+		end
+	end
+
+	-- fire tornado of a "spinning" / "thiefSpinning" character: emitter bursts on its collision
+	-- part plus an upright tornado mesh under the root part; both end when the tag is removed
+	function module.setFireTornadoParticles(targetCharacter)
+		if collectionService:HasTag(targetCharacter, "spinning") or collectionService:HasTag(targetCharacter, "thiefSpinning") then -- [FIX ISOLATION]
+			local torsoFolder = targetCharacter:FindFirstChild("torso")
+			local collision = torsoFolder and torsoFolder:FindFirstChild("collision")
+			local hrp = targetCharacter:FindFirstChild("HumanoidRootPart")
+
+			if collision then
+				-- safe WaitForChild (2 s timeout)
+				local specks = collision:WaitForChild("specks", 2)
+				local fire = collision:WaitForChild("fire", 2)
+				local spikes = collision:WaitForChild("spikes", 2)
+
+				if specks and specks:IsA("ParticleEmitter") then specks:Emit(50) end
+				if fire and fire:IsA("ParticleEmitter") then fire.Enabled = true end
+				if spikes and spikes:IsA("ParticleEmitter") then spikes.Enabled = true end
+			end
+
+			-- [NEW] firm anti-tilt visual: fire tornado mesh
+			local visualMeshConn = nil
+			local meshClone = nil
+
+			if hrp and torsoFolder and torsoFolder:FindFirstChild("torso") then
+				local actualTorso = torsoFolder.torso
+				local localStorageFolder = game:GetService("ReplicatedStorage"):FindFirstChild("localStorage")
+				local tornadoPrefab = localStorageFolder and localStorageFolder:FindFirstChild("fireTornado")
+
+				if tornadoPrefab then
+					meshClone = tornadoPrefab:Clone()
+					meshClone.Name = "FirmFireTornadoVisual"
+					meshClone.Anchored = true -- isolating its physics avoids ghost weight
+					meshClone.CanCollide = false
+					meshClone.CanTouch = false
+					meshClone.CanQuery = false
+					meshClone.Massless = true
+					meshClone.Parent = hrp -- the clean relationship is kept
+
+					-- free camera render (tilt locked, strict copy of the torso's animated yaw)
+					visualMeshConn = game:GetService("RunService").RenderStepped:Connect(function()
+						if not meshClone or not meshClone.Parent or not actualTorso or not hrp.Parent then
+							if visualMeshConn then visualMeshConn:Disconnect() end
+							return
+						end
+
+						-- catch the pure frontal orientation ((1, 0, 1) removes any diagonal tilt and drops)
+						local flatLook = actualTorso.CFrame.LookVector * Vector3.new(1, 0, 1)
+						if flatLook.Magnitude > 0.001 then
+							flatLook = flatLook.Unit
+							meshClone.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + flatLook)
+						else
+							-- natural fallback
+							meshClone.CFrame = CFrame.new(hrp.Position)
+						end
+					end)
+				end
+			end
+
+			local tornadoTagRemovedConnection = nil
+			do
+				local tornadoTagRemovedConnectionCopy = tornadoTagRemovedConnection
+
+				local function cleanupTornadoParticles(removedChar)
+					if removedChar == targetCharacter then
+						if tornadoTagRemovedConnectionCopy then tornadoTagRemovedConnectionCopy:Disconnect() tornadoTagRemovedConnectionCopy = nil end
+
+						-- stop the visual fix injection
+						if visualMeshConn then visualMeshConn:Disconnect() visualMeshConn = nil end
+						if meshClone then meshClone:Destroy() end
+
+						if collision then
+							local fire = collision:FindFirstChild("fire")
+							local spikes = collision:FindFirstChild("spikes")
+							if fire and fire:IsA("ParticleEmitter") then fire.Enabled = false end
+							if spikes and spikes:IsA("ParticleEmitter") then spikes.Enabled = false end
+						end
+					end
+				end
+
+				if collectionService:HasTag(targetCharacter, "spinning") then
+					tornadoTagRemovedConnectionCopy = collectionService:GetInstanceRemovedSignal("spinning"):Connect(cleanupTornadoParticles)
+				else
+					tornadoTagRemovedConnectionCopy = collectionService:GetInstanceRemovedSignal("thiefSpinning"):Connect(cleanupTornadoParticles)
+				end
+			end
+		end
+	end
+
+	-- Blaze's heat wave: specks burst and fire on both hands for 1 s
+	function module.setHeatWaveParticles(targetCharacter)
+		local arm1 = targetCharacter.arm1
+		local arm2 = targetCharacter.arm2
+		local hand = arm1.hand.hand
+		local hand2 = arm2.hand.hand2
+		hand.specks:Emit(30)
+		hand.fire.Enabled = true
+		hand2.specks:Emit(30)
+		hand2.fire.Enabled = true
+		task.delay(1, function()
+			hand.fire.Enabled = false
+			hand2.fire.Enabled = false
+		end)
+	end
+
+	-- heat wave punch: a smoke puff on the first hand; when the fist ray hits the ground, the
+	-- impact model copies the hit material and 3-5 debris pieces fly up
+	function module.setHeatWavePunchParticles(targetCharacter)
+		local raycastParams = RaycastParams.new()
+		raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+		raycastParams.FilterDescendantsInstances = {
+			character,
+			collectionService:GetTagged("morphed")
+		}
+		local arm1 = targetCharacter.arm1
+		local arm2 = targetCharacter.arm2
+		local hand = arm1.hand.hand
+		local hand2 = arm2.hand.hand2
+		local groundHit = workspace:Raycast(hand.Position + Vector3.new(0, 2, 0, 0), Vector3.new(0, -5, 0, 0), raycastParams)
+		local smokeAttachment = particlesStorage.smoke_2:Clone()
+		if groundHit ~= nil then
+			local impactModel = localStorage.impact:Clone()
+			local hitInstance = groundHit.Instance
+			impactModel.Parent = currentMap
+			impactModel:PivotTo(CFrame.new(groundHit.Position))
+			impactModel.CFrame = impactModel.CFrame * CFrame.Angles(1.5707963267948966, 0, 0)
+			impactModel.Position = impactModel.Position + Vector3.new(0, 0.5, 0, 0)
+			impactModel.Material = groundHit.Material
+			impactModel.Color = groundHit.Instance.Color
+			impactModel.MaterialVariant = tostring(hitInstance.MaterialVariant)
+			for _ = math.random(3, 5), 0, -1 do
+				local debrisPiece = localStorage.stuff:Clone()
+				debrisPiece.Material = groundHit.Material
+				debrisPiece.Color = groundHit.Instance.Color
+				debrisPiece.MaterialVariant = tostring(hitInstance.MaterialVariant)
+				debrisPiece.Parent = currentMap
+				debrisPiece:PivotTo(CFrame.new(impactModel.Position))
+				debrisPiece.Orientation = Vector3.new(math.random(-360, 360), math.random(-360, 360), math.random(-360, 360))
+				debrisPiece.Velocity = Vector3.new(math.random(-20, 20), 50, math.random(-20, 20))
+			end
+		end
+		hand.fire.Enabled = false
+		hand2.fire.Enabled = false
+		smokeAttachment.Parent = hand
+		smokeAttachment.smoke:Emit(30)
+		debris:AddItem(smokeAttachment, 2)
+	end
+
+	-- the heat wave attachment is put on the hit character; the local player, when hit, is pushed
+	-- towards the projectile (re-aimed every Heartbeat while it lives) and plays the pushed
+	-- animation (its track is requested from the animator on every call). Everything is undone
+	-- when the projectile is destroyed
+	function module.setHeatWaveTarget(targetCharacter, projectile)
+		local rootPart = targetCharacter:WaitForChild("HumanoidRootPart")
+		local pushVelocity = Instance.new("LinearVelocity")
+		local heatWaveAttachment = particlesStorage.heatWave:Clone()
+		local pushedTrack = animator.requestPushedAnimation()
+		local heartbeatConnection = nil
+		local destroyingConnection = nil
+		if targetCharacter == character then
+			local projectileAttachment = projectile:WaitForChild("attachment")
+			local aimCFrame = CFrame.new(humanoidRootPart.Position, projectileAttachment.WorldPosition)
+			local aimBusy = false
+			pushVelocity.Name = "knocked"
+			pushVelocity.VectorVelocity = aimCFrame.LookVector * 50
+			pushVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+			pushVelocity.MaxForce = 65000
+			pushVelocity.Parent = humanoidRootPart
+			pushedTrack:Play(0.2)
+			do
+				local aimCFrameCopy, aimBusyCopy = aimCFrame, aimBusy
+				heartbeatConnection = runService.Heartbeat:Connect(function()
+					if aimBusyCopy == false then
+						aimBusyCopy = true
+						aimCFrameCopy = CFrame.new(humanoidRootPart.Position,
+							(Vector3.new(projectileAttachment.WorldPosition.X, humanoidRootPart.Position.Y, projectileAttachment.WorldPosition.Z)))
+						pushVelocity.VectorVelocity = aimCFrameCopy.LookVector * 50
+						task.wait(0.1)
+						aimBusyCopy = false
+					end
+				end)
+			end
+		end
+		heatWaveAttachment.heatWave.Enabled = true
+		heatWaveAttachment.fire.Enabled = true
+		heatWaveAttachment.Parent = rootPart
+		destroyingConnection = projectile.Destroying:Connect(function()
+			destroyingConnection:Disconnect()
+			destroyingConnection = nil
+			if heartbeatConnection ~= nil then
+				heartbeatConnection:Disconnect()
+				heartbeatConnection = nil
+			end
+			pushVelocity:Destroy()
+			if targetCharacter == character then
+				pushedTrack:Stop(0.2)
+			end
+			heatWaveAttachment.heatWave.Enabled = false
+			heatWaveAttachment.fire.Enabled = false
+			task.delay(1, function()
+				heatWaveAttachment:Destroy()
+			end)
+		end)
+	end
+
+	function module.healingParticles(targetCharacter)
+		local rootPart = targetCharacter:WaitForChild("HumanoidRootPart")
+		local torsoPart = targetCharacter:WaitForChild("torso"):WaitForChild("torso")
+		if torsoPart:FindFirstChild("healingParticles") == nil then
+			local healingAttachment = particlesStorage:WaitForChild("healing"):Clone()
+			healingAttachment.Name = "healingParticles"
+			healingAttachment.Parent = torsoPart
+			healingAttachment.WorldCFrame = torsoPart.CFrame + rootPart.CFrame.LookVector * 1
+			healingAttachment.light.Enabled = true
+			healingAttachment.sparkles.Enabled = true
+			healingAttachment.circles.Enabled = true
+		end
+	end
+
+	function module.stopHealingParticles(targetCharacter)
+		local healingAttachment = targetCharacter:WaitForChild("torso"):WaitForChild("torso"):FindFirstChildOfClass("Attachment")
+		if healingAttachment ~= nil and healingAttachment.Name == "healingParticles" then
+			healingAttachment.light.Enabled = false
+			healingAttachment.sparkles.Enabled = false
+			healingAttachment.circles.Enabled = false
+			debris:AddItem(healingAttachment, 2)
+			return
+		else
+			return
+		end
+	end
+
+	-- burst of healed particles on the torso; the local player additionally gets a green border
+	-- image and a 0.5 s flash of blur and colour correction
+	function module.healedParticles(targetCharacter)
+		local torsoFolder = targetCharacter:FindFirstChild("torso")
 		if not torsoFolder then return end
 		local actualTorso = torsoFolder:FindFirstChild("torso")
 		if not actualTorso then return end
 
-		local healedTemplate = v24:FindFirstChild("healed")
+		local healedTemplate = particlesStorage:FindFirstChild("healed")
 		if not healedTemplate then return end
 
-		local v308 = healedTemplate:Clone()
-		v308.Parent = actualTorso
-		
-		-- [FIX] Usar FindFirstChild para evitar crasheos si falta una partícula
-		if v308:FindFirstChild("healingWave1") then v308.healingWave1:Emit(5) end
-		if v308:FindFirstChild("healingWave2") then v308.healingWave2:Emit(5) end
-		if v308:FindFirstChild("sparks") then v308.sparks:Emit(30) end
-		if v308:FindFirstChild("starSparks") then v308.starSparks:Emit(20) end
-		if v308:FindFirstChild("soundEffect") then v308.soundEffect:Play() end
-		
-		v18:AddItem(v308, 3)
-		
-		if v307 == v3 then
-			v16.createImage("healedBorder", "rbxassetid://15902674337", Color3.fromRGB(0, 255, 0), 0, false)
-			local v309 = v21:Create(v26, v44, {
-				Size = v26.Size
-			})
-			local v310 = v21:Create(v27, v44, {
-				TintColor = v27.TintColor
-			})
-			v26.Size = 0
-			v27.TintColor = Color3.fromRGB(255, 255, 255)
-			v309:Play()
-			v310:Play()
-			v16.removeImage("healedBorder", true, true)
-		end
-	end
-        v0.createShield = function(v311, v312, v313)
-        local v314 = v14[v311.Name]
-        if v314 and v314:FindFirstChild("shieldHealth") then
-            local l_shieldHealth_0 = v314.shieldHealth
-            local torsoFolder = v311:FindFirstChild("torso")
-            local l_torso_8 = torsoFolder and torsoFolder:FindFirstChild("torso")
-            if not l_torso_8 then return end -- Si no tiene torso, cancelamos
-            
-            local v317 = v24:WaitForChild(v312):Clone()
-            
-            -- [FIX] Evitar WaitForChild en 'device' por si el personaje (como Sally Spectr) no lo tiene
-            local l_device_0 = nil
-            local arm1 = v313:FindFirstChild("arm1")
-            if arm1 then
-                l_device_0 = arm1:FindFirstChild("device")
-            end
-            
-            local v319 = nil
-            local v320 = nil
-            v319 = l_shieldHealth_0:GetPropertyChangedSignal("Value"):Connect(function()
-                if l_shieldHealth_0.Value > 0 then
-                    v317.damaged:Play()
-                    v317.brokenParticles:Emit(30)
-                end
-                v317.stun:Play()
-            end)
-            do
-                local l_v319_0, l_v320_0 = v319, v320
-                l_v320_0 = l_shieldHealth_0.Destroying:Connect(function()
-                    l_v320_0:Disconnect()
-                    l_v320_0 = nil
-                    l_v319_0:Disconnect()
-                    l_v319_0 = nil
-                end)
-                if l_device_0 and l_device_0:FindFirstChild("screen") then
-                    l_device_0.screen.Color = Color3.fromRGB(0, 255, 0)
-                end
-                v317.Parent = l_torso_8
-                if v317:FindFirstChild("brokenParticles") then
-                    v317.brokenParticles.Enabled = false
-                end
-                v317.bubble.Enabled = true
-                if v317:FindFirstChild("secondaryBubble") then
-                    v317.secondaryBubble.Enabled = true
-                end
-                v317.enabled:Play()
-                v317.used:Play()
-            end
-        end
-    end
-    v0.doShieldAction = function(v323, v324) --[[ Line: 2135 ]] --[[ Name: doShieldAction ]]
-        -- upvalues: v3 (copy), v5 (copy), v4 (copy), v0 (ref), v32 (copy), v18 (copy)
-        local _ = v323:WaitForChild("torso"):WaitForChild("torso"):WaitForChild(v324)
-        if v324 == "waterShield" then
-            if v323 == v3 and v5.FloorMaterial == Enum.Material.Air then
-                local l_LinearVelocity_2 = Instance.new("LinearVelocity")
-                local v327 = nil
-                l_LinearVelocity_2.Name = "waterShieldBoost"
-                l_LinearVelocity_2.VectorVelocity = Vector3.new(0, -165, 0, 0)
-                l_LinearVelocity_2.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-                l_LinearVelocity_2.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-                l_LinearVelocity_2.MaxAxesForce = Vector3.new(0, 20000, 0, 0)
-                l_LinearVelocity_2.Parent = v4
-                v327 = v5:GetPropertyChangedSignal("FloorMaterial"):Connect(function() --[[ Line: 2170 ]]
-                    -- upvalues: v5 (ref), v327 (ref), v0 (ref), v323 (copy), v32 (ref), v4 (ref), l_LinearVelocity_2 (copy)
-                    if v5.FloorMaterial ~= Enum.Material.Air then
-                        v327:Disconnect()
-                        v327 = nil
-                        v0.doShieldActionEffect(v323, "waterShield")
-                        v32:FireServer("doShieldActionEffect")
-                        
-                        -- [MODIFICACIÓN] Detección de impacto contra EXE para potenciar salto
-                        local bounceMultiplier = 1
-                        local rayParams = RaycastParams.new()
-                        rayParams.FilterDescendantsInstances = {v323} -- Ignorar al jugador
-                        rayParams.FilterType = Enum.RaycastFilterType.Exclude
-                        
-                        -- Lanzar rayo hacia abajo para ver qué pisamos
-                        local hitResult = workspace:Raycast(v4.Position, Vector3.new(0, -6, 0), rayParams)
-                        
-                        if hitResult and hitResult.Instance then
-                            local hitModel = hitResult.Instance:FindFirstAncestorOfClass("Model")
-                            if hitModel and hitModel:HasTag("exe") then
-                                -- Impacto confirmado contra el Exe: Potenciar salto un 60%
-                                bounceMultiplier = 1.6
-                            end
-                        end
+		local healedAttachment = healedTemplate:Clone()
+		healedAttachment.Parent = actualTorso
 
-                        local v328 = math.abs(v4.AssemblyLinearVelocity.Y)
-                        -- Aplicar multiplicador al rebote
-                        l_LinearVelocity_2.VectorVelocity = Vector3.new(0, v328 * 0.36 * bounceMultiplier, 0)
-                        
-                        task.delay(0.5, function() --[[ Line: 2196 ]]
-                            -- upvalues: l_LinearVelocity_2 (ref)
-                            l_LinearVelocity_2:Destroy()
-                        end)
-                    end
-                end)
-                return
-            end
-        elseif v324 == "fireShield" and v323 == v3 and v5.FloorMaterial == Enum.Material.Air then
-            local l_LinearVelocity_3 = Instance.new("LinearVelocity")
-            l_LinearVelocity_3.Name = "linearVelocity"
-            l_LinearVelocity_3.VectorVelocity = v4.CFrame.LookVector * 150
-            l_LinearVelocity_3.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-            l_LinearVelocity_3.MaxForce = 20000
-            l_LinearVelocity_3.Parent = v4
-            v0.doShieldActionEffect(v323, "fireShield")
-            v32:FireServer("doShieldActionEffect")
-            v18:AddItem(l_LinearVelocity_3, 0.25)
-        end
-    end
-    v0.doShieldActionEffect = function(v330, v331) --[[ Line: 2238 ]] --[[ Name: doShieldActionEffect ]]
-        -- upvalues: v20 (copy)
-        local v332 = v330:WaitForChild("torso"):WaitForChild("torso"):WaitForChild(v331)
-        local l_bubble_0 = v332:FindFirstChild("bubble")
-        if l_bubble_0 ~= nil then
-            local v334 = 40
-            local v335 = false
-            local v336 = nil
-            if v331 == "waterShield" then
-                v332.bounce:Play()
-            elseif v331 == "fireShield" then
-                v332.boost:Play()
-                v332.brokenParticles:Emit(20)
-            end
-            l_bubble_0.Squash = NumberSequence.new(-v334 / 100, -v334 / 100)
-            do
-                local l_v334_0, l_v335_0, l_v336_0 = v334, v335, v336
-                l_v336_0 = v20.RenderStepped:Connect(function() --[[ Line: 2285 ]]
-                    -- upvalues: l_v335_0 (ref), l_v334_0 (ref), l_v336_0 (ref), l_bubble_0 (copy)
-                    if l_v335_0 == false then
-                        l_v335_0 = true
-                        if l_v334_0 > 5 then
-                            l_v334_0 = l_v334_0 - 5
-                        else
-                            l_v334_0 = 0
-                            l_v336_0:Disconnect()
-                            l_v336_0 = nil
-                        end
-                        if l_bubble_0 ~= nil then
-                            l_bubble_0.Squash = NumberSequence.new(-l_v334_0 / 100, -l_v334_0 / 100)
-                        end
-                        task.wait(0.05)
-                        l_v335_0 = false
-                    end
-                end)
-            end
-        end
-    end
-    v0.removeShield = function(v340, v341, v342)
-	local _ = v14[v340.Name]
-	local torsoMesh = v340:WaitForChild("torso", 5) and v340.torso:WaitForChild("torso", 5)
-	if not torsoMesh then return end
-	
-	local v344 = torsoMesh:FindFirstChild(v342) -- Usar FindFirstChild evita yields infinitos
-	
-	if v341 and v341:FindFirstChild("arm1") and v341.arm1:FindFirstChild("device") then
-		v341.arm1.device.screen.Color = Color3.fromRGB(255, 89, 89)
+		-- [FIX] FindFirstChild so a missing particle cannot crash the effect
+		if healedAttachment:FindFirstChild("healingWave1") then healedAttachment.healingWave1:Emit(5) end
+		if healedAttachment:FindFirstChild("healingWave2") then healedAttachment.healingWave2:Emit(5) end
+		if healedAttachment:FindFirstChild("sparks") then healedAttachment.sparks:Emit(30) end
+		if healedAttachment:FindFirstChild("starSparks") then healedAttachment.starSparks:Emit(20) end
+		if healedAttachment:FindFirstChild("soundEffect") then healedAttachment.soundEffect:Play() end
+
+		debris:AddItem(healedAttachment, 3)
+
+		if targetCharacter == character then
+			screenEffects.createImage("healedBorder", "rbxassetid://15902674337", Color3.fromRGB(0, 255, 0), 0, false)
+			local blurSizeTween = tweenService:Create(blur, healedFlashTweenInfo, {
+				Size = blur.Size
+			})
+			local tintTween = tweenService:Create(colorCorrection, healedFlashTweenInfo, {
+				TintColor = colorCorrection.TintColor
+			})
+			blur.Size = 0
+			colorCorrection.TintColor = Color3.fromRGB(255, 255, 255)
+			blurSizeTween:Play()
+			tintTween:Play()
+			screenEffects.removeImage("healedBorder", true, true)
+		end
 	end
-	
-	if v344 then
-		-- Detener el bucle de sonido continuo
-		if v344:FindFirstChild("enabled") then
-			v344.enabled:Stop()
+
+	-- shield bubble attachment on a character that has a shieldHealth value in displayPlayers;
+	-- every change of the value plays the stun sound (plus the damaged sound and a burst while
+	-- it is above 0) and destroying the value ends the connections. The device screen of the
+	-- caster turns green
+	function module.createShield(targetCharacter, shieldName, casterCharacter)
+		local playerFolder = displayPlayers[targetCharacter.Name]
+		if playerFolder and playerFolder:FindFirstChild("shieldHealth") then
+			local shieldHealth = playerFolder.shieldHealth
+			local torsoFolder = targetCharacter:FindFirstChild("torso")
+			local torsoPart = torsoFolder and torsoFolder:FindFirstChild("torso")
+			if not torsoPart then return end -- no torso: cancelled
+
+			local shieldAttachment = particlesStorage:WaitForChild(shieldName):Clone()
+
+			-- [FIX] no WaitForChild on 'device': a character (like Sally Spectr) may not have one
+			local device = nil
+			local arm1 = casterCharacter:FindFirstChild("arm1")
+			if arm1 then
+				device = arm1:FindFirstChild("device")
+			end
+
+			local healthChangedConnection = nil
+			local destroyingConnection = nil
+			healthChangedConnection = shieldHealth:GetPropertyChangedSignal("Value"):Connect(function()
+				if shieldHealth.Value > 0 then
+					shieldAttachment.damaged:Play()
+					shieldAttachment.brokenParticles:Emit(30)
+				end
+				shieldAttachment.stun:Play()
+			end)
+			do
+				local healthChangedConnectionCopy, destroyingConnectionCopy = healthChangedConnection, destroyingConnection
+				destroyingConnectionCopy = shieldHealth.Destroying:Connect(function()
+					destroyingConnectionCopy:Disconnect()
+					destroyingConnectionCopy = nil
+					healthChangedConnectionCopy:Disconnect()
+					healthChangedConnectionCopy = nil
+				end)
+				if device and device:FindFirstChild("screen") then
+					device.screen.Color = Color3.fromRGB(0, 255, 0)
+				end
+				shieldAttachment.Parent = torsoPart
+				if shieldAttachment:FindFirstChild("brokenParticles") then
+					shieldAttachment.brokenParticles.Enabled = false
+				end
+				shieldAttachment.bubble.Enabled = true
+				if shieldAttachment:FindFirstChild("secondaryBubble") then
+					shieldAttachment.secondaryBubble.Enabled = true
+				end
+				shieldAttachment.enabled:Play()
+				shieldAttachment.used:Play()
+			end
 		end
-		
-		-- Destruir/Apagar las burbujas visuales inmediatamente
-		if v344:FindFirstChild("bubble") then v344.bubble:Destroy() end
-		if v344:FindFirstChild("secondaryBubble") then v344.secondaryBubble:Destroy() end
-		
-		-- Reparentar los sonidos de ruptura al torso para que terminen de sonar completos
-		if v344:FindFirstChild("broken") then
-			local sfx = v344.broken
-			sfx.Parent = torsoMesh
-			sfx:Play()
-			task.delay(3, function() if sfx then sfx:Destroy() end end)
+	end
+
+	-- special action of the local player's shield while in the air: the water shield dives down
+	-- (165 studs/s) and bounces off the ground (60 % higher when landing on an EXE), the fire
+	-- shield dashes forward; the server is told through "doShieldActionEffect"
+	function module.doShieldAction(targetCharacter, shieldName)
+		local _ = targetCharacter:WaitForChild("torso"):WaitForChild("torso"):WaitForChild(shieldName) -- only waits; never read
+		if shieldName == "waterShield" then
+			if targetCharacter == character and humanoid.FloorMaterial == Enum.Material.Air then
+				local boostVelocity = Instance.new("LinearVelocity")
+				local floorMaterialConnection = nil
+				boostVelocity.Name = "waterShieldBoost"
+				boostVelocity.VectorVelocity = Vector3.new(0, -165, 0, 0)
+				boostVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+				boostVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+				boostVelocity.MaxAxesForce = Vector3.new(0, 20000, 0, 0)
+				boostVelocity.Parent = humanoidRootPart
+				floorMaterialConnection = humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+					if humanoid.FloorMaterial ~= Enum.Material.Air then
+						floorMaterialConnection:Disconnect()
+						floorMaterialConnection = nil
+						module.doShieldActionEffect(targetCharacter, "waterShield")
+						abilitiesRemote:FireServer("doShieldActionEffect")
+
+						-- [MODIFICATION] detect a landing on an EXE to power up the bounce
+						local bounceMultiplier = 1
+						local rayParams = RaycastParams.new()
+						rayParams.FilterDescendantsInstances = {targetCharacter} -- ignore the player
+						rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+						-- ray straight down to see what we are standing on
+						local hitResult = workspace:Raycast(humanoidRootPart.Position, Vector3.new(0, -6, 0), rayParams)
+
+						if hitResult and hitResult.Instance then
+							local hitModel = hitResult.Instance:FindFirstAncestorOfClass("Model")
+							if hitModel and hitModel:HasTag("exe") then
+								-- confirmed landing on the Exe: bounce 60 % higher
+								bounceMultiplier = 1.6
+							end
+						end
+
+						local upwardSpeed = math.abs(humanoidRootPart.AssemblyLinearVelocity.Y)
+						-- apply the multiplier to the bounce
+						boostVelocity.VectorVelocity = Vector3.new(0, upwardSpeed * 0.36 * bounceMultiplier, 0)
+
+						task.delay(0.5, function()
+							boostVelocity:Destroy()
+						end)
+					end
+				end)
+				return
+			end
+		elseif shieldName == "fireShield" and targetCharacter == character and humanoid.FloorMaterial == Enum.Material.Air then
+			local dashVelocity = Instance.new("LinearVelocity")
+			dashVelocity.Name = "linearVelocity"
+			dashVelocity.VectorVelocity = humanoidRootPart.CFrame.LookVector * 150
+			dashVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+			dashVelocity.MaxForce = 20000
+			dashVelocity.Parent = humanoidRootPart
+			module.doShieldActionEffect(targetCharacter, "fireShield")
+			abilitiesRemote:FireServer("doShieldActionEffect")
+			debris:AddItem(dashVelocity, 0.25)
 		end
-		if v344:FindFirstChild("brokenB") then
-			local sfxB = v344.brokenB
-			sfxB.Parent = torsoMesh
-			sfxB:Play()
-			task.delay(3, function() if sfxB then sfxB:Destroy() end end)
+	end
+
+	-- squashes the bubble of a shield attachment from 40 % to 0 over a few frames; plays the
+	-- bounce (water) or boost sound and a burst (fire)
+	function module.doShieldActionEffect(targetCharacter, shieldName)
+		local shieldAttachment = targetCharacter:WaitForChild("torso"):WaitForChild("torso"):WaitForChild(shieldName)
+		local bubble = shieldAttachment:FindFirstChild("bubble")
+		if bubble ~= nil then
+			local squash = 40
+			local squashBusy = false
+			local renderSteppedConnection = nil
+			if shieldName == "waterShield" then
+				shieldAttachment.bounce:Play()
+			elseif shieldName == "fireShield" then
+				shieldAttachment.boost:Play()
+				shieldAttachment.brokenParticles:Emit(20)
+			end
+			bubble.Squash = NumberSequence.new(-squash / 100, -squash / 100)
+			do
+				local squashCopy, squashBusyCopy, renderSteppedConnectionCopy = squash, squashBusy, renderSteppedConnection
+				renderSteppedConnectionCopy = runService.RenderStepped:Connect(function()
+					if squashBusyCopy == false then
+						squashBusyCopy = true
+						if squashCopy > 5 then
+							squashCopy = squashCopy - 5
+						else
+							squashCopy = 0
+							renderSteppedConnectionCopy:Disconnect()
+							renderSteppedConnectionCopy = nil
+						end
+						if bubble ~= nil then
+							bubble.Squash = NumberSequence.new(-squashCopy / 100, -squashCopy / 100)
+						end
+						task.wait(0.05)
+						squashBusyCopy = false
+					end
+				end)
+			end
 		end
-		
-		-- Emitir partículas de estallido
-		if v344:FindFirstChild("brokenParticles") then
-			v344.brokenParticles.Enabled = true
-			v344.brokenParticles:Emit(50)
+	end
+
+	-- removes a shield from a character: the caster's device screen turns red, the loop sound
+	-- stops, the bubbles are destroyed and the broken sounds / particles play
+	function module.removeShield(targetCharacter, casterCharacter, shieldName)
+		local _ = displayPlayers[targetCharacter.Name] -- never read
+		local torsoMesh = targetCharacter:WaitForChild("torso", 5) and targetCharacter.torso:WaitForChild("torso", 5)
+		if not torsoMesh then return end
+
+		local shieldAttachment = torsoMesh:FindFirstChild(shieldName) -- FindFirstChild avoids infinite yields
+
+		if casterCharacter and casterCharacter:FindFirstChild("arm1") and casterCharacter.arm1:FindFirstChild("device") then
+			casterCharacter.arm1.device.screen.Color = Color3.fromRGB(255, 89, 89)
 		end
-		
-		-- Destruir el attachment local de forma segura tras emitir
-		task.delay(0.5, function()
-			if v344 and v344.Parent then
-				v344:Destroy()
+
+		if shieldAttachment then
+			-- stop the continuous sound loop
+			if shieldAttachment:FindFirstChild("enabled") then
+				shieldAttachment.enabled:Stop()
+			end
+
+			-- destroy / switch off the visual bubbles immediately
+			if shieldAttachment:FindFirstChild("bubble") then shieldAttachment.bubble:Destroy() end
+			if shieldAttachment:FindFirstChild("secondaryBubble") then shieldAttachment.secondaryBubble:Destroy() end
+
+			-- move the breaking sounds to the torso so they finish playing
+			if shieldAttachment:FindFirstChild("broken") then
+				local sfx = shieldAttachment.broken
+				sfx.Parent = torsoMesh
+				sfx:Play()
+				task.delay(3, function() if sfx then sfx:Destroy() end end)
+			end
+			if shieldAttachment:FindFirstChild("brokenB") then
+				local sfxB = shieldAttachment.brokenB
+				sfxB.Parent = torsoMesh
+				sfxB:Play()
+				task.delay(3, function() if sfxB then sfxB:Destroy() end end)
+			end
+
+			-- emit the burst particles
+			if shieldAttachment:FindFirstChild("brokenParticles") then
+				shieldAttachment.brokenParticles.Enabled = true
+				shieldAttachment.brokenParticles:Emit(50)
+			end
+
+			-- destroy the local attachment safely after emitting
+			task.delay(0.5, function()
+				if shieldAttachment and shieldAttachment.Parent then
+					shieldAttachment:Destroy()
+				end
+			end)
+		end
+	end
+
+	-- arm cannon charging: the neon parts turn yellow (3 s) and the arcs / charging emitters start
+	function module.setCannonStartupParticles(targetCharacter)
+		local cannonMain = targetCharacter:WaitForChild("cannonMain")
+		local neon1 = targetCharacter:WaitForChild("neon1")
+		local position = cannonMain:WaitForChild("position")
+		local colorTween = tweenService:Create(targetCharacter.neon1, chargingColorTweenInfo, {
+			Color = Color3.fromRGB(248, 217, 109)
+		})
+		local colorConnection = nil
+		colorConnection = neon1:GetPropertyChangedSignal("Color"):Connect(function()
+			if neon1.Color == Color3.fromRGB(0, 0, 0) then
+				colorConnection:Disconnect()
+				colorConnection = nil
+				colorTween:Cancel()
+				colorTween = nil
+			end
+		end)
+		colorTween:Play()
+		position.arcs.Enabled = true
+		position.charging.Enabled = true
+	end
+
+	function module.setCannonChargedParticles(targetCharacter)
+		local position = targetCharacter:WaitForChild("cannonMain"):WaitForChild("position")
+		position.arcs.Enabled = false
+		position.charging.Enabled = false
+		position.charged.Enabled = true
+		position.charged:Emit(20)
+	end
+
+	function module.stopCannonParticles(targetCharacter)
+		local cannonMain = targetCharacter:WaitForChild("cannonMain")
+		local neon1 = targetCharacter:WaitForChild("neon1")
+		local position = cannonMain:WaitForChild("position")
+		neon1.Color = Color3.fromRGB(0, 0, 0)
+		position.arcs.Enabled = false
+		position.charging.Enabled = false
+		position.charged.Enabled = false
+	end
+
+	function module.setArmCannonAboutToShootParticles(targetCharacter)
+		local torsoPart = targetCharacter:WaitForChild("torso"):WaitForChild("torso")
+		targetCharacter:WaitForChild("arm1"):WaitForChild("armCannon"):WaitForChild("cannonMain"):WaitForChild("position").aboutToShoot:Emit(20)
+		torsoPart.cannonAboutToShoot:Play()
+	end
+
+	-- laser beam part from origin to targetPosition (aimed at targetCharacter's root part when it
+	-- is at least 5 studs away); with invisible == false the beam stays visible and then tweens
+	-- to flat (Size.Y = 0) and transparency 1 after fadeDelay, otherwise it is created transparent;
+	-- returnPart hands the part back instead of adding it to Debris
+	function module.setLaser(origin, thickness, color, targetPosition, length, targetCharacter, fadeDelay, invisible, returnPart)
+		local laserPart = localStorage.laser:Clone()
+		local targetRootPart = targetCharacter and targetCharacter:WaitForChild("HumanoidRootPart")
+		local targetDistance = targetRootPart and (targetPosition - targetRootPart.Position).Magnitude
+		if length > 1000 then
+			length = 1000
+		end
+		if targetDistance ~= nil and targetDistance >= 5 then
+			targetPosition = targetRootPart.Position + Vector3.new(math.random(-1, 1), math.random(-1, 1), math.random(-1, 1))
+		end
+		laserPart.Color = color
+		laserPart.Size = Vector3.new(thickness, thickness, length)
+		laserPart.CFrame = CFrame.new(origin, targetPosition) * CFrame.new(0, 0, -length / 2)
+		laserPart.Parent = currentMap
+		if invisible == false then
+			local transparencyTween = tweenService:Create(laserPart, laserTweenInfo, {
+				Transparency = 1
+			})
+			local sizeTween = tweenService:Create(laserPart, laserTweenInfo, {
+				Size = Vector3.new(laserPart.Size.X, 0, laserPart.Size.Z)
+			})
+			task.delay(fadeDelay, function()
+				sizeTween:Play()
+				transparencyTween:Play()
+			end)
+		else
+			laserPart.Transparency = 1
+		end
+		if returnPart == true then
+			return laserPart
+		else
+			debris:AddItem(laserPart, 3)
+			return
+		end
+	end
+
+	-- Tails' arm cannon laser: unless instant, the hit plays sparks, strikes, a sound and a light
+	-- flash on the cannon; a hit sound is attached to the target (skipped on stunned targets
+	-- unless forceSound is true)
+	function module.setCannonLaser(shooter, targetPosition, length, targetCharacter, returnLaser, instant, forceSound)
+		local cannonMain = shooter:WaitForChild("arm1"):WaitForChild("armCannon"):WaitForChild("cannonMain")
+		local position = cannonMain:WaitForChild("position")
+		local cannonEffect = particlesStorage.cannonEffect:Clone()
+		local holderPart = particlesStorage.part:Clone()
+		local laserPart = module.setLaser(position.WorldPosition, 0.4, Color3.fromRGB(255, 255, 150), targetPosition, length, targetCharacter, 0, instant, true)
+		local brightnessTween = tweenService:Create(cannonMain.light, lightBrightnessTweenInfo, {
+			Brightness = 0
+		})
+		holderPart.Parent = currentMap
+		holderPart.Position = targetPosition
+		cannonEffect.Parent = holderPart
+		cannonEffect.WorldPosition = targetPosition
+		if instant ~= true then
+			if targetCharacter ~= nil and targetCharacter ~= character and (targetPosition - targetCharacter.PrimaryPart.Position).Magnitude >= 5 then
+				targetPosition = targetCharacter.PrimaryPart.Position
+			end
+			if targetCharacter ~= nil and (forceSound == true or not collectionService:HasTag(targetCharacter, "stunned")) then
+				local hitSound = Instance.new("Sound")
+				hitSound.SoundId = "rbxassetid://" .. 8421058187
+				hitSound.Volume = 2
+				hitSound.PlaybackSpeed = 1.8
+				hitSound.RollOffMinDistance = 150
+				hitSound.Parent = targetCharacter.PrimaryPart
+				task.delay(0.5, function()
+					hitSound:Play()
+				end)
+				debris:AddItem(hitSound, 1)
+			end
+			cannonEffect.sparks:Emit(1)
+			cannonEffect.strikes:Emit(10)
+			cannonEffect.soundEffect:Play()
+			cannonMain.light.Brightness = 4
+			cannonMain.light.Enabled = true
+			brightnessTween:Play()
+			task.delay(0.5, function()
+				brightnessTween:Cancel()
+				brightnessTween = nil
+				cannonMain.light.Enabled = false
+			end)
+			cannonMain.position.smoke.Enabled = true
+			task.delay(0.7, function()
+				cannonMain.position.smoke.Enabled = false
+			end)
+		end
+		debris:AddItem(cannonEffect, 5)
+		if returnLaser == true then
+			return laserPart
+		else
+			return
+		end
+	end
+
+	-- zapper charging: every part of the "color" folder tweens to cyan (3 s) until its colour
+	-- is set to black or cyan by something else
+	function module.setZapperChargingParticles(targetCharacter)
+		local colorFolder = targetCharacter:WaitForChild("color")
+		local blackColor = Color3.fromRGB(0, 0, 0)
+		local cyanColor = Color3.fromRGB(0, 255, 255)
+		for _, part in pairs(colorFolder:GetChildren()) do
+			local colorTween = tweenService:Create(part, chargingColorTweenInfo, {
+				Color = cyanColor
+			})
+			local colorConnection = nil
+			do
+				local colorTweenCopy, colorConnectionCopy = colorTween, colorConnection
+				colorConnectionCopy = part:GetPropertyChangedSignal("Color"):Connect(function()
+					if part.Color == blackColor or part.Color == cyanColor then
+						colorTweenCopy:Cancel()
+						colorTweenCopy = nil
+						colorConnectionCopy:Disconnect()
+						colorConnectionCopy = nil
+					end
+				end)
+				colorTweenCopy:Play()
+			end
+		end
+	end
+
+	function module.setZapperChargedParticles(targetCharacter)
+		local position = targetCharacter:WaitForChild("barrel"):WaitForChild("position")
+		position.charged.Enabled = true
+		position.smallSparks.Enabled = false
+		position.smallSparks:Emit(30)
+	end
+
+	function module.stopZapperParticles(targetCharacter)
+		local position = targetCharacter:WaitForChild("barrel"):WaitForChild("position")
+		local colorFolder = targetCharacter:WaitForChild("color")
+		position.charged.Enabled = false
+		position.smallSparks.Enabled = false
+		for _, part in pairs(colorFolder:GetChildren()) do
+			part.Color = Color3.fromRGB(0, 0, 0)
+		end
+	end
+
+	-- Eggman's zapper laser (same contract as setCannonLaser)
+	function module.setZapperLaser(shooter, targetPosition, length, targetCharacter, returnLaser, instant, forceSound)
+		local barrel = shooter:WaitForChild("arm1"):WaitForChild("zapper").barrel
+		local position = barrel.position
+		local zapperEffect = particlesStorage.zapperEffect:Clone()
+		local holderPart = particlesStorage.part:Clone()
+		local laserPart = module.setLaser(position.WorldPosition, 0.1, Color3.fromRGB(150, 255, 255), targetPosition, length, targetCharacter, 0, instant, true)
+		local brightnessTween = tweenService:Create(barrel.light, lightBrightnessTweenInfo, {
+			Brightness = 0
+		})
+		holderPart.Parent = currentMap
+		holderPart.Position = targetPosition
+		zapperEffect.Parent = holderPart
+		zapperEffect.WorldPosition = targetPosition
+		if instant ~= true then
+			if targetCharacter ~= nil and targetCharacter ~= character and (targetPosition - targetCharacter.PrimaryPart.Position).Magnitude >= 5 then
+				targetPosition = targetCharacter.PrimaryPart.Position
+			end
+			if targetCharacter ~= nil and (forceSound == true or not collectionService:HasTag(targetCharacter, "stunned")) then
+				local hitSound = Instance.new("Sound")
+				hitSound.SoundId = "rbxassetid://" .. 8421058187
+				hitSound.Volume = 2
+				hitSound.PlaybackSpeed = 1.8
+				hitSound.RollOffMinDistance = 150
+				hitSound.Parent = targetCharacter.PrimaryPart
+				task.delay(0.5, function()
+					hitSound:Play()
+				end)
+				debris:AddItem(hitSound, 1)
+			end
+			barrel.light.Brightness = 4
+			barrel.light.Enabled = true
+			brightnessTween:Play()
+			position.electricity:Emit(10)
+			position.sparks:Emit(25)
+			task.delay(0.5, function()
+				brightnessTween:Cancel()
+				brightnessTween = nil
+				if barrel then
+					if barrel:FindFirstChild("light") then
+						barrel.light.Enabled = false
+					end
+				end
+			end)
+			zapperEffect.sparks:Emit(1)
+			zapperEffect.strikes:Emit(10)
+			zapperEffect.soundEffect:Play()
+		end
+		debris:AddItem(zapperEffect, 5)
+		if returnLaser == true then
+			return laserPart
+		else
+			return
+		end
+	end
+
+	function module.setSelfDestructEffects(targetCharacter)
+		local explosionAttachment = targetCharacter:WaitForChild("torso"):WaitForChild("torso"):WaitForChild("explosionAttachment")
+		explosionAttachment.explosion1:Emit(30)
+		explosionAttachment.explosion4:Emit(50)
+		explosionAttachment.explosion5:Emit(3)
+		explosionAttachment.explosion2.Enabled = true
+		explosionAttachment.explosion3.Enabled = true
+		explosionAttachment.explosion4.Enabled = true
+		task.delay(0.3, function()
+			explosionAttachment.explosion2.Enabled = false
+			explosionAttachment.explosion3.Enabled = false
+			explosionAttachment.explosion4.Enabled = false
+		end)
+	end
+
+	-- Metal Sonic's grapple: a laser from the shooter's grapple structure that follows the
+	-- target's root part every frame until the laser part is destroyed; unless instant, the hit
+	-- plays sparks / a hit sound (not on stunned targets) and smoke on the structure
+	function module.setGrappleProjectile(shooter, targetPosition, length, targetCharacter, returnLaser, instant)
+		local structure = shooter:WaitForChild("arm1"):WaitForChild("grapple"):WaitForChild("structure")
+		local position = structure:WaitForChild("position")
+		local light = structure:WaitForChild("light")
+		local cannonEffect = particlesStorage.cannonEffect:Clone()
+		local holderPart = particlesStorage.part:Clone()
+		local brightnessTween = tweenService:Create(light, lightBrightnessTweenInfo, {
+			Brightness = 0
+		})
+		local targetRootPart = targetCharacter ~= nil and targetCharacter:FindFirstChild("HumanoidRootPart") or nil
+		local shooterRootPart = shooter:FindFirstChild("HumanoidRootPart")
+		local laserPart = module.setLaser(position.WorldPosition, 0.15, Color3.fromRGB(0, 0, 0), targetPosition, length, targetCharacter, 1, instant, true)
+		local _ = position.WorldPosition -- never read
+		local _ = targetPosition -- never read
+		local destroyingConnection = nil
+		local renderSteppedConnection = nil
+		holderPart.Parent = currentMap
+		holderPart.Position = targetPosition
+		cannonEffect.Parent = holderPart
+		cannonEffect.WorldPosition = targetPosition
+		light.Brightness = 4
+		light.Enabled = true
+		brightnessTween:Play()
+		destroyingConnection = laserPart.Destroying:Connect(function()
+			destroyingConnection:Disconnect()
+			destroyingConnection = nil
+			renderSteppedConnection:Disconnect()
+			renderSteppedConnection = nil
+		end)
+		renderSteppedConnection = runService.RenderStepped:Connect(function()
+			if targetRootPart ~= nil and shooterRootPart ~= nil then
+				targetPosition = shooterRootPart.Position
+				length = (targetRootPart.Position - shooterRootPart.Position).Magnitude
+				laserPart.Size = Vector3.new(0.15, 0.15, length)
+				laserPart.CFrame = CFrame.new(position.WorldPosition, targetRootPart.Position) * CFrame.new(0, 0, -length / 2)
+			end
+		end)
+		if instant ~= true then
+			if targetCharacter ~= nil and targetCharacter ~= character and (targetPosition - targetRootPart.Position).Magnitude >= 3 then
+				targetPosition = targetRootPart.Position
+			end
+			if targetCharacter ~= nil and not collectionService:HasTag(targetCharacter, "stunned") then
+				local hitSound = Instance.new("Sound")
+				hitSound.SoundId = "rbxassetid://" .. 8421058187
+				hitSound.Volume = 2
+				hitSound.PlaybackSpeed = 1.8
+				hitSound.RollOffMinDistance = 150
+				hitSound.Parent = targetCharacter.PrimaryPart
+				task.delay(0.5, function()
+					hitSound:Play()
+				end)
+				debris:AddItem(hitSound, 1)
+			end
+			position.smoke.Enabled = true
+			task.delay(0.3, function()
+				position.smoke.Enabled = false
+			end)
+		end
+		position.electricity:Emit(7)
+		position.smoke:Emit(5)
+		position.specks:Emit(12)
+		debris:AddItem(cannonEffect, 5)
+		if returnLaser == true then
+			return laserPart
+		else
+			return
+		end
+	end
+
+	-- charge frames of a spindash (not stunned / knocked): the frames cycle once per frame while
+	-- the spindash part is visible; being stunned or knocked hides it, which ends everything
+	function module.setChargeSpindashEffect(targetCharacter)
+		if not collectionService:HasTag(targetCharacter, "stunned") and not collectionService:HasTag(targetCharacter, "knocked") then
+			local torsoFolder = targetCharacter.torso
+			local spindash = torsoFolder:WaitForChild("spindash")
+			local spindashHitbox = torsoFolder:WaitForChild("spindashHitbox")
+			local chargeFrames = torsoFolder:WaitForChild("spindashChargeFrames")
+			local spindashEffects = spindashHitbox:WaitForChild("spindashEffects")
+			local transparencyConnection = nil
+			local stunnedConnection = nil
+			local knockedConnection = nil
+			local renderSteppedConnection = nil
+			local frameIndex = 1
+			local busy = false
+			-- shows charge frame `frameNumber` (0 = none) at half transparency, all others hidden
+			local function showFrame(frameNumber)
+				for _, frame in pairs(chargeFrames:GetChildren()) do
+					if frame.Name == "frame" .. frameNumber then
+						frame.Transparency = 0.5
+					else
+						frame.Transparency = 1
+					end
+				end
+			end
+			spindashEffects.smoke.Enabled = true
+			transparencyConnection = spindash:GetPropertyChangedSignal("Transparency"):Connect(function()
+				if spindash.Transparency ~= 0 then
+					spindashEffects.smoke.Enabled = false
+					transparencyConnection:Disconnect()
+					transparencyConnection = nil
+					stunnedConnection:Disconnect()
+					stunnedConnection = nil
+					knockedConnection:Disconnect()
+					knockedConnection = nil
+					renderSteppedConnection:Disconnect()
+					renderSteppedConnection = nil
+					showFrame(0)
+					showFrame = nil
+				end
+			end)
+			stunnedConnection = collectionService:GetInstanceAddedSignal("stunned"):Connect(function(stunnedCharacter)
+				if stunnedCharacter == targetCharacter then
+					spindash.Transparency = 1.1
+				end
+			end)
+			knockedConnection = collectionService:GetInstanceAddedSignal("knocked"):Connect(function(knockedCharacter)
+				if knockedCharacter == targetCharacter then
+					spindash.Transparency = 1.1
+				end
+			end)
+			renderSteppedConnection = runService.RenderStepped:Connect(function()
+				if busy == false then
+					busy = true
+					if chargeFrames:FindFirstChild("frame" .. frameIndex + 1) then
+						frameIndex = frameIndex + 1
+					else
+						frameIndex = 1
+					end
+					showFrame(frameIndex)
+					task.wait(0)
+					busy = false
+				end
+			end)
+			return
+		else
+			return
+		end
+	end
+
+	function module.setSpindash(targetCharacter)
+		targetCharacter.torso:WaitForChild("spindash").Transparency = 0.5
+	end
+
+	function module.stopSpindash(targetCharacter)
+		targetCharacter.torso:WaitForChild("spindash").Transparency = 1
+	end
+
+	-- blind debuff on the local player: the colour correction brightness drops to -2.5 and tweens
+	-- back over 3.5 s; for 4 s a velocity constraint drives the root part at MoveDirection * 12
+	-- (or * 18 and more, growing every 0.1 s, while running)
+	function module.blindPlayer()
+		local originalBrightness = colorCorrection.Brightness
+		local brightnessTween = tweenService:Create(colorCorrection, debuffRestoreTweenInfo, {
+			Brightness = originalBrightness
+		})
+		colorCorrection.Brightness = -2.5
+		brightnessTween:Play()
+		local blindVelocity = Instance.new("LinearVelocity")
+		blindVelocity.Name = "blindDebuff"
+		blindVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+		blindVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		blindVelocity.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
+		blindVelocity.Parent = humanoidRootPart
+		local busy = false
+		local speed = 18
+		local destroyingConnection = nil
+		local steppedConnection = nil
+		destroyingConnection = blindVelocity.Destroying:Connect(function()
+			destroyingConnection:Disconnect()
+			destroyingConnection = nil
+			steppedConnection:Disconnect()
+			steppedConnection = nil
+		end)
+		steppedConnection = runService.Stepped:Connect(function()
+			if busy == false then
+				busy = true
+				speed = speed + 1
+				if not collectionService:HasTag(character, "stunned") then
+					if stats:GetAttribute("isRunning") == false or stats:GetAttribute("canRun") == false then
+						blindVelocity.VectorVelocity = humanoid.MoveDirection * 12
+					elseif stats:GetAttribute("isRunning") == true then
+						blindVelocity.VectorVelocity = humanoid.MoveDirection * speed
+					end
+				end
+				task.wait(0.1)
+				busy = false
+			end
+		end)
+		debris:AddItem(blindVelocity, 4)
+	end
+
+	local activeTailsBeams = {}
+
+	-- keeps one continuous beam part (plus lights and a fire sound) on the shooter's cannon,
+	-- re-aimed at targetPos every frame; a beam whose owner stops updating for 0.5 s is removed
+	function module.syncTailsBeam(targetCharacter, targetPos)
+		if not targetCharacter or not targetPos then return end
+		local arm1 = targetCharacter:FindFirstChild("arm1")
+		local cannonMain = arm1 and arm1:FindFirstChild("armCannon") and arm1.armCannon:FindFirstChild("cannonMain")
+		if not cannonMain then return end
+
+		local beamData = activeTailsBeams[targetCharacter]
+		if not beamData then
+			local beamPart = Instance.new("Part")
+			beamPart.Name = "ContinuousBeam_" .. targetCharacter.Name
+			beamPart.Color = Color3.fromRGB(255, 255, 150)
+			beamPart.Material = Enum.Material.Neon
+			beamPart.Anchored = true
+			beamPart.CanCollide = false
+			beamPart.CanTouch = false
+			beamPart.CanQuery = false
+			beamPart.Parent = workspace
+
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 255, 150)
+			light.Range = 25
+			light.Brightness = 4
+			light.Parent = cannonMain
+
+			-- [NEW] light at the impact point
+			local impactLightPart = Instance.new("Part")
+			impactLightPart.Name = "ImpactLight_" .. targetCharacter.Name
+			impactLightPart.Transparency = 1
+			impactLightPart.Anchored = true
+			impactLightPart.CanCollide = false
+			impactLightPart.CanQuery = false
+			impactLightPart.Size = Vector3.new(1,1,1)
+			impactLightPart.Parent = workspace
+
+			local impactLight = Instance.new("PointLight")
+			impactLight.Color = Color3.fromRGB(255, 255, 150)
+			impactLight.Range = 15
+			impactLight.Brightness = 3
+			impactLight.Parent = impactLightPart
+
+			local fireSound = Instance.new("Sound")
+			fireSound.SoundId = "rbxassetid://8421058187"
+			fireSound.Volume = 2
+			fireSound.Looped = false
+			fireSound.Parent = cannonMain
+			fireSound:Play()
+
+			beamData = {
+				part = beamPart,
+				light = light,
+				sound = fireSound,
+				impactLightPart = impactLightPart,
+				targetPos = targetPos,
+				lastUpdate = tick(),
+				connection = nil
+			}
+			activeTailsBeams[targetCharacter] = beamData
+
+			-- [GLOBAL FIX] keeps the beam glued to the cannon at 60 fps
+			beamData.connection = game:GetService("RunService").RenderStepped:Connect(function()
+				-- limit widened to 0.5 s to ignore network drops
+				if not targetCharacter.Parent or not cannonMain.Parent or tick() - beamData.lastUpdate > 0.5 then
+					if beamData.connection then beamData.connection:Disconnect() end
+					if beamData.part then beamData.part:Destroy() end
+					if beamData.light then beamData.light:Destroy() end
+					if beamData.sound then beamData.sound:Destroy() end
+					if beamData.impactLightPart then beamData.impactLightPart:Destroy() end
+					activeTailsBeams[targetCharacter] = nil
+					return
+				end
+
+				local dist = (beamData.targetPos - cannonMain.Position).Magnitude
+				beamData.part.Size = Vector3.new(0.6, 0.6, dist)
+				beamData.part.CFrame = CFrame.lookAt(cannonMain.Position, beamData.targetPos) * CFrame.new(0, 0, -dist / 2)
+
+				if beamData.impactLightPart then
+					beamData.impactLightPart.Position = beamData.targetPos
+				end
+			end)
+		end
+
+		beamData.targetPos = targetPos
+		beamData.lastUpdate = tick()
+	end
+
+	-- daze debuff on the local player: the colour correction and the blur (set to 20 first for
+	-- the shock) tween back to normal over 1 s, with a safety reset 1.1 s later
+	function module.dazePlayer()
+		-- [CRITICAL FIX] restore the brightness
+		-- the ColorCorrection is used to bring the light back to normal
+		local restoreBrightness = tweenService:Create(colorCorrection, dazeRestoreTweenInfo, {
+			Brightness = 0
+		})
+		restoreBrightness:Play()
+
+		-- [CRITICAL FIX] restore the blur
+		-- the destination is forced to 0 so the player regains sharpness.
+		-- the initial impact is raised to 20 for the "shock" effect before it fades
+		blur.Size = 20
+
+		local restoreBlur = tweenService:Create(blur, dazeRestoreTweenInfo, {
+			Size = 0
+		})
+		restoreBlur:Play()
+
+		-- safety net: make sure everything is clean after the tween time (about 1 s)
+		task.delay(1.1, function()
+			if blur then blur.Size = 0 end
+			if colorCorrection then colorCorrection.Brightness = 0 end
+		end)
+	end
+
+	-- electrocution on a character: a shock attachment plus a velocity constraint on its root
+	-- part (kept 3 s when strong, else 4 s; its speed starts at 10 / 8 and grows every 0.1 s,
+	-- 12 when the local player is not running); the local player is desaturated and blurred
+	-- meanwhile, and any "lunge" constraint on the local root part is disabled
+	function module.electrocutePlayer(targetCharacter, strong)
+		local rootPart = targetCharacter:WaitForChild("HumanoidRootPart")
+		local blurSize = blur.Size
+		local saturation = colorCorrection.Saturation
+		local shockVelocity = Instance.new("LinearVelocity")
+		local electricityAttachment = particlesStorage.electricity:Clone()
+		local duration = 4
+		local busy = false
+		local speed = 8
+		local blurSizeTween = tweenService:Create(blur, debuffRestoreTweenInfo, {
+			Size = blurSize
+		})
+		local saturationTween = tweenService:Create(colorCorrection, debuffRestoreTweenInfo, {
+			Saturation = saturation
+		})
+		local childAddedConnection = nil
+		local destroyingConnection = nil
+		local steppedConnection = nil
+		if strong == true then
+			duration = 3
+			speed = 10
+		end
+		if character == targetCharacter then
+			colorCorrection.Saturation = -1
+			blur.Size = 10
+			blurSizeTween:Play()
+			saturationTween:Play()
+		end
+		electricityAttachment.Parent = rootPart
+		electricityAttachment.Enabled = true
+		electricityAttachment:Emit(40)
+		shockVelocity.Name = "electricDebuff"
+		shockVelocity.Attachment0 = rootPart:FindFirstChildOfClass("Attachment")
+		shockVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		shockVelocity.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
+		shockVelocity.Parent = rootPart
+		childAddedConnection = humanoidRootPart.ChildAdded:Connect(function(addedChild)
+			if addedChild.Name == "lunge" or addedChild.Name == "lungeSlowdown" then
+				addedChild.Enabled = false
+			end
+		end)
+		for _, child in pairs(humanoidRootPart:GetChildren()) do
+			if child.Name == "lunge" or child.Name == "lungeSlowdown" then
+				child.Enabled = false
+			end
+		end
+		destroyingConnection = shockVelocity.Destroying:Connect(function()
+			destroyingConnection:Disconnect()
+			destroyingConnection = nil
+			steppedConnection:Disconnect()
+			steppedConnection = nil
+			childAddedConnection:Disconnect()
+			childAddedConnection = nil
+			for _, child in pairs(humanoidRootPart:GetChildren()) do
+				if child.Name == "lunge" or child.Name == "lungeSlowdown" then
+					child.Enabled = true
+				end
+			end
+			electricityAttachment.Enabled = false
+			task.delay(1, function()
+				electricityAttachment:Destroy()
+			end)
+		end)
+		steppedConnection = runService.Stepped:Connect(function()
+			if busy == false then
+				busy = true
+				speed = speed + 1
+				if not collectionService:HasTag(character, "stunned") then
+					if stats:GetAttribute("isRunning") == false or stats:GetAttribute("canRun") == false then
+						shockVelocity.VectorVelocity = humanoid.MoveDirection * 12
+					elseif stats:GetAttribute("isRunning") == true then
+						shockVelocity.VectorVelocity = humanoid.MoveDirection * speed
+					end
+				end
+				task.wait(0.08)
+				busy = false
+			end
+		end)
+		debris:AddItem(shockVelocity, duration)
+	end
+
+	-- tweens a flashbang's neon part to targetCFrame rotated 90 degrees around X over speed / 50 s
+	function module.tweenFlashbangPosition(flashbang, targetCFrame, speed)
+		local tweenInfo = TweenInfo.new(speed / 50, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+		tweenService:Create(flashbang.neon, tweenInfo, {
+			CFrame = targetCFrame * CFrame.Angles(1.5707963267948966, 0, 0)
+		}):Play()
+	end
+
+	function module.shootTurret(turret)
+		local attachment = turret:WaitForChild("hole").attachment
+		attachment.strike:Emit(3)
+		attachment.sparks:Emit(8)
+	end
+
+	function module.repairTurret(turret)
+		turret:WaitForChild("base").electricity:Emit(2)
+	end
+
+	function module.damageTurret(turret)
+		local base = turret.base
+		base.damaged:Play()
+		base.repaired:Play()
+		base.smoke:Emit(3)
+		base.electricity:Emit(5)
+	end
+
+	-- a destroyed turret: explosion burst, fire and smoke for 10 s, rusty mesh parts
+	function module.explodeTurret(turret)
+		local base = turret:WaitForChild("base")
+		base.shot:Destroy()
+		base.destroyed:Play()
+		base.fireSound:Play()
+		base.attachment.explosion:Emit(10)
+		base.attachment.specks:Emit(30)
+		base.electricity:Emit(12)
+		base.fire.Enabled = true
+		base.smoke.Enabled = true
+		task.delay(10, function()
+			pcall(function()
+				if base.fireSound then
+					base.fireSound:Stop();
+				end
+				if base.fire then
+					base.fire.Enabled = false
+				end
+				if base.smoke then
+					base.smoke.Enabled = false
+				end
+			end)
+		end)
+		for _, descendant in pairs(turret:GetDescendants()) do
+			if descendant.ClassName == "MeshPart" then
+				descendant.Material = Enum.Material.CorrodedMetal
+				descendant.MaterialVariant = "rustyMetal"
+			end
+		end
+	end
+
+	-- replaces every velocity constraint on the local root part with a knockback (velocity for
+	-- duration seconds, multiplied by decay every 0.1 s up to 9 times) that keeps the character upright
+	function module.createKnockback(velocity, duration, decay)
+		for _, child in pairs(humanoidRootPart:GetChildren()) do
+			if child.ClassName == "LinearVelocity" then
+				child:Destroy()
+			end
+		end
+		local knockbackVelocity = Instance.new("LinearVelocity")
+		knockbackVelocity.Name = "knockback"
+		knockbackVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+		knockbackVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		knockbackVelocity.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
+		knockbackVelocity.VectorVelocity = velocity
+		knockbackVelocity.Parent = humanoidRootPart
+		local attachment = humanoidRootPart:FindFirstChildOfClass("Attachment")
+		local orientation = Instance.new("AlignOrientation")
+		orientation.Name = "knockbackOrientation"
+		orientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+		orientation.RigidityEnabled = true
+
+		-- [ROTATION FIX]
+		attachment.Orientation = Vector3.new(0, 0, 0) -- reset in case another script left it corrupted
+		orientation.CFrame = humanoidRootPart.CFrame.Rotation
+
+		orientation.Attachment0 = attachment
+		orientation.Parent = humanoidRootPart
+		task.delay(duration, function()
+			knockbackVelocity:Destroy()
+			orientation:Destroy()
+		end)
+		local tickCount = 0
+		local busy = false
+		local heartbeatConnection = nil
+		heartbeatConnection = runService.Heartbeat:Connect(function()
+			if busy == false then
+				busy = true
+				tickCount = tickCount + 1
+				if knockbackVelocity ~= nil then
+					local velocityCopy = knockbackVelocity
+					velocityCopy.VectorVelocity = velocityCopy.VectorVelocity * decay
+				end
+				if tickCount >= 9 then
+					heartbeatConnection:Disconnect()
+					heartbeatConnection = nil
+				end
+				task.wait(0.1)
+				busy = false
 			end
 		end)
 	end
-end
-    v0.setCannonStartupParticles = function(v345) --[[ Line: 2375 ]] --[[ Name: setCannonStartupParticles ]]
-        -- upvalues: v21 (copy), v39 (copy)
-        local l_cannonMain_0 = v345:WaitForChild("cannonMain")
-        local l_neon1_0 = v345:WaitForChild("neon1")
-        local l_position_0 = l_cannonMain_0:WaitForChild("position")
-        local v349 = v21:Create(v345.neon1, v39, {
-            Color = Color3.fromRGB(248, 217, 109)
-        })
-        local v350 = nil
-        v350 = l_neon1_0:GetPropertyChangedSignal("Color"):Connect(function() --[[ Line: 2392 ]]
-            -- upvalues: l_neon1_0 (copy), v350 (ref), v349 (ref)
-            if l_neon1_0.Color == Color3.fromRGB(0, 0, 0) then
-                v350:Disconnect()
-                v350 = nil
-                v349:Cancel()
-                v349 = nil
-            end
-        end)
-        v349:Play()
-        l_position_0.arcs.Enabled = true
-        l_position_0.charging.Enabled = true
-    end
-    v0.setCannonChargedParticles = function(v351) --[[ Line: 2418 ]] --[[ Name: setCannonChargedParticles ]]
-        local l_position_1 = v351:WaitForChild("cannonMain"):WaitForChild("position")
-        l_position_1.arcs.Enabled = false
-        l_position_1.charging.Enabled = false
-        l_position_1.charged.Enabled = true
-        l_position_1.charged:Emit(20)
-    end
-    v0.stopCannonParticles = function(v353) --[[ Line: 2436 ]] --[[ Name: stopCannonParticles ]]
-        local l_cannonMain_1 = v353:WaitForChild("cannonMain")
-        local l_neon1_1 = v353:WaitForChild("neon1")
-        local l_position_2 = l_cannonMain_1:WaitForChild("position")
-        l_neon1_1.Color = Color3.fromRGB(0, 0, 0)
-        l_position_2.arcs.Enabled = false
-        l_position_2.charging.Enabled = false
-        l_position_2.charged.Enabled = false
-    end
-    v0.setArmCannonAboutToShootParticles = function(v357) --[[ Line: 2457 ]] --[[ Name: setArmCannonAboutToShootParticles ]]
-        local l_torso_9 = v357:WaitForChild("torso"):WaitForChild("torso")
-        v357:WaitForChild("arm1"):WaitForChild("armCannon"):WaitForChild("cannonMain"):WaitForChild("position").aboutToShoot:Emit(20)
-        l_torso_9.cannonAboutToShoot:Play()
-    end
-    v0.setLaser = function(v359, v360, v361, v362, v363, v364, v365, v366, v367) --[[ Line: 2479 ]] --[[ Name: setLaser ]]
-        -- upvalues: v23 (copy), v25 (copy), v21 (copy), v36 (copy), v18 (copy)
-        local v368 = v23.laser:Clone()
-        local v369 = v364 and v364:WaitForChild("HumanoidRootPart")
-        local v370 = v369 and (v362 - v369.Position).Magnitude
-        if v363 > 1000 then
-            v363 = 1000
-        end
-        if v370 ~= nil and v370 >= 5 then
-            v362 = v369.Position + Vector3.new(math.random(-1, 1), math.random(-1, 1), math.random(-1, 1))
-        end
-        v368.Color = v361
-        v368.Size = Vector3.new(v360, v360, v363)
-        v368.CFrame = CFrame.new(v359, v362) * CFrame.new(0, 0, -v363 / 2)
-        v368.Parent = v25
-        if v366 == false then
-            local v371 = v21:Create(v368, v36, {
-                Transparency = 1
-            })
-            local v372 = v21:Create(v368, v36, {
-                Size = Vector3.new(v368.Size.X, 0, v368.Size.Z)
-            })
-            task.delay(v365, function() --[[ Line: 2525 ]]
-                -- upvalues: v372 (copy), v371 (copy)
-                v372:Play()
-                v371:Play()
-            end)
-        else
-            v368.Transparency = 1
-        end
-        if v367 == true then
-            return v368
-        else
-            v18:AddItem(v368, 3)
-            return
-        end
-    end
-    v0.setCannonLaser = function(v373, v374, v375, v376, v377, v378, v379) --[[ Line: 2549 ]] --[[ Name: setCannonLaser ]]
-        -- upvalues: v24 (copy), v0 (ref), v21 (copy), v40 (copy), v25 (copy), v3 (copy), v17 (copy), v18 (copy)
-        local l_cannonMain_2 = v373:WaitForChild("arm1"):WaitForChild("armCannon"):WaitForChild("cannonMain")
-        local l_position_3 = l_cannonMain_2:WaitForChild("position")
-        local v382 = v24.cannonEffect:Clone()
-        local v383 = v24.part:Clone()
-        local v384 = v0.setLaser(l_position_3.WorldPosition, 0.4, Color3.fromRGB(255, 255, 150), v374, v375, v376, 0, v378, true)
-        local v385 = v21:Create(l_cannonMain_2.light, v40, {
-            Brightness = 0
-        })
-        v383.Parent = v25
-        v383.Position = v374
-        v382.Parent = v383
-        v382.WorldPosition = v374
-        if v378 ~= true then
-            if v376 ~= nil and v376 ~= v3 and (v374 - v376.PrimaryPart.Position).Magnitude >= 5 then
-                v374 = v376.PrimaryPart.Position
-            end
-            if v376 ~= nil and (v379 == true or not v17:HasTag(v376, "stunned")) then
-                local l_Sound_2 = Instance.new("Sound")
-                l_Sound_2.SoundId = "rbxassetid://" .. 8421058187
-                l_Sound_2.Volume = 2
-                l_Sound_2.PlaybackSpeed = 1.8
-                l_Sound_2.RollOffMinDistance = 150
-                l_Sound_2.Parent = v376.PrimaryPart
-                task.delay(0.5, function() --[[ Line: 2614 ]]
-                    -- upvalues: l_Sound_2 (copy)
-                    l_Sound_2:Play()
-                end)
-                v18:AddItem(l_Sound_2, 1)
-            end
-            v382.sparks:Emit(1)
-            v382.strikes:Emit(10)
-            v382.soundEffect:Play()
-            l_cannonMain_2.light.Brightness = 4
-            l_cannonMain_2.light.Enabled = true
-            v385:Play()
-            task.delay(0.5, function() --[[ Line: 2640 ]]
-                -- upvalues: v385 (ref), l_cannonMain_2 (copy)
-                v385:Cancel()
-                v385 = nil
-                l_cannonMain_2.light.Enabled = false
-            end)
-            l_cannonMain_2.position.smoke.Enabled = true
-            task.delay(0.7, function() --[[ Line: 2655 ]]
-                -- upvalues: l_cannonMain_2 (copy)
-                l_cannonMain_2.position.smoke.Enabled = false
-            end)
-        end
-        v18:AddItem(v382, 5)
-        if v377 == true then
-            return v384
-        else
-            return
-        end
-    end
-    v0.setZapperChargingParticles = function(v387) --[[ Line: 2673 ]] --[[ Name: setZapperChargingParticles ]]
-        -- upvalues: v21 (copy), v39 (copy)
-        local l_color_0 = v387:WaitForChild("color")
-        local v389 = Color3.fromRGB(0, 0, 0)
-        local v390 = Color3.fromRGB(0, 255, 255)
-        for _, v392 in pairs(l_color_0:GetChildren()) do
-            local v393 = v21:Create(v392, v39, {
-                Color = v390
-            })
-            local v394 = nil
-            do
-                local l_v393_0, l_v394_0 = v393, v394
-                l_v394_0 = v392:GetPropertyChangedSignal("Color"):Connect(function() --[[ Line: 2692 ]]
-                    -- upvalues: v392 (copy), v389 (copy), v390 (copy), l_v393_0 (ref), l_v394_0 (ref)
-                    if v392.Color == v389 or v392.Color == v390 then
-                        l_v393_0:Cancel()
-                        l_v393_0 = nil
-                        l_v394_0:Disconnect()
-                        l_v394_0 = nil
-                    end
-                end)
-                l_v393_0:Play()
-            end
-        end
-    end
-    v0.setZapperChargedParticles = function(v397) --[[ Line: 2715 ]] --[[ Name: setZapperChargedParticles ]]
-        local l_position_4 = v397:WaitForChild("barrel"):WaitForChild("position")
-        l_position_4.charged.Enabled = true
-        l_position_4.smallSparks.Enabled = false
-        l_position_4.smallSparks:Emit(30)
-    end
-    v0.stopZapperParticles = function(v399) --[[ Line: 2731 ]] --[[ Name: stopZapperParticles ]]
-        local l_position_5 = v399:WaitForChild("barrel"):WaitForChild("position")
-        local l_color_1 = v399:WaitForChild("color")
-        l_position_5.charged.Enabled = false
-        l_position_5.smallSparks.Enabled = false
-        for _, v403 in pairs(l_color_1:GetChildren()) do
-            v403.Color = Color3.fromRGB(0, 0, 0)
-        end
-    end
-    v0.setZapperLaser = function(v404, v405, v406, v407, v408, v409, v410) --[[ Line: 2754 ]] --[[ Name: setZapperLaser ]]
-        -- upvalues: v24 (copy), v0 (ref), v21 (copy), v40 (copy), v25 (copy), v3 (copy), v17 (copy), v18 (copy)
-        local l_barrel_0 = v404:WaitForChild("arm1"):WaitForChild("zapper").barrel
-        local l_position_6 = l_barrel_0.position
-        local v413 = v24.zapperEffect:Clone()
-        local v414 = v24.part:Clone()
-        local v415 = v0.setLaser(l_position_6.WorldPosition, 0.1, Color3.fromRGB(150, 255, 255), v405, v406, v407, 0, v409, true)
-        local v416 = v21:Create(l_barrel_0.light, v40, {
-            Brightness = 0
-        })
-        v414.Parent = v25
-        v414.Position = v405
-        v413.Parent = v414
-        v413.WorldPosition = v405
-        if v409 ~= true then
-            if v407 ~= nil and v407 ~= v3 and (v405 - v407.PrimaryPart.Position).Magnitude >= 5 then
-                v405 = v407.PrimaryPart.Position
-            end
-            if v407 ~= nil and (v410 == true or not v17:HasTag(v407, "stunned")) then
-                local l_Sound_3 = Instance.new("Sound")
-                l_Sound_3.SoundId = "rbxassetid://" .. 8421058187
-                l_Sound_3.Volume = 2
-                l_Sound_3.PlaybackSpeed = 1.8
-                l_Sound_3.RollOffMinDistance = 150
-                l_Sound_3.Parent = v407.PrimaryPart
-                task.delay(0.5, function() --[[ Line: 2819 ]]
-                    -- upvalues: l_Sound_3 (copy)
-                    l_Sound_3:Play()
-                end)
-                v18:AddItem(l_Sound_3, 1)
-            end
-            l_barrel_0.light.Brightness = 4
-            l_barrel_0.light.Enabled = true
-            v416:Play()
-            l_position_6.electricity:Emit(10)
-            l_position_6.sparks:Emit(25)
-            task.delay(0.5, function() --[[ Line: 2842 ]]
-                -- upvalues: v416 (ref), l_barrel_0 (copy)
-                v416:Cancel()
-				v416 = nil
-				if l_barrel_0  then
-					if l_barrel_0:FindFirstChild("light") then
-						l_barrel_0.light.Enabled = false
-					end
-				end
-            end)
-            v413.sparks:Emit(1)
-            v413.strikes:Emit(10)
-            v413.soundEffect:Play()
-        end
-        v18:AddItem(v413, 5)
-        if v408 == true then
-            return v415
-        else
-            return
-        end
-    end
-    v0.setSelfDestructEffects = function(v418) --[[ Line: 2873 ]] --[[ Name: setSelfDestructEffects ]]
-        local l_explosionAttachment_0 = v418:WaitForChild("torso"):WaitForChild("torso"):WaitForChild("explosionAttachment")
-        l_explosionAttachment_0.explosion1:Emit(30)
-        l_explosionAttachment_0.explosion4:Emit(50)
-        l_explosionAttachment_0.explosion5:Emit(3)
-        l_explosionAttachment_0.explosion2.Enabled = true
-        l_explosionAttachment_0.explosion3.Enabled = true
-        l_explosionAttachment_0.explosion4.Enabled = true
-        task.delay(0.3, function() --[[ Line: 2897 ]]
-            -- upvalues: l_explosionAttachment_0 (copy)
-            l_explosionAttachment_0.explosion2.Enabled = false
-            l_explosionAttachment_0.explosion3.Enabled = false
-            l_explosionAttachment_0.explosion4.Enabled = false
-        end)
-    end
-    v0.setGrappleProjectile = function(v420, v421, v422, v423, v424, v425) --[[ Line: 2909 ]] --[[ Name: setGrappleProjectile ]]
-        -- upvalues: v24 (copy), v21 (copy), v40 (copy), v0 (ref), v25 (copy), v20 (copy), v3 (copy), v17 (copy), v18 (copy)
-        local l_structure_0 = v420:WaitForChild("arm1"):WaitForChild("grapple"):WaitForChild("structure")
-        local l_position_7 = l_structure_0:WaitForChild("position")
-        local l_light_1 = l_structure_0:WaitForChild("light")
-        local v429 = v24.cannonEffect:Clone()
-        local v430 = v24.part:Clone()
-        local v431 = v21:Create(l_light_1, v40, {
-            Brightness = 0
-        })
-        local v432 = v423 ~= nil and v423:FindFirstChild("HumanoidRootPart") or nil
-        local l_HumanoidRootPart_9 = v420:FindFirstChild("HumanoidRootPart")
-        local v434 = v0.setLaser(l_position_7.WorldPosition, 0.15, Color3.fromRGB(0, 0, 0), v421, v422, v423, 1, v425, true)
-        local _ = l_position_7.WorldPosition
-        local _ = v421
-        local v437 = nil
-        local v438 = nil
-        v430.Parent = v25
-        v430.Position = v421
-        v429.Parent = v430
-        v429.WorldPosition = v421
-        l_light_1.Brightness = 4
-        l_light_1.Enabled = true
-        v431:Play()
-        v437 = v434.Destroying:Connect(function() --[[ Line: 2960 ]]
-            -- upvalues: v437 (ref), v438 (ref)
-            v437:Disconnect()
-            v437 = nil
-            v438:Disconnect()
-            v438 = nil
-        end)
-        v438 = v20.RenderStepped:Connect(function() --[[ Line: 2974 ]]
-            -- upvalues: v432 (copy), l_HumanoidRootPart_9 (copy), v421 (ref), v422 (ref), v434 (copy), l_position_7 (copy)
-            if v432 ~= nil and l_HumanoidRootPart_9 ~= nil then
-                v421 = l_HumanoidRootPart_9.Position
-                v422 = (v432.Position - l_HumanoidRootPart_9.Position).Magnitude
-                v434.Size = Vector3.new(0.15, 0.15, v422)
-                v434.CFrame = CFrame.new(l_position_7.WorldPosition, v432.Position) * CFrame.new(0, 0, -v422 / 2)
-            end
-        end)
-        if v425 ~= true then
-            if v423 ~= nil and v423 ~= v3 and (v421 - v432.Position).Magnitude >= 3 then
-                v421 = v432.Position
-            end
-            if v423 ~= nil and not v17:HasTag(v423, "stunned") then
-                local l_Sound_4 = Instance.new("Sound")
-                l_Sound_4.SoundId = "rbxassetid://" .. 8421058187
-                l_Sound_4.Volume = 2
-                l_Sound_4.PlaybackSpeed = 1.8
-                l_Sound_4.RollOffMinDistance = 150
-                l_Sound_4.Parent = v423.PrimaryPart
-                task.delay(0.5, function() --[[ Line: 3023 ]]
-                    -- upvalues: l_Sound_4 (copy)
-                    l_Sound_4:Play()
-                end)
-                v18:AddItem(l_Sound_4, 1)
-            end
-            l_position_7.smoke.Enabled = true
-            task.delay(0.3, function() --[[ Line: 3036 ]]
-                -- upvalues: l_position_7 (copy)
-                l_position_7.smoke.Enabled = false
-            end)
-        end
-        l_position_7.electricity:Emit(7)
-        l_position_7.smoke:Emit(5)
-        l_position_7.specks:Emit(12)
-        v18:AddItem(v429, 5)
-        if v424 == true then
-            return v434
-        else
-            return
-        end
-    end
-    v0.setChargeSpindashEffect = function(v440) --[[ Line: 3061 ]] --[[ Name: setChargeSpindashEffect ]]
-        -- upvalues: v17 (copy), v20 (copy)
-        if not v17:HasTag(v440, "stunned") and not v17:HasTag(v440, "knocked") then
-            local l_torso_10 = v440.torso
-            local l_spindash_0 = l_torso_10:WaitForChild("spindash")
-            local l_spindashHitbox_0 = l_torso_10:WaitForChild("spindashHitbox")
-            local l_spindashChargeFrames_0 = l_torso_10:WaitForChild("spindashChargeFrames")
-            local l_spindashEffects_0 = l_spindashHitbox_0:WaitForChild("spindashEffects")
-            local v446 = nil
-            local v447 = nil
-            local v448 = nil
-            local v449 = nil
-            local v450 = 1
-            local v451 = false
-            local function v455(v452) --[[ Line: 3094 ]]
-                -- upvalues: l_spindashChargeFrames_0 (copy)
-                for _, v454 in pairs(l_spindashChargeFrames_0:GetChildren()) do
-                    if v454.Name == "frame" .. v452 then
-                        v454.Transparency = 0.5
-                    else
-                        v454.Transparency = 1
-                    end
-                end
-            end
-            l_spindashEffects_0.smoke.Enabled = true
-            v446 = l_spindash_0:GetPropertyChangedSignal("Transparency"):Connect(function() --[[ Line: 3115 ]]
-                -- upvalues: l_spindash_0 (copy), l_spindashEffects_0 (copy), v446 (ref), v447 (ref), v448 (ref), v449 (ref), v455 (ref)
-                if l_spindash_0.Transparency ~= 0 then
-                    l_spindashEffects_0.smoke.Enabled = false
-                    v446:Disconnect()
-                    v446 = nil
-                    v447:Disconnect()
-                    v447 = nil
-                    v448:Disconnect()
-                    v448 = nil
-                    v449:Disconnect()
-                    v449 = nil
-                    v455(0)
-                    v455 = nil
-                end
-            end)
-            v447 = v17:GetInstanceAddedSignal("stunned"):Connect(function(v456) --[[ Line: 3151 ]]
-                -- upvalues: v440 (copy), l_spindash_0 (copy)
-                if v456 == v440 then
-                    l_spindash_0.Transparency = 1.1
-                end
-            end)
-            v448 = v17:GetInstanceAddedSignal("knocked"):Connect(function(v457) --[[ Line: 3161 ]]
-                -- upvalues: v440 (copy), l_spindash_0 (copy)
-                if v457 == v440 then
-                    l_spindash_0.Transparency = 1.1
-                end
-            end)
-            v449 = v20.RenderStepped:Connect(function() --[[ Line: 3171 ]]
-                -- upvalues: v451 (ref), l_spindashChargeFrames_0 (copy), v450 (ref), v455 (ref)
-                if v451 == false then
-                    v451 = true
-                    if l_spindashChargeFrames_0:FindFirstChild("frame" .. v450 + 1) then
-                        v450 = v450 + 1
-                    else
-                        v450 = 1
-                    end
-                    v455(v450)
-                    task.wait(0)
-                    v451 = false
-                end
-            end)
-            return
-        else
-            return
-        end
-    end
-    v0.setSpindash = function(v458) --[[ Line: 3203 ]] --[[ Name: setSpindash ]]
-        v458.torso:WaitForChild("spindash").Transparency = 0.5
-    end
-    v0.stopSpindash = function(v459) --[[ Line: 3215 ]] --[[ Name: stopSpindash ]]
-        v459.torso:WaitForChild("spindash").Transparency = 1
-    end
-    v0.blindPlayer = function() --[[ Line: 3227 ]] --[[ Name: blindPlayer ]]
-        -- upvalues: v27 (copy), v21 (copy), v41 (copy), v4 (copy), v20 (copy), v17 (copy), v3 (copy), v12 (copy), v5 (copy), v18 (copy)
-        local l_Brightness_0 = v27.Brightness
-        local v461 = v21:Create(v27, v41, {
-            Brightness = l_Brightness_0
-        })
-        v27.Brightness = -2.5
-        v461:Play()
-        local l_LinearVelocity_4 = Instance.new("LinearVelocity")
-        l_LinearVelocity_4.Name = "blindDebuff"
-        l_LinearVelocity_4.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-        l_LinearVelocity_4.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-        l_LinearVelocity_4.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
-        l_LinearVelocity_4.Parent = v4
-        local v463 = false
-        local v464 = 18
-        local v465 = nil
-        local v466 = nil
-        v465 = l_LinearVelocity_4.Destroying:Connect(function() --[[ Line: 3267 ]]
-            -- upvalues: v465 (ref), v466 (ref)
-            v465:Disconnect()
-            v465 = nil
-            v466:Disconnect()
-            v466 = nil
-        end)
-        v466 = v20.Stepped:Connect(function() --[[ Line: 3281 ]]
-            -- upvalues: v463 (ref), v464 (ref), v17 (ref), v3 (ref), v12 (ref), l_LinearVelocity_4 (copy), v5 (ref)
-            if v463 == false then
-                v463 = true
-                v464 = v464 + 1
-                if not v17:HasTag(v3, "stunned") then
-                    if v12:GetAttribute("isRunning") == false or v12:GetAttribute("canRun") == false then
-                        l_LinearVelocity_4.VectorVelocity = v5.MoveDirection * 12
-                    elseif v12:GetAttribute("isRunning") == true then
-                        l_LinearVelocity_4.VectorVelocity = v5.MoveDirection * v464
-                    end
-                end
-                task.wait(0.1)
-                v463 = false
-            end
-        end)
-        v18:AddItem(l_LinearVelocity_4, 4)
-    end
-	
-	local activeTailsBeams = {}
-    v0.syncTailsBeam = function(character, targetPos)
-        if not character or not targetPos then return end
-        local arm1 = character:FindFirstChild("arm1")
-        local cannonMain = arm1 and arm1:FindFirstChild("armCannon") and arm1.armCannon:FindFirstChild("cannonMain")
-        if not cannonMain then return end
-        
-        local beamData = activeTailsBeams[character]
-        if not beamData then
-            local beamPart = Instance.new("Part")
-            beamPart.Name = "ContinuousBeam_" .. character.Name
-            beamPart.Color = Color3.fromRGB(255, 255, 150)
-            beamPart.Material = Enum.Material.Neon
-            beamPart.Anchored = true
-            beamPart.CanCollide = false
-            beamPart.CanTouch = false
-            beamPart.CanQuery = false
-            beamPart.Parent = workspace
-            
-            local light = Instance.new("PointLight")
-            light.Color = Color3.fromRGB(255, 255, 150)
-            light.Range = 25
-            light.Brightness = 4
-            light.Parent = cannonMain
 
-            -- [NUEVO] Luz en el punto de impacto
-            local impactLightPart = Instance.new("Part")
-            impactLightPart.Name = "ImpactLight_" .. character.Name
-            impactLightPart.Transparency = 1
-            impactLightPart.Anchored = true
-            impactLightPart.CanCollide = false
-            impactLightPart.CanQuery = false
-            impactLightPart.Size = Vector3.new(1,1,1)
-            impactLightPart.Parent = workspace
+	-- water splash (sound + splash particles) at a CFrame, 2 s
+	function module.replicateWaterSplashEffect(cframe)
+		local waterEffect = localStorage.water:Clone()
+		waterEffect.CFrame = cframe
+		waterEffect.Parent = workspace
+		waterEffect.hardFall:Play()
+		waterEffect.splash:Emit(15)
+		debris:AddItem(waterEffect, 2)
+	end
 
-            local impactLight = Instance.new("PointLight")
-            impactLight.Color = Color3.fromRGB(255, 255, 150)
-            impactLight.Range = 15
-            impactLight.Brightness = 3
-            impactLight.Parent = impactLightPart
-            
-            local fireSound = Instance.new("Sound")
-            fireSound.SoundId = "rbxassetid://8421058187"
-            fireSound.Volume = 2
-            fireSound.Looped = false
-            fireSound.Parent = cannonMain
-            fireSound:Play()
-            
-            beamData = {
-                part = beamPart,
-                light = light,
-                sound = fireSound,
-                impactLightPart = impactLightPart,
-                targetPos = targetPos,
-                lastUpdate = tick(),
-                connection = nil
-            }
-            activeTailsBeams[character] = beamData
-            
-            -- [FIX GLOBAL] Mantiene el rayo pegado al cañón a 60fps
-            beamData.connection = game:GetService("RunService").RenderStepped:Connect(function()
-                -- Límite ampliado a 0.5s para ignorar caídas de red
-                if not character.Parent or not cannonMain.Parent or tick() - beamData.lastUpdate > 0.5 then
-                    if beamData.connection then beamData.connection:Disconnect() end
-                    if beamData.part then beamData.part:Destroy() end
-                    if beamData.light then beamData.light:Destroy() end
-                    if beamData.sound then beamData.sound:Destroy() end
-                    if beamData.impactLightPart then beamData.impactLightPart:Destroy() end
-                    activeTailsBeams[character] = nil
-                    return
-                end
-                
-                local dist = (beamData.targetPos - cannonMain.Position).Magnitude
-                beamData.part.Size = Vector3.new(0.6, 0.6, dist)
-                beamData.part.CFrame = CFrame.lookAt(cannonMain.Position, beamData.targetPos) * CFrame.new(0, 0, -dist / 2)
-                
-                if beamData.impactLightPart then
-                    beamData.impactLightPart.Position = beamData.targetPos
-                end
-            end)
-        end
-        
-        beamData.targetPos = targetPos
-        beamData.lastUpdate = tick()
-    end
-	
-	
-	
-	
-v0.dazePlayer = function() --[[ Line: 3320 ]] --[[ Name: dazePlayer ]]
-        -- upvalues: v26 (copy), v21 (copy), v42 (copy), v27 (ref)
-        
-        -- [FIX CRÍTICO] Restaurar Brillo
-        -- Usamos el ColorCorrection (v27) para devolver la luz a la normalidad.
-        local restoreBrightness = v21:Create(v27, v42, {
-            Brightness = 0
-        })
-        restoreBrightness:Play()
-
-        -- [FIX CRÍTICO] Restaurar Desenfoque (Blur)
-        -- Forzamos el destino a 0 para asegurar que el jugador recupere la nitidez.
-        -- Aumentamos el impacto inicial a 20 para el efecto de "shock" antes de desvanecerse.
-        v26.Size = 20 
-        
-        local restoreBlur = v21:Create(v26, v42, {
-            Size = 0
-        })
-        restoreBlur:Play()
-        
-        -- Red de seguridad: Asegurar limpieza después del tiempo del tween (v42 es aprox 1s)
-        task.delay(1.1, function()
-            if v26 then v26.Size = 0 end
-            if v27 then v27.Brightness = 0 end
-        end)
-    end
-    v0.electrocutePlayer = function(v469, v470) --[[ Line: 3336 ]] --[[ Name: electrocutePlayer ]]
-        -- upvalues: v26 (copy), v27 (copy), v24 (copy), v21 (copy), v41 (copy), v3 (copy), v4 (copy), v20 (copy), v17 (copy), v12 (copy), v5 (copy), v18 (copy)
-        local l_HumanoidRootPart_10 = v469:WaitForChild("HumanoidRootPart")
-        local l_Size_2 = v26.Size
-        local l_Saturation_0 = v27.Saturation
-        local l_LinearVelocity_5 = Instance.new("LinearVelocity")
-        local v475 = v24.electricity:Clone()
-        local v476 = 4
-        local v477 = false
-        local v478 = 8
-        local v479 = v21:Create(v26, v41, {
-            Size = l_Size_2
-        })
-        local v480 = v21:Create(v27, v41, {
-            Saturation = l_Saturation_0
-        })
-        local v481 = nil
-        local v482 = nil
-        local v483 = nil
-        if v470 == true then
-            v476 = 3
-            v478 = 10
-        end
-        if v3 == v469 then
-            v27.Saturation = -1
-            v26.Size = 10
-            v479:Play()
-            v480:Play()
-        end
-        v475.Parent = l_HumanoidRootPart_10
-        v475.Enabled = true
-        v475:Emit(40)
-        l_LinearVelocity_5.Name = "electricDebuff"
-        l_LinearVelocity_5.Attachment0 = l_HumanoidRootPart_10:FindFirstChildOfClass("Attachment")
-        l_LinearVelocity_5.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-        l_LinearVelocity_5.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
-        l_LinearVelocity_5.Parent = l_HumanoidRootPart_10
-        v481 = v4.ChildAdded:Connect(function(v484) --[[ Line: 3413 ]]
-            if v484.Name == "lunge" or v484.Name == "lungeSlowdown" then
-                v484.Enabled = false
-            end
-        end)
-        for _, v486 in pairs(v4:GetChildren()) do
-            if v486.Name == "lunge" or v486.Name == "lungeSlowdown" then
-                v486.Enabled = false
-            end
-        end
-        v482 = l_LinearVelocity_5.Destroying:Connect(function() --[[ Line: 3435 ]]
-            -- upvalues: v482 (ref), v483 (ref), v481 (ref), v4 (ref), v475 (copy)
-            v482:Disconnect()
-            v482 = nil
-            v483:Disconnect()
-            v483 = nil
-            v481:Disconnect()
-            v481 = nil
-            for _, v488 in pairs(v4:GetChildren()) do
-                if v488.Name == "lunge" or v488.Name == "lungeSlowdown" then
-                    v488.Enabled = true
-                end
-            end
-            v475.Enabled = false
-            task.delay(1, function() --[[ Line: 3467 ]]
-                -- upvalues: v475 (ref)
-                v475:Destroy()
-            end)
-        end)
-        v483 = v20.Stepped:Connect(function() --[[ Line: 3474 ]]
-            -- upvalues: v477 (ref), v478 (ref), v17 (ref), v3 (ref), v12 (ref), l_LinearVelocity_5 (copy), v5 (ref)
-            if v477 == false then
-                v477 = true
-                v478 = v478 + 1
-                if not v17:HasTag(v3, "stunned") then
-                    if v12:GetAttribute("isRunning") == false or v12:GetAttribute("canRun") == false then
-                        l_LinearVelocity_5.VectorVelocity = v5.MoveDirection * 12
-                    elseif v12:GetAttribute("isRunning") == true then
-                        l_LinearVelocity_5.VectorVelocity = v5.MoveDirection * v478
-                    end
-                end
-                task.wait(0.08)
-                v477 = false
-            end
-        end)
-        v18:AddItem(l_LinearVelocity_5, v476)
-    end
-    v0.tweenFlashbangPosition = function(v489, v490, v491) --[[ Line: 3513 ]] --[[ Name: tweenFlashbangPosition ]]
-        -- upvalues: v21 (copy)
-        local v492 = TweenInfo.new(v491 / 50, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-        v21:Create(v489.neon, v492, {
-            CFrame = v490 * CFrame.Angles(1.5707963267948966, 0, 0)
-        }):Play()
-    end
-    v0.shootTurret = function(v493) --[[ Line: 3523 ]] --[[ Name: shootTurret ]]
-        local l_attachment_1 = v493:WaitForChild("hole").attachment
-        l_attachment_1.strike:Emit(3)
-        l_attachment_1.sparks:Emit(8)
-    end
-    v0.repairTurret = function(v495) --[[ Line: 3537 ]] --[[ Name: repairTurret ]]
-        v495:WaitForChild("base").electricity:Emit(2)
-    end
-    v0.damageTurret = function(v496) --[[ Line: 3547 ]] --[[ Name: damageTurret ]]
-        local l_base_0 = v496.base
-        l_base_0.damaged:Play()
-        l_base_0.repaired:Play()
-        l_base_0.smoke:Emit(3)
-        l_base_0.electricity:Emit(5)
-    end
-    v0.explodeTurret = function(v498) --[[ Line: 3564 ]] --[[ Name: explodeTurret ]]
-        local l_base_1 = v498:WaitForChild("base")
-        l_base_1.shot:Destroy()
-        l_base_1.destroyed:Play()
-        l_base_1.fireSound:Play()
-        l_base_1.attachment.explosion:Emit(10)
-        l_base_1.attachment.specks:Emit(30)
-        l_base_1.electricity:Emit(12)
-        l_base_1.fire.Enabled = true
-        l_base_1.smoke.Enabled = true
-        task.delay(10, function() --[[ Line: 3587 ]]
-			-- upvalues: l_base_1 (copy)
-			pcall(function()
-				if l_base_1.fireSound then
-					l_base_1.fireSound:Stop();
-				end
-				if l_base_1.fire then
-					l_base_1.fire.Enabled = false
-				end 
-				if l_base_1.smoke then
-					l_base_1.smoke.Enabled = false
-				end 
-			end) 
-        end)
-        for _, v501 in pairs(v498:GetDescendants()) do
-            if v501.ClassName == "MeshPart" then
-                v501.Material = Enum.Material.CorrodedMetal
-                v501.MaterialVariant = "rustyMetal"
-            end
-        end
-    end
-    v0.createKnockback = function(v502, v503, v504)
-	for _, v506 in pairs(v4:GetChildren()) do
-		if v506.ClassName == "LinearVelocity" then
-			v506:Destroy()
+	-- water ripple on the ground under a character (one ripple attachment per character name)
+	function module.replicateWaterRippleEffect(targetCharacter)
+		local raycastParams = RaycastParams.new()
+		raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+		raycastParams.FilterDescendantsInstances = {
+			targetCharacter,
+			collectionService:GetTagged("morphed")
+		}
+		local groundHit = workspace:Raycast(targetCharacter.PrimaryPart.Position + Vector3.new(0, 5, 0, 0), Vector3.new(-0, -10, -0, -0), raycastParams)
+		if groundHit ~= nil then
+			local rippleAttachment = nil
+			if groundHit.Instance:FindFirstChild(targetCharacter.Name .. "'s water ripple") == nil then
+				rippleAttachment = particlesStorage.waterRipple:Clone()
+				rippleAttachment.Parent = groundHit.Instance
+			else
+				rippleAttachment = groundHit.Instance[targetCharacter.Name .. "'s water ripple"]
+			end
+			rippleAttachment.WorldPosition = groundHit.Position
+			rippleAttachment.ripple:Emit(2)
 		end
 	end
-	local l_LinearVelocity_6 = Instance.new("LinearVelocity")
-	l_LinearVelocity_6.Name = "knockback"
-	l_LinearVelocity_6.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-	l_LinearVelocity_6.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-	l_LinearVelocity_6.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
-	l_LinearVelocity_6.VectorVelocity = v502
-	l_LinearVelocity_6.Parent = v4
-	local l_Attachment_2 = v4:FindFirstChildOfClass("Attachment")
-	local l_AlignOrientation_0 = Instance.new("AlignOrientation")
-	l_AlignOrientation_0.Name = "knockbackOrientation"
-	l_AlignOrientation_0.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	l_AlignOrientation_0.RigidityEnabled = true
-	
-	-- [SOLUCIÓN FIX ROTACIÓN]
-	l_Attachment_2.Orientation = Vector3.new(0, 0, 0) -- Reseteamos por si venía corrupto de otro script
-	l_AlignOrientation_0.CFrame = v4.CFrame.Rotation
-	
-	l_AlignOrientation_0.Attachment0 = l_Attachment_2
-	l_AlignOrientation_0.Parent = v4
-	task.delay(v503, function()
-		l_LinearVelocity_6:Destroy()
-		l_AlignOrientation_0:Destroy()
-	end)
-        local v510 = 0
-        local v511 = false
-        local v512 = nil
-        v512 = v20.Heartbeat:Connect(function() --[[ Line: 3676 ]]
-            -- upvalues: v511 (ref), v510 (ref), l_LinearVelocity_6 (copy), v504 (copy), v512 (ref)
-            if v511 == false then
-                v511 = true
-                v510 = v510 + 1
-                if l_LinearVelocity_6 ~= nil then
-                    local l_l_LinearVelocity_6_0 = l_LinearVelocity_6
-                    l_l_LinearVelocity_6_0.VectorVelocity = l_l_LinearVelocity_6_0.VectorVelocity * v504
-                end
-                if v510 >= 9 then
-                    v512:Disconnect()
-                    v512 = nil
-                end
-                task.wait(0.1)
-                v511 = false
-            end
-        end)
-    end
-    v0.replicateWaterSplashEffect = function(v514) --[[ Line: 3712 ]] --[[ Name: replicateWaterSplashEffect ]]
-        -- upvalues: v23 (copy), v18 (copy)
-        local v515 = v23.water:Clone()
-        v515.CFrame = v514
-        v515.Parent = workspace
-        v515.hardFall:Play()
-        v515.splash:Emit(15)
-        v18:AddItem(v515, 2)
-    end
-    v0.replicateWaterRippleEffect = function(v516) --[[ Line: 3731 ]] --[[ Name: replicateWaterRippleEffect ]]
-        -- upvalues: v17 (copy), v24 (copy)
-        local v517 = RaycastParams.new()
-        v517.FilterType = Enum.RaycastFilterType.Exclude
-        v517.FilterDescendantsInstances = {
-            v516, 
-            v17:GetTagged("morphed")
-        }
-        local v518 = workspace:Raycast(v516.PrimaryPart.Position + Vector3.new(0, 5, 0, 0), Vector3.new(-0, -10, -0, -0), v517)
-        if v518 ~= nil then
-            local v519 = nil
-            if v518.Instance:FindFirstChild(v516.Name .. "'s water ripple") == nil then
-                v519 = v24.waterRipple:Clone()
-                v519.Parent = v518.Instance
-            else
-                v519 = v518.Instance[v516.Name .. "'s water ripple"]
-            end
-            v519.WorldPosition = v518.Position
-            v519.ripple:Emit(2)
-        end
-    end
-    v0.replicateMoveWaterEffect = function(v520) --[[ Line: 3769 ]] --[[ Name: replicateMoveWaterEffect ]]
-        -- upvalues: v17 (copy), v23 (copy), v18 (copy)
-        local v521 = RaycastParams.new()
-        v521.FilterType = Enum.RaycastFilterType.Exclude
-        v521.FilterDescendantsInstances = {
-            v520, 
-            v17:GetTagged("morphed")
-        }
-        local v522 = workspace:Raycast(v520.PrimaryPart.Position + Vector3.new(0, 5, 0), Vector3.new(-0, -10, -0), v521)
-        if v522 ~= nil then
-            local v523 = v23.water:Clone()
-            v523.Position = v522.Position
-            v523.Parent = v522.Instance
-            v523.softFall.PlaybackSpeed = math.random(80, 120) / 100
-            v523.softFall:Play()
-            v523.splash:Emit(4)
-            v18:AddItem(v523, 1)
-        end
-    end
-	
-	v0.activateAmyBoostGhost = function(targetCharacter)
+
+	-- small water splash on the ground under a moving character, 1 s
+	function module.replicateMoveWaterEffect(targetCharacter)
+		local raycastParams = RaycastParams.new()
+		raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+		raycastParams.FilterDescendantsInstances = {
+			targetCharacter,
+			collectionService:GetTagged("morphed")
+		}
+		local groundHit = workspace:Raycast(targetCharacter.PrimaryPart.Position + Vector3.new(0, 5, 0), Vector3.new(-0, -10, -0), raycastParams)
+		if groundHit ~= nil then
+			local waterEffect = localStorage.water:Clone()
+			waterEffect.Position = groundHit.Position
+			waterEffect.Parent = groundHit.Instance
+			waterEffect.softFall.PlaybackSpeed = math.random(80, 120) / 100
+			waterEffect.softFall:Play()
+			waterEffect.splash:Emit(4)
+			debris:AddItem(waterEffect, 1)
+		end
+	end
+
+	-- while a character is registered here and moves faster than 2 studs/s, a fading ghost copy
+	-- of its parts is spawned every 0.09 s
+	function module.activateAmyBoostGhost(targetCharacter)
 		if not targetCharacter then return end
 		if activeBoostGhosts[targetCharacter] then return end
 		activeBoostGhosts[targetCharacter] = true
@@ -2375,8 +2526,8 @@ v0.dazePlayer = function() --[[ Line: 3320 ]] --[[ Name: dazePlayer ]]
 
 					for _, part in ipairs(targetCharacter:GetDescendants()) do
 						if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" and part.Transparency < 1 then
-							-- [OPTIMIZACIÓN 1]: Ignorar partes diminutas (detalles, uniones, accesorios pequeños)
-							-- que nadie ve en un fantasma veloz y que solo causan lag al clonarse.
+							-- [OPTIMISATION 1]: skip tiny parts (details, unions, small accessories)
+							-- that nobody sees in a fast ghost and that only cause lag when cloned
 							if part.Size.Magnitude < 1.1 then
 								continue
 							end
@@ -2387,7 +2538,7 @@ v0.dazePlayer = function() --[[ Line: 3320 ]] --[[ Name: dazePlayer ]]
 							part.Archivable = wasArchivable
 
 							if clone then
-								-- Limpiar hijos innecesarios (partículas, efectos, scripts) de inmediato
+								-- remove unnecessary children (particles, effects, scripts) at once
 								clone:ClearAllChildren()
 
 								clone.Anchored = true
@@ -2405,8 +2556,8 @@ v0.dazePlayer = function() --[[ Line: 3320 ]] --[[ Name: dazePlayer ]]
 						end
 					end
 
-					-- [OPTIMIZACIÓN 2]: Reemplazar TweenService por un loop de desvanecimiento manual extremadamente ligero.
-					-- Evitamos crear 200+ instancias de Tween por segundo en el Scheduler de Roblox.
+					-- [OPTIMISATION 2]: TweenService replaced by an extremely light manual fade loop.
+					-- This avoids creating 200+ tween instances per second in Roblox's scheduler
 					task.spawn(function()
 						local duration = 0.5
 						local startTime = tick()
@@ -2430,33 +2581,35 @@ v0.dazePlayer = function() --[[ Line: 3320 ]] --[[ Name: dazePlayer ]]
 						end
 					end)
 				end
-				task.wait(0.09) -- [OPTIMIZACIÓN 3]: Intervalo balanceado para spawnear menos fantasmas por segundo
+				task.wait(0.09) -- [OPTIMISATION 3]: balanced interval so fewer ghosts spawn per second
 			end
 		end)
 	end
 
-	v0.deactivateAmyBoostGhost = function(targetCharacter)
+	function module.deactivateAmyBoostGhost(targetCharacter)
 		if targetCharacter then
 			activeBoostGhosts[targetCharacter] = nil
 		end
 	end
-	
-	v0.setPeelOutEffects = function(char, state)
-		if not char then return end
-		
-		-- Limpieza previa
-		if peelOutLoops[char] then
-			peelOutLoops[char]:Disconnect()
-			peelOutLoops[char] = nil
+
+	-- Peel Out aura on a character's root part: state "charge" grows the aura over ~3 s, "dash"
+	-- keeps it at full intensity, "off" removes it
+	function module.setPeelOutEffects(targetCharacter, state)
+		if not targetCharacter then return end
+
+		-- previous cleanup
+		if peelOutLoops[targetCharacter] then
+			peelOutLoops[targetCharacter]:Disconnect()
+			peelOutLoops[targetCharacter] = nil
 		end
-		
-		local root = char:FindFirstChild("HumanoidRootPart")
+
+		local root = targetCharacter:FindFirstChild("HumanoidRootPart")
 		if not root then return end
-		
-		-- Referencias a efectos (Crear si no existen)
+
+		-- effect references (created when missing)
 		local light = root:FindFirstChild("PeelOutLight")
 		local aura = root:FindFirstChild("PeelOutAura")
-		
+
 		if state == "off" then
 			if light then light:Destroy() end
 			if aura then aura:Destroy() end
@@ -2471,7 +2624,7 @@ v0.dazePlayer = function() --[[ Line: 3320 ]] --[[ Name: dazePlayer ]]
 			light.Brightness = 0
 			light.Parent = root
 		end
-		
+
 		if not aura then
 			aura = Instance.new("ParticleEmitter")
 			aura.Name = "PeelOutAura"
@@ -2488,62 +2641,64 @@ v0.dazePlayer = function() --[[ Line: 3320 ]] --[[ Name: dazePlayer ]]
 			aura.Transparency = NumberSequence.new(0.3, 1)
 			aura.Lifetime = NumberRange.new(0.1, 0.3)
 			aura.LightEmission = 1
-			aura.LockedToPart = true -- Importante para que siga al jugador
+			aura.LockedToPart = true -- important so that it follows the player
 			aura.Parent = root
 		end
-		
-		-- Lógica de Animación
+
+		-- animation logic
 		local startTime = tick()
-		
-		peelOutLoops[char] = game:GetService("RunService").RenderStepped:Connect(function()
-			if not char.Parent or not root.Parent then
-				if peelOutLoops[char] then peelOutLoops[char]:Disconnect() end
+
+		peelOutLoops[targetCharacter] = game:GetService("RunService").RenderStepped:Connect(function()
+			if not targetCharacter.Parent or not root.Parent then
+				if peelOutLoops[targetCharacter] then peelOutLoops[targetCharacter]:Disconnect() end
 				return
 			end
-			
+
 			if state == "charge" then
-				-- Aumentar intensidad durante 3 segundos
+				-- raise the intensity for 3 seconds
 				local elapsed = tick() - startTime
 				local progress = math.clamp(elapsed / 2.8, 0, 1)
-				
+
 				aura.Rate = 150 * progress
 				aura.Speed = NumberRange.new(5 * progress)
 				light.Range = 25 * progress
 				light.Brightness = 4 * progress
-				
+
 			elseif state == "dash" then
-				-- Intensidad máxima constante
+				-- constant maximum intensity
 				aura.Rate = 250
 				aura.Speed = NumberRange.new(10)
-				aura.LockedToPart = false -- Dejar rastro al correr
+				aura.LockedToPart = false -- leave a trail while running
 				light.Range = 25
 				light.Brightness = 5
 			end
 		end)
 	end
-	
-	v0.setSilverThrowVelocity = function(velocityVector)
-        -- Limpiar fuerzas anteriores para evitar conflictos
-        for _, obj in pairs(v4:GetChildren()) do
-            if obj.ClassName == "LinearVelocity" or obj.ClassName == "BodyVelocity" then
-                obj:Destroy()
-            end
-        end
 
-        local vel = Instance.new("LinearVelocity")
-        vel.Name = "SilverThrowPhysics"
-        vel.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-        vel.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-        -- Fuerza muy alta en X/Z para vencer fricción, Y normal para gravedad
-        vel.MaxAxesForce = Vector3.new(100000, 50000, 100000) 
-        vel.VectorVelocity = velocityVector
-        vel.Parent = v4
-        
-        -- Duración corta del impulso (suficiente para lanzarlo lejos)
-        -- Luego se borra para que la gravedad y la física normal (caída) tomen control
-        v18:AddItem(vel, 0.4) 
-    end
+	-- throws the local player: every earlier velocity constraint is replaced by one with the
+	-- given velocity for 0.4 s, then gravity takes over again
+	function module.setSilverThrowVelocity(velocityVector)
+		-- clean earlier forces to avoid conflicts
+		for _, obj in pairs(humanoidRootPart:GetChildren()) do
+			if obj.ClassName == "LinearVelocity" or obj.ClassName == "BodyVelocity" then
+				obj:Destroy()
+			end
+		end
 
-	
+		local vel = Instance.new("LinearVelocity")
+		vel.Name = "SilverThrowPhysics"
+		vel.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+		vel.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		-- very high force on X/Z to beat friction, normal on Y for gravity
+		vel.MaxAxesForce = Vector3.new(100000, 50000, 100000)
+		vel.VectorVelocity = velocityVector
+		vel.Parent = humanoidRootPart
+
+		-- short impulse duration (enough to throw far)
+		-- then it is removed so gravity and normal physics (falling) take control again
+		debris:AddItem(vel, 0.4)
+	end
+
+
 end
-return v0
+return module

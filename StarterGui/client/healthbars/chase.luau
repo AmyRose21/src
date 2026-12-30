@@ -1,226 +1,257 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    CHASE INDICATOR HANDS  (client side)
 
-local v0 = {}
-v0.setChaseStateVariables = function(v1, v2, v3, v4, v5, v6, _) --[[ Line: 3 ]] --[[ Name: setChaseStateVariables ]]
-    -- upvalues: v0 (copy)
-    local v8 = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v9 = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v10 = "rbxassetid://" .. 14889589092
-    local v11 = "rbxassetid://" .. 14889868680
-    local v12 = "rbxassetid://" .. 75928829449332
-    local v13 = "rbxassetid://" .. 111248573942376
-    local v14 = "rbxassetid://" .. 95802377233905
-    local v15 = "rbxassetid://" .. 97767254757446
-    local v16 = "rbxassetid://" .. 134033677360013
-    local v17 = "rbxassetid://" .. 112999054137115
-    local function v21(v18) --[[ Line: 32 ]] --[[ Name: disconnectConnections ]]
-        for _, v20 in pairs(v18) do
-            if v20 ~= nil then
-                v20:Disconnect()
-                v20 = nil
-            end
-        end
-    end
-    local function v25(v22, v23, v24) --[[ Line: 49 ]] --[[ Name: setChaseHands ]]
-        -- upvalues: v5 (copy), v16 (copy), v17 (copy), v14 (copy), v15 (copy), v12 (copy), v13 (copy)
-        if v5:HasTag(v22, "tailsdoll") then
-            v24.Image = v16
-            v24.Position = UDim2.new(0.14, 0, -0.218, 0)
-            v24.Size = UDim2.new(0.214, 0, 0.721, 0)
-            v23.Image = v17
-            v23.Position = UDim2.new(-0.2, 0, -0.218, 0)
-            v23.Size = UDim2.new(0.214, 0, 0.721, 0)
-            return
-        elseif v5:HasTag(v22, "kolossos") then
-            v24.Image = v14
-            v24.Position = UDim2.new(0, 0, -0.218, 0)
-            v24.Size = UDim2.new(0.416, 0, 1.414, 0)
-            v23.Image = v15
-            v23.Position = UDim2.new(-0.22, 0, -0.546, 0)
-            v23.Size = UDim2.new(0.231, 0, 1.049, 0)
-            return
-        else
-            v24.Image = v12
-            v24.Position = UDim2.new(0.14, 0, -0.218, 0)
-            v24.Size = UDim2.new(0.214, 0, 0.721, 0)
-            v23.Image = v13
-            v23.Position = UDim2.new(-0.2, 0, -0.218, 0)
-            v23.Size = UDim2.new(0.214, 0, 0.721, 0)
-            return
-        end
-    end
-    v0.setChaseStates = function() --[[ Line: 104 ]] --[[ Name: setChaseStates ]]
-        -- upvalues: v2 (copy), v6 (copy), v1 (copy), v25 (copy)
-        local v26 = nil
-        v26 = v2.OnClientEvent:Connect(function(v27, v28, v29) --[[ Line: 110 ]]
-            -- upvalues: v6 (ref), v1 (ref), v25 (ref)
-            if v28 ~= nil then
-                local v30 = nil
-                if v6.list:FindFirstChild(v28.Name) then
-                    v30 = v6.list[v28.Name]
-                elseif v6:FindFirstChild("player") and v28.Name == v1.Name then
-                    v30 = v6.player
-                end
-                if v30 ~= nil then
-                    local l_healthbar_0 = v30:WaitForChild("healthbar")
-                    local l_chase_0 = l_healthbar_0:WaitForChild("chase")
-                    local l_secondaryChase_0 = l_healthbar_0:WaitForChild("secondaryChase")
-                    local l_minionChase_0 = l_healthbar_0:WaitForChild("minionChase")
-                    local l_left_0 = l_chase_0:WaitForChild("left")
-                    local l_left_1 = l_secondaryChase_0:WaitForChild("left")
-                    local l_right_0 = l_chase_0:WaitForChild("right")
-                    local l_right_1 = l_secondaryChase_0:WaitForChild("right")
-                    if v27 == "beingChased" or v27 == "doubleChase" then
-                        v25(v29, l_right_0, l_left_0)
-                        l_chase_0.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
-                        return
-                    elseif v27 == "doubleChase" then
-                        v25(v29, l_right_1, l_left_1)
-                        l_secondaryChase_0.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
-                        return
-                    elseif v27 == "notBeingChased" then
-                        l_chase_0.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
-                        l_secondaryChase_0.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
-                        return
-                    elseif v27 == "minionBeingChased" then
-                        l_minionChase_0.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
-                        return
-                    elseif v27 == "minionNotBeingChased" then
-                        l_minionChase_0.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
-                    end
-                end
-            end
-        end)
-    end
-    v0.setChaseAnimations = function(v39, v40, v41, v42) --[[ Line: 194 ]] --[[ Name: setChaseAnimations ]]
-        -- upvalues: v3 (copy), v8 (copy), v9 (copy), v4 (copy), v11 (copy), v10 (copy), v21 (copy)
-        local v43 = nil
-        local v44 = nil
-        local function v65(v45, v46) --[[ Line: 202 ]] --[[ Name: setChaseState ]]
-            -- upvalues: v39 (copy), v3 (ref), v8 (ref), v9 (ref), v4 (ref), v43 (ref), v44 (ref), v11 (ref), v10 (ref), v21 (ref)
-            local l_right_2 = v45:WaitForChild("right")
-            local l_left_2 = v45:WaitForChild("left")
-            local l_Position_0 = l_right_2.Position
-            local l_Position_1 = l_left_2.Position
-            local v51 = nil
-            local v52 = nil
-            local v53 = false
-            local v54 = nil
-            local v55 = nil
-            local v56 = nil
-            v54 = v45:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() --[[ Line: 231 ]]
-                -- upvalues: v45 (copy), v39 (ref), v51 (ref), v52 (ref), l_right_2 (copy), l_left_2 (copy), l_Position_0 (ref), l_Position_1 (ref), v3 (ref), v8 (ref), v9 (ref), v46 (copy), v56 (ref), v4 (ref), v53 (ref), v43 (ref), v44 (ref), v11 (ref), v10 (ref), v55 (ref), v21 (ref)
-                if v45.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
-                    if v39:FindFirstChild("grabbed") == nil or v51 == nil and v52 == nil then
-                        v51 = {
-                            l_right_2.Image, 
-                            l_right_2.Position, 
-                            l_right_2.Size
-                        }
-                        v52 = {
-                            l_left_2.Image, 
-                            l_left_2.Position, 
-                            l_left_2.Size
-                        }
-                    end
-                    l_Position_0 = l_right_2.Position
-                    l_Position_1 = l_left_2.Position
-                    l_right_2.ImageTransparency = 0
-                    l_left_2.ImageTransparency = 0
-                    v45.Visible = true
-                    local v57 = v3:Create(l_right_2, v8, {
-                        ImageTransparency = 1
-                    })
-                    local v58 = v3:Create(l_left_2, v8, {
-                        ImageTransparency = 1
-                    })
-                    local v59 = v3:Create(l_right_2, v9, {
-                        ImageTransparency = v46
-                    })
-                    local v60 = v3:Create(l_left_2, v9, {
-                        ImageTransparency = v46
-                    })
-                    task.delay(3, function() --[[ Line: 269 ]]
-                        -- upvalues: v45 (ref), v60 (copy), v59 (copy)
-                        if v45.BackgroundColor3 ~= Color3.fromRGB(255, 0, 0) and v60 ~= nil and v59 ~= nil then
-                            v60:Play()
-                            v59:Play()
-                        end
-                    end)
-                    v56 = v4.Stepped:Connect(function() --[[ Line: 286 ]]
-                        -- upvalues: v53 (ref), v45 (ref), v43 (ref), v44 (ref), v39 (ref), l_left_2 (ref), v52 (ref), l_right_2 (ref), v51 (ref), l_Position_0 (ref), l_Position_1 (ref), v3 (ref), v8 (ref), v11 (ref), v10 (ref)
-                        if v53 == false and v45.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
-                            v53 = true
-                            if v43 ~= nil then
-                                v43:Cancel()
-                                v43 = nil
-                            end
-                            if v44 ~= nil then
-                                v44:Cancel()
-                                v44 = nil
-                            end
-                            if v39:FindFirstChild("grabbed") == nil then
-                                if l_left_2.Image ~= v52[1] or l_right_2.Image ~= v51[1] then
-                                    l_left_2.Image = v52[1]
-                                    l_left_2.Position = v52[2]
-                                    l_left_2.Size = v52[3]
-                                    l_right_2.Image = v51[1]
-                                    l_right_2.Position = v51[2]
-                                    l_right_2.Size = v51[3]
-                                    l_Position_0 = v51[2]
-                                    l_Position_1 = v52[2]
-                                end
-                                v43 = v3:Create(l_right_2, v8, {
-                                    Rotation = -math.random(0, 25)
-                                })
-                                v43:Play()
-                                v44 = v3:Create(l_left_2, v8, {
-                                    Rotation = math.random(0, 25)
-                                })
-                                v44:Play()
-                            elseif l_left_2.Image ~= v11 or l_right_2 ~= v10 then
-                                l_left_2.Image = v11
-                                l_left_2.Size = UDim2.new(0.214, 0, 0.721, 0)
-                                l_right_2.Image = v10
-                                l_right_2.Size = UDim2.new(0.214, 0, 0.721, 0)
-                                l_left_2.Rotation = 90
-                                l_right_2.Rotation = -90
-                                l_Position_0 = UDim2.new(0.2, 0, 0, 0)
-                                l_Position_1 = UDim2.new(-0.24, 0, 0, 0)
-                            end
-                            local v61 = math.random(-17, 17) / 1000
-                            local v62 = math.random(-17, 17) / 1000
-                            local v63 = math.random(-15, 15) / 1000
-                            local v64 = math.random(-15, 15) / 1000
-                            l_right_2.Position = l_Position_0 + UDim2.new(v61, 0, v63, 0)
-                            l_left_2.Position = l_Position_1 + UDim2.new(v62, 0, v64, 0)
-                            task.wait(0.05)
-                            v53 = false
-                        end
-                    end)
-                    v55 = v45:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() --[[ Line: 395 ]]
-                        -- upvalues: v45 (ref), l_right_2 (ref), l_Position_0 (ref), l_left_2 (ref), l_Position_1 (ref), v21 (ref), v55 (ref), v56 (ref), v57 (copy), v58 (copy)
-                        if v45.BackgroundColor3 == Color3.fromRGB(255, 0, 0) then
-                            l_right_2.Position = l_Position_0
-                            l_left_2.Position = l_Position_1
-                            v21({
-                                v55, 
-                                v56
-                            })
-                            v57:Play()
-                            v58:Play()
-                            task.delay(1, function() --[[ Line: 414 ]]
-                                -- upvalues: v45 (ref)
-                                v45.Visible = false
-                            end)
-                        end
-                    end)
-                end
-            end)
-        end
-        v65(v40, 0.5)
-        v65(v41, 0.2)
-        v65(v42, 0.5)
-    end
+    Every healthbar has three "chase" frames (chase, secondaryChase, minionChase) with two
+    hands each (the "left" / "right" ImageLabels). The server reports the chase state of every
+    player through remotes.actions ("beingChased", "notBeingChased", "minionBeingChased", ...);
+    setChaseStates colours those frames green / red accordingly and picks the hand images of
+    the chaser (Tails Doll, Kolossos or the default hands). setChaseAnimations, called once per
+    healthbar, shows a frame that turns green and makes its hands jitter every frame (random
+    rotation while the player is not grabbed, fixed "grabbed" images while they are). When the
+    frame turns red again the hands return to their place, fade out and the frame hides 1 s later.
+
+    Exported functions (callers: healthbars/init.luau and healthbars/healthbarShortcuts.luau):
+      setChaseStateVariables(character, actionsRemote, tweenService, runService, collectionService,
+                            healthbarsHud, clientScreenEffects)
+        character           Model              the local player's character (its Name selects healthbarsHud.player)
+        actionsRemote       RemoteEvent        remotes.actions (OnClientEvent: chaseState, player, chaserModel)
+        tweenService        TweenService
+        runService          RunService         (Stepped hand jitter)
+        collectionService   CollectionService  (HasTag "tailsdoll" / "kolossos" on the chaser)
+        healthbarsHud       GuiObject          hud.healthbars (list.<player> / player frames)
+        clientScreenEffects module             clientReplication.screenEffects (not used)
+      setChaseStates()                          no arguments; connects actionsRemote.OnClientEvent
+      setChaseAnimations(displayPlayer, chase, secondaryChase, minionChase)
+        displayPlayer       Instance           displayPlayers.<player> (its "grabbed" child is watched)
+        chase               GuiObject          healthbar.chase (hands fade to 0.5 transparency)
+        secondaryChase      GuiObject          healthbar.secondaryChase (hands fade to 0.2)
+        minionChase         GuiObject          healthbar.minionChase (hands fade to 0.5)
+]]
+local chase = {}
+
+function chase.setChaseStateVariables(character, actionsRemote, tweenService, runService, collectionService, healthbarsHud, _)
+	local flashTweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local fadeTweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	-- hand images chosen by the chaser's tag (setChaseHands); the "grabbed" pair is also the
+	-- look of a chased player's hands while that player is being grabbed
+	local grabbedRightHandImage = "rbxassetid://" .. 14889589092
+	local grabbedLeftHandImage = "rbxassetid://" .. 14889868680
+	local defaultLeftHandImage = "rbxassetid://" .. 75928829449332
+	local defaultRightHandImage = "rbxassetid://" .. 111248573942376
+	local kolossosLeftHandImage = "rbxassetid://" .. 95802377233905
+	local kolossosRightHandImage = "rbxassetid://" .. 97767254757446
+	local tailsDollLeftHandImage = "rbxassetid://" .. 134033677360013
+	local tailsDollRightHandImage = "rbxassetid://" .. 112999054137115
+	local function disconnectConnections(connections)
+		for _, connection in pairs(connections) do
+			if connection ~= nil then
+				connection:Disconnect()
+				connection = nil
+			end
+		end
+	end
+	-- rightHand = chase.right and leftHand = chase.left; the "left" label is the one placed at
+	-- positive X here (positions kept exactly as in the original)
+	local function setChaseHands(chaserModel, rightHand, leftHand)
+		if collectionService:HasTag(chaserModel, "tailsdoll") then
+			leftHand.Image = tailsDollLeftHandImage
+			leftHand.Position = UDim2.new(0.14, 0, -0.218, 0)
+			leftHand.Size = UDim2.new(0.214, 0, 0.721, 0)
+			rightHand.Image = tailsDollRightHandImage
+			rightHand.Position = UDim2.new(-0.2, 0, -0.218, 0)
+			rightHand.Size = UDim2.new(0.214, 0, 0.721, 0)
+			return
+		elseif collectionService:HasTag(chaserModel, "kolossos") then
+			leftHand.Image = kolossosLeftHandImage
+			leftHand.Position = UDim2.new(0, 0, -0.218, 0)
+			leftHand.Size = UDim2.new(0.416, 0, 1.414, 0)
+			rightHand.Image = kolossosRightHandImage
+			rightHand.Position = UDim2.new(-0.22, 0, -0.546, 0)
+			rightHand.Size = UDim2.new(0.231, 0, 1.049, 0)
+			return
+		else
+			leftHand.Image = defaultLeftHandImage
+			leftHand.Position = UDim2.new(0.14, 0, -0.218, 0)
+			leftHand.Size = UDim2.new(0.214, 0, 0.721, 0)
+			rightHand.Image = defaultRightHandImage
+			rightHand.Position = UDim2.new(-0.2, 0, -0.218, 0)
+			rightHand.Size = UDim2.new(0.214, 0, 0.721, 0)
+			return
+		end
+	end
+	function chase.setChaseStates()
+		local chaseStateChangedConnection = nil
+		chaseStateChangedConnection = actionsRemote.OnClientEvent:Connect(function(chaseState, player, chaserModel)
+			if player ~= nil then
+				local playerFrame = nil
+				if healthbarsHud.list:FindFirstChild(player.Name) then
+					playerFrame = healthbarsHud.list[player.Name]
+				elseif healthbarsHud:FindFirstChild("player") and player.Name == character.Name then
+					playerFrame = healthbarsHud.player
+				end
+				if playerFrame ~= nil then
+					local healthbar = playerFrame:WaitForChild("healthbar")
+					local chaseFrame = healthbar:WaitForChild("chase")
+					local secondaryChaseFrame = healthbar:WaitForChild("secondaryChase")
+					local minionChaseFrame = healthbar:WaitForChild("minionChase")
+					local leftHand = chaseFrame:WaitForChild("left")
+					local secondaryLeftHand = secondaryChaseFrame:WaitForChild("left")
+					local rightHand = chaseFrame:WaitForChild("right")
+					local secondaryRightHand = secondaryChaseFrame:WaitForChild("right")
+					if chaseState == "beingChased" or chaseState == "doubleChase" then
+						setChaseHands(chaserModel, rightHand, leftHand)
+						chaseFrame.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+						return
+					elseif chaseState == "doubleChase" then
+						-- never reached: "doubleChase" is already handled by the branch above
+						setChaseHands(chaserModel, secondaryRightHand, secondaryLeftHand)
+						secondaryChaseFrame.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+						return
+					elseif chaseState == "notBeingChased" then
+						chaseFrame.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+						secondaryChaseFrame.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+						return
+					elseif chaseState == "minionBeingChased" then
+						minionChaseFrame.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+						return
+					elseif chaseState == "minionNotBeingChased" then
+						minionChaseFrame.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+					end
+				end
+			end
+		end)
+	end
+	function chase.setChaseAnimations(displayPlayer, chaseFrame, secondaryChaseFrame, minionChaseFrame)
+		-- rotation tweens of the shaking hands (one pair shared by the three frames)
+		local rightRotationTween = nil
+		local leftRotationTween = nil
+		local function setChaseState(frame, idleTransparency)
+			local rightHand = frame:WaitForChild("right")
+			local leftHand = frame:WaitForChild("left")
+			-- rest positions the hands jitter around (updated while the chase lasts)
+			local rightRestPosition = rightHand.Position
+			local leftRestPosition = leftHand.Position
+			-- { image, position, size } of the hands before the chase changed them
+			local savedRightHand = nil
+			local savedLeftHand = nil
+			local handsBusy = false
+			local chaseStartedConnection = nil
+			local chaseEndedConnection = nil
+			local shakeConnection = nil
+			chaseStartedConnection = frame:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+				if frame.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
+					if displayPlayer:FindFirstChild("grabbed") == nil or savedRightHand == nil and savedLeftHand == nil then
+						savedRightHand = {
+							rightHand.Image,
+							rightHand.Position,
+							rightHand.Size
+						}
+						savedLeftHand = {
+							leftHand.Image,
+							leftHand.Position,
+							leftHand.Size
+						}
+					end
+					rightRestPosition = rightHand.Position
+					leftRestPosition = leftHand.Position
+					rightHand.ImageTransparency = 0
+					leftHand.ImageTransparency = 0
+					frame.Visible = true
+					local rightHideTween = tweenService:Create(rightHand, flashTweenInfo, {
+						ImageTransparency = 1
+					})
+					local leftHideTween = tweenService:Create(leftHand, flashTweenInfo, {
+						ImageTransparency = 1
+					})
+					local rightIdleTween = tweenService:Create(rightHand, fadeTweenInfo, {
+						ImageTransparency = idleTransparency
+					})
+					local leftIdleTween = tweenService:Create(leftHand, fadeTweenInfo, {
+						ImageTransparency = idleTransparency
+					})
+					-- still chased after 3 s: the hands settle at their idle transparency
+					task.delay(3, function()
+						if frame.BackgroundColor3 ~= Color3.fromRGB(255, 0, 0) and leftIdleTween ~= nil and rightIdleTween ~= nil then
+							leftIdleTween:Play()
+							rightIdleTween:Play()
+						end
+					end)
+					-- every frame while the frame is green: jitter the hands
+					shakeConnection = runService.Stepped:Connect(function()
+						if handsBusy == false and frame.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
+							handsBusy = true
+							if rightRotationTween ~= nil then
+								rightRotationTween:Cancel()
+								rightRotationTween = nil
+							end
+							if leftRotationTween ~= nil then
+								leftRotationTween:Cancel()
+								leftRotationTween = nil
+							end
+							if displayPlayer:FindFirstChild("grabbed") == nil then
+								-- hands changed by somebody else (setChaseHands): put the saved ones back
+								if leftHand.Image ~= savedLeftHand[1] or rightHand.Image ~= savedRightHand[1] then
+									leftHand.Image = savedLeftHand[1]
+									leftHand.Position = savedLeftHand[2]
+									leftHand.Size = savedLeftHand[3]
+									rightHand.Image = savedRightHand[1]
+									rightHand.Position = savedRightHand[2]
+									rightHand.Size = savedRightHand[3]
+									rightRestPosition = savedRightHand[2]
+									leftRestPosition = savedLeftHand[2]
+								end
+								rightRotationTween = tweenService:Create(rightHand, flashTweenInfo, {
+									Rotation = -math.random(0, 25)
+								})
+								rightRotationTween:Play()
+								leftRotationTween = tweenService:Create(leftHand, flashTweenInfo, {
+									Rotation = math.random(0, 25)
+								})
+								leftRotationTween:Play()
+							elseif leftHand.Image ~= grabbedLeftHandImage or rightHand ~= grabbedRightHandImage then
+								-- (the second comparison pits the ImageLabel against a string, so it is
+								-- always true: the grabbed look is re-applied every frame, as in the original)
+								leftHand.Image = grabbedLeftHandImage
+								leftHand.Size = UDim2.new(0.214, 0, 0.721, 0)
+								rightHand.Image = grabbedRightHandImage
+								rightHand.Size = UDim2.new(0.214, 0, 0.721, 0)
+								leftHand.Rotation = 90
+								rightHand.Rotation = -90
+								rightRestPosition = UDim2.new(0.2, 0, 0, 0)
+								leftRestPosition = UDim2.new(-0.24, 0, 0, 0)
+							end
+							local rightJitterX = math.random(-17, 17) / 1000
+							local leftJitterX = math.random(-17, 17) / 1000
+							local rightJitterY = math.random(-15, 15) / 1000
+							local leftJitterY = math.random(-15, 15) / 1000
+							rightHand.Position = rightRestPosition + UDim2.new(rightJitterX, 0, rightJitterY, 0)
+							leftHand.Position = leftRestPosition + UDim2.new(leftJitterX, 0, leftJitterY, 0)
+							task.wait(0.05)
+							handsBusy = false
+						end
+					end)
+					chaseEndedConnection = frame:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+						if frame.BackgroundColor3 == Color3.fromRGB(255, 0, 0) then
+							rightHand.Position = rightRestPosition
+							leftHand.Position = leftRestPosition
+							disconnectConnections({
+								chaseEndedConnection,
+								shakeConnection
+							})
+							rightHideTween:Play()
+							leftHideTween:Play()
+							task.delay(1, function()
+								frame.Visible = false
+							end)
+						end
+					end)
+				end
+			end)
+		end
+		setChaseState(chaseFrame, 0.5)
+		setChaseState(secondaryChaseFrame, 0.2)
+		setChaseState(minionChaseFrame, 0.5)
+	end
 end
-return v0
+
+return chase

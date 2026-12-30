@@ -1,78 +1,138 @@
-local v0 = {}
+--[[
+    HEALTHBAR SHORTCUTS  (client side)
+
+    Helper functions shared by healthbars/init.luau and healthbars/healthbarShortcuts.luau:
+    the data table behind every healthbar (ability names and chase indicator position per
+    character, special player names and their gradients), healthbar ownership / cloning,
+    donor and special-name styling, ability cooldown icons, the healthbar shake and the
+    background stains. setShortcuts only defines the other functions (the framework objects
+    are their upvalues); everything else is called later while the healthbars are built.
+
+    setShortcuts(...) arguments (from the call in healthbars/init.luau):
+      character               Model              the local player's character
+      gamemode                Instance           settingsDisplay.gamemode (its Value is compared with "teamVsTeam")
+      playersService          Players            (player index while styling the username)
+      displayStats            Instance           ReplicatedStorage.displayStats (per player folders)
+      runService              RunService         (RenderStepped shake loop)
+      tweenService            TweenService
+      collectionService       CollectionService  ("exe" / "morphed" tags)
+      userInputService        UserInputService   (TouchEnabled moves the local healthbar)
+      healthbarsHud           Frame              hud.healthbars (player / list / template)
+      dataStorage             module             client dataStorage (requestAsset, findCurrentCharacter)
+      abilityCooldownsRemote  RemoteEvent        remotes.abilityCooldowns (OnClientEvent: color, abilityName)
+
+    Other exported functions (callers: healthbars/healthbarShortcuts.luau):
+      setDataTable()                       no arguments; returns { characterInfo, specialNames }
+      disconnectStuff(connections)         table of connections (nil entries allowed)
+      checkHealthbarOwnership(displayPlayer, localCharacter, _, settings, name, myTeam, theirTeam)
+        displayPlayer    Instance  displayPlayers.<player>
+        localCharacter   Model     the local player's character
+        _                Model     the workspace model of the display player (not used)
+        settings         Instance  displayStats.<player>.settings (its "showUsername" value object)
+        name             string?   name shown on the healthbar (nil while building other players' bars)
+        myTeam, theirTeam  string?  "team1" / "team2" / nil
+      modifyBackgroundStains(background, color, transparency)
+      setHealthbarExtras(username, _, icon, topDonors, gradients, player, characterName, healthbarFrame,
+                         displayPlayer, dataTable, myTeam, theirTeam)
+        username         TextLabel  healthbar.username
+        _                Frame      healthbar.background (not used)
+        icon             ImageLabel healthbar.icon
+        topDonors        Instance   ReplicatedStorage.topDonors
+        gradients        Instance   the init script's "gradients" child (donor / rank / enemy gradients)
+        player           Player     the Players entry of the healthbar's player (a { Name, UserId } table in Studio)
+        characterName    string     current character name (dataStorage.requestAsset key)
+        healthbarFrame   Frame      the player's frame under hud.list (or hud.player); sized in team vs team
+        displayPlayer    Instance   displayPlayers.<player>
+        dataTable        table      setDataTable() result
+      shakeHealthbar(healthbarFrame, duration, maxOffsetX, maxOffsetY)
+        duration         number | "infinite"   frames to shake (one per RenderStepped) or until cancelled
+        maxOffsetX/Y     number                 jitter amplitude in scale percent
+      setAbilityIndicators(characterModel, character, characterName, abilities, cooldowns, dataTable,
+                           myTeam, theirTeam)
+        characterModel   Model     the workspace model of the display player
+        character        Model     the local player's character
+        characterName    string?   current character name (nil while the tags are missing)
+        abilities        Instance  healthbar.abilities (children named <characterName><abilityName>)
+        cooldowns        Instance  displayPlayers.<player>.cooldowns (<indicator>Cooldown value objects)
+        dataTable        table     setDataTable() result
+]]
+local shortcuts = {}
 local cooldownListener = nil
-v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
-	
-	v0.setDataTable = function()
-        return {
-            characterInfo = {
+function shortcuts.setShortcuts(character, gamemode, playersService, displayStats, runService, tweenService, collectionService, userInputService, healthbarsHud, dataStorage, abilityCooldownsRemote)
+
+	-- ability 1, ability 2, ability 3 (nil when none), chase indicator position
+	function shortcuts.setDataTable()
+		return {
+			characterInfo = {
 				tails = {
-					"tailsGlide", "tailsArmCannon", 
-                    nil, UDim2.new(-0.03, 0, 0, 0)
-                }, 
-                knuckles = {
-                    "knucklesPunch", "knucklesBlock", 
-                    nil, UDim2.new(-0.03, 0, -0.1, 0)
-                }, 
-                eggman = {
-                    "eggmanTurret", "eggmanZapper", 
-                    nil, UDim2.new(0, 0, -0.1, 0)
-                }, 
-                amy = {
-                    "amyHammerAttack", "amyHammerSpin", 
-                    "amyRoll", UDim2.new(-0.03, 0, 0, 0)
-                }, 
-                cream = {
-                    "creamSpeedBoost", "creamOverheal", 
-                    nil, UDim2.new(-0.03, 0, 0, 0)
-                }, 
-                sally = {
-                    "sallyShield", "sallyShieldShare", 
-                    nil, UDim2.new(-0.04, 0, -0.05, 0)
-                }, 
-                shadow = {
-                    "shadowBoost", "shadowHomingAttack", 
-                    nil, UDim2.new(-0.03, 0, 0.05, 0)
-                }, 
-                rouge = {
-                    "rougeSlide", "rougeFlashbang", 
-                    nil, UDim2.new(-0.04, 0, 0, 0)
-                }, 
-                metalsonic = {
-                    "metalsonicGrapple", "metalsonicPush", 
-                    nil, UDim2.new(-0.04, 0, 0.05, 0)
-                }, 
-                sonic = {
-                     "sonicDropDash", "sonicPeelOut", 
-                     nil, UDim2.new(-0.03, 0, 0, 0)
-                }, 
-                silver = {
-                    "silverSpeedRadius", "silverOrb", 
-                    nil, UDim2.new(-0.03, 0, -0.1, 0)
-                }, 
-                blaze = {
-                    "blazeHeatWave", "blazeFireTornado", 
-                    nil, UDim2.new(-0.03, 0, -0.1, 0)
-                },
+					"tailsGlide", "tailsArmCannon",
+					nil, UDim2.new(-0.03, 0, 0, 0)
+				},
+				knuckles = {
+					"knucklesPunch", "knucklesBlock",
+					nil, UDim2.new(-0.03, 0, -0.1, 0)
+				},
+				eggman = {
+					"eggmanTurret", "eggmanZapper",
+					nil, UDim2.new(0, 0, -0.1, 0)
+				},
+				amy = {
+					"amyHammerAttack", "amyHammerSpin",
+					"amyRoll", UDim2.new(-0.03, 0, 0, 0)
+				},
+				cream = {
+					"creamSpeedBoost", "creamOverheal",
+					nil, UDim2.new(-0.03, 0, 0, 0)
+				},
+				sally = {
+					"sallyShield", "sallyShieldShare",
+					nil, UDim2.new(-0.04, 0, -0.05, 0)
+				},
+				shadow = {
+					"shadowBoost", "shadowHomingAttack",
+					nil, UDim2.new(-0.03, 0, 0.05, 0)
+				},
+				rouge = {
+					"rougeSlide", "rougeFlashbang",
+					nil, UDim2.new(-0.04, 0, 0, 0)
+				},
+				metalsonic = {
+					"metalsonicGrapple", "metalsonicPush",
+					nil, UDim2.new(-0.04, 0, 0.05, 0)
+				},
+				sonic = {
+					"sonicDropDash", "sonicPeelOut",
+					nil, UDim2.new(-0.03, 0, 0, 0)
+				},
+				silver = {
+					"silverSpeedRadius", "silverOrb",
+					nil, UDim2.new(-0.03, 0, -0.1, 0)
+				},
+				blaze = {
+					"blazeHeatWave", "blazeFireTornado",
+					nil, UDim2.new(-0.03, 0, -0.1, 0)
+				},
 				vanilla = {
-                    "vanillaGrab", nil, 
-                    nil, UDim2.new(-0.03, 0, -0.1, 0)
-                },
+					"vanillaGrab", nil,
+					nil, UDim2.new(-0.03, 0, -0.1, 0)
+				},
 				fiona = {
-                    nil, nil, 
-                    nil, UDim2.new(-0.03, 0, -0.1, 0)
-                },
+					nil, nil,
+					nil, UDim2.new(-0.03, 0, -0.1, 0)
+				},
 
 				-- [DANTE PARTE 2 · S54] Iconos de cooldown de sus 2 habilidades en la
 				-- barra de vida (posicion del indicador de persecucion por defecto).
 				dante = {
-                    "danteQuickSwing", "danteWingbeat", 
-                    nil, UDim2.new(-0.03, 0, 0, 0)
-                }
+					"danteQuickSwing", "danteWingbeat",
+					nil, UDim2.new(-0.03, 0, 0, 0)
+				}
 			},
-			
+
+			-- { real user name, displayed name, gradient name in script.gradients }
 			specialNames = {
 				-- Outlaik
-				{ "AmyRose_Dm0", "AmyRose Original", "amy" }, 
+				{ "AmyRose_Dm0", "AmyRose Original", "amy" },
 
 				-- GameRipper665
 				{ "SonicTheHedgehog_Dm0",  "Sonic Original",  "sonic" },
@@ -109,10 +169,10 @@ v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
 				{ "...", "AYTHA-", "developer" },
 				{ "...", "Tetoris-", "developer" },
 				{ "...", "YacineTD-", "developer" },
-				
+
 				-- special
 				{ "...", "Romeo", "special" },
-				
+
 				-- moderators
 				{ "...", "Ashin", "moderator" },
 				{ "...", "Sigma", "moderator" },
@@ -132,8 +192,8 @@ v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
 				{ "...", "Devilish", "tester" },
 				{ "...", "Yacine", "tester" },
 				{ "...", "Soulpam", "tester" },
-				{ "...", "Nextix", "tester" }, 
-				{ "...", "Sobbe", "tester" }, 
+				{ "...", "Nextix", "tester" },
+				{ "...", "Sobbe", "tester" },
 
 				-- contributors
 				{ "...", "Panther", "contributor"},
@@ -155,15 +215,15 @@ v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
 				{ "...", "Lay.", "tester" },
 
 				-- studio
-				{ "Player1", "P1", "developer" }, 
-				{ "Player2", "P2", "developer" }, 
-				{ "Player3", "P3", "developer" }, 
-				{ "Player4", "P4", "developer" }, 
-				{ "Player5", "P5", "developer" }, 
-				{ "Player6", "P6", "developer" }, 
-				{ "Player7", "P7", "developer" }, 
-				{ "Player8", "P8", "developer" }, 
-				{ "Player9", "P9", "developer" }, 
+				{ "Player1", "P1", "developer" },
+				{ "Player2", "P2", "developer" },
+				{ "Player3", "P3", "developer" },
+				{ "Player4", "P4", "developer" },
+				{ "Player5", "P5", "developer" },
+				{ "Player6", "P6", "developer" },
+				{ "Player7", "P7", "developer" },
+				{ "Player8", "P8", "developer" },
+				{ "Player9", "P9", "developer" },
 				{ "Player10", "P10", "developer" },
 
 				-- VIPs
@@ -188,360 +248,376 @@ v0.setShortcuts = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11)
 				{ "...", "Somosfutboleros", "vip" },
 				{ "...", "Team_Mint", "vip" },
 				{ "...", "Yoonmie", "vip" },
-                { "...", "YT_YourAverageNerd", "vip" },
-                { "...", "L8hu", "vip" },
-                { "...", "Andrew", "vip" },
-                { "...", "Zeith", "vip" }
-			} 
+				{ "...", "YT_YourAverageNerd", "vip" },
+				{ "...", "L8hu", "vip" },
+				{ "...", "Andrew", "vip" },
+				{ "...", "Zeith", "vip" }
+			}
 		}
 	end
-	
-	v0.disconnectStuff = function(v12)
-        for _, v14 in pairs(v12) do
-            if v14 ~= nil then
-                v14:Disconnect()
-                v14 = nil
-            end
-        end
-	end
-	
-	v0.checkHealthbarOwnership  = function(v15, v16, _, v18, v19, v20, v21)
-        local l_player_0 = v9.player
-        if v19 ~= nil then
-            local l_username_0 = l_player_0:WaitForChild("healthbar"):WaitForChild("username")
-            local l_showUsername_0 = v18:WaitForChild("showUsername")
-            if v8.TouchEnabled then
-                l_player_0.Position = UDim2.new(0.35, 0, 0.8, 0)
-            end
-            if l_showUsername_0.Value == true or v19 ~= v16.Name then
-                l_username_0.Visible = true
-                return l_player_0
-            elseif l_showUsername_0.Value == false and v19 == v16.Name then
-                l_username_0.Visible = false
-                return l_player_0
-            end
-        elseif v9.list:FindFirstChild(v15.Name) == nil then
-            l_player_0 = v9.template:Clone()
-            l_player_0.Name = v15.Name
-            l_player_0.Parent = v9.list
-            if v20 == v21 then
-                l_player_0.LayoutOrder = 99
-                return l_player_0
-            else
-                l_player_0.LayoutOrder = 0
-            end
-		end
-		
-        return l_player_0
-	end
-	
-	v0.modifyBackgroundStains = function(v25, v26, v27)
-        for _, v29 in pairs(v25:GetChildren()) do
-            if v29.ClassName == "Frame" and v29.Visible == true then
-                for _, v31 in pairs(v29:GetChildren()) do
-                    v31.ImageColor3 = v26
-                    v31.ImageTransparency = v27
-                end
-            end
-        end
-	end
-	
-	v0.setHealthbarExtras = function(v32, _, v34, v35, v36, v37, v38, v39, v40, v41, v42, v43)
-        v32.Text = v40.Name
-        for _, v45 in pairs(v35:GetChildren()) do
-            if v45.Name == v37.Name then
-                local l_donor_0 = v36:FindFirstChild("donor")
-                if l_donor_0 ~= nil then
-                    for _, v48 in pairs(v32:GetChildren()) do
-                        if v48.ClassName == "UIGradient" then
-                            v48.Enabled = false
-                        end
-					end
-					
-                    l_donor_0:Clone().Parent = v32
-                end
-            end
-		end
-		
-        for _, v50 in pairs(v41.specialNames) do
-		if v32.Text == v50[1] then
-			local v51 = true
-			local pStatsFolder = v4:WaitForChild(v37.Name, 5)
-			local l_adminSettings_0 = pStatsFolder and pStatsFolder:FindFirstChild("adminSettings")
-			
-			if l_adminSettings_0 ~= nil then
-				local l_fakeUsername_0 = l_adminSettings_0:WaitForChild("fakeUsername", 3) -- [FIX] Timeout para no bloquear el hilo
-				local v54 = nil
-				if l_fakeUsername_0 and l_fakeUsername_0.Value ~= "" then
-                        v51 = false
-                        v32.Text = l_fakeUsername_0.Value
-					end
-					
-                    local l_l_fakeUsername_0_0 = l_fakeUsername_0
-                    v54 = l_fakeUsername_0:GetPropertyChangedSignal("Value"):Connect(function()
-                        if l_l_fakeUsername_0_0.Value ~= "" then
-                            v32.Text = l_l_fakeUsername_0_0.Value
-                            local l_v36_FirstChild_0 = v36:FindFirstChild(v50[3])
-                            if l_v36_FirstChild_0 ~= nil then
-                                for _, v58 in pairs(v32:GetChildren()) do
-                                    if v58.ClassName == "UIGradient" then
-                                        v58.Enabled = false
-                                        if v58.Name == "regular" then
-                                            v58.Enabled = true
-                                        end
-                                    end
-                                end
-                                l_v36_FirstChild_0:Clone().Parent = v32
-                                return
-                            end
-                        else
-                            v32.Text = v50[2]
-                            local l_v36_FirstChild_1 = v36:FindFirstChild(v50[3])
-                            if l_v36_FirstChild_1 ~= nil then
-                                for _, v61 in pairs(v32:GetChildren()) do
-                                    if v61.ClassName == "UIGradient" then
-                                        v61.Enabled = false
-                                    end
-                                end
-                                l_v36_FirstChild_1:Clone().Parent = v32
-                            end
-                        end
-                    end)
-				end
-				
-                if v51 == true then
-					v32.Text = v50[2]
-					
-                    local l_v36_FirstChild_2 = v36:FindFirstChild(v50[3])
-                    if l_v36_FirstChild_2 ~= nil then
-                        for _, v64 in pairs(v32:GetChildren()) do
-                            if v64.ClassName == "UIGradient" then
-                                v64.Enabled = false
-                            end
-                        end
-                        l_v36_FirstChild_2:Clone().Parent = v32
-                    end
-                end
-            end
-		end
-		
-        if v2.Value ~= "" and v2.Value == "teamVsTeam" then
-            local v65 = workspace:WaitForChild(v40.Name)
-            if v42 ~= v43 then
-                local v66 = v36.enemy:Clone()
-                for _, v68 in pairs(v32:GetChildren()) do
-                    if v68.ClassName == "UIGradient" then
-                        v68:Destroy()
-                    end
-                end
-                v66.Parent = v32
-                v39.Size = UDim2.new(0.2, 0, 0.05, 0)
-            elseif v65 ~= v1 then
-                v39.Size = UDim2.new(0.22, 0, 0.1, 0)
-            end
-		end
-		
-        local v69 = nil
-        for v70, v71 in pairs(v3:GetPlayers()) do
-            if v71 == v37 then
-                v69 = v70
-            end
-		end
-		
-		v34.Image = "rbxassetid://" .. tostring(v10.requestAsset("characterIcons", v38, 1));  -- this
-        local resultSize = v10.requestAsset("characterIconStats", v38, 1)
-        if typeof(resultSize) == "UDim2" then
-            v34.Size = resultSize
-        end
 
-        local resultPosition = v10.requestAsset("characterIconStats", v38, 2)
-        if typeof(resultPosition) == "UDim2" then
-            v34.Position = resultPosition
-        end
-	end
-	
-	v0.shakeHealthbar = function(v72, v73, v74, v75)
-        if v72:GetAttribute("shaking") ~= true then
-            local v76 = nil
-            local v77 = nil
-            local v78 = false
-            local v79 = 0
-            local v80 = UDim2.new(0, 0, 0, 0)
-            v72:SetAttribute("shaking", true)
-            do
-                local l_v76_0, l_v77_0, l_v78_0, l_v79_0 = v76, v77, v78, v79
-                l_v76_0 = v5.RenderStepped:Connect(function()
-                    if l_v78_0 == false then
-                        l_v78_0 = true
-                        if v73 == "infinite" or l_v79_0 < v73 then
-                            local v85 = math.random(0, v74) / 100
-                            local v86 = math.random(0, v75) / 100
-                            v72.Position = v80 + UDim2.new(v85, 0, v86, 0)
-                            if v73 ~= "infinite" then
-                                l_v79_0 = l_v79_0 + 1
-                            end
-                        elseif v73 <= l_v79_0 then
-                            v72:SetAttribute("cancelShake", true)
-                        end
-                        task.wait(0.01)
-                        l_v78_0 = false
-                    end
-                end)
-                l_v77_0 = v72:GetAttributeChangedSignal("cancelShake"):Connect(function()
-                    if v72:GetAttribute("cancelShake") == true then
-                        l_v77_0:Disconnect()
-                        l_v77_0 = nil
-                        if l_v76_0 ~= nil then
-                            l_v76_0:Disconnect()
-                            l_v76_0 = nil
-                        end
-                        v72:SetAttribute("cancelShake", false)
-                        v72:SetAttribute("shaking", false)
-                        v72.Position = v80
-                    end
-                end)
-            end
-        end
-	end
-	
-v0.setAbilityIndicators = function(v87, v88, v89, v90, v91, v92, v93, v94)
-        if not v7:HasTag(v87, "exe") and not v7:HasTag(v88, "exe") and v87 ~= v88 and (v2.Value ~= "teamVsTeam" or v93 == v94) then
-            local v95 = nil
-			local v96 = nil
-			
-            for _, v98 in pairs(v90:GetChildren()) do
-                if v98.ClassName == "ImageLabel" then
-                    if v98:GetAttribute("mainAbility") ~= nil then
-                        v95 = v98
-                    elseif v98:GetAttribute("secondaryAbility") ~= nil then
-                        v96 = v98
-                    end
-                end
+	function shortcuts.disconnectStuff(connections)
+		for _, connection in pairs(connections) do
+			if connection ~= nil then
+				connection:Disconnect()
+				connection = nil
 			end
-			
-            v90.Visible = true
-            
-            -- [FIX CRÍTICO] Verificación de tipos y existencia para evitar crash con Shady/Tags retrasados
-            if not v89 or type(v92.characterInfo[v89]) ~= "table" then
-                if v95 then v95.Image = "" end
-                if v96 then v96.Image = "" end
-                
-                -- Esperar a que el personaje reciba sus tags si aún no los tiene
-                local retryConn
-                retryConn = v7:GetInstanceAddedSignal("morphed"):Connect(function(char)
-                    if char == v87 then
-                        retryConn:Disconnect()
-                        local newCharName = v10.findCurrentCharacter(v87, v7)
-                        if newCharName and type(v92.characterInfo[newCharName]) == "table" then
-                            local mIcon = v10.requestAsset("abilityIcons", v92.characterInfo[newCharName][1])
-                            if v95 and (type(mIcon) == "number" or type(mIcon) == "string") then
-                                v95.Image = "rbxassetid://" .. mIcon
-                                v95.Name = v92.characterInfo[newCharName][1] or "Ability1"
-                            end
-                            local sIcon = v10.requestAsset("abilityIcons", v92.characterInfo[newCharName][2])
-                            if v96 and (type(sIcon) == "number" or type(sIcon) == "string") then
-                                v96.Image = "rbxassetid://" .. sIcon
-                                v96.Name = v92.characterInfo[newCharName][2] or "Ability2"
-                            end
-                        end
-                    end
-                end)
-            else
-                local mainIconId = v10.requestAsset("abilityIcons", v92.characterInfo[v89][1])
-                if type(mainIconId) == "number" or type(mainIconId) == "string" then
-                    v95.Image = "rbxassetid://" .. mainIconId
-                    v95.Name = v92.characterInfo[v89][1] or "Ability1"
-                else
-                    v95.Image = "" 
-                end
+		end
+	end
 
-                local secIconId = v10.requestAsset("abilityIcons", v92.characterInfo[v89][2])
-                if type(secIconId) == "number" or type(secIconId) == "string" then
-                    v96.Image = "rbxassetid://" .. secIconId
-                    v96.Name = v92.characterInfo[v89][2] or "Ability2"
-                else
-                    v96.Image = ""
-                end
-            end
+	-- with a name: styles the local player's healthbar (hud.player); without one: clones the
+	-- template under hud.list for another player (LayoutOrder 99 when both teams match)
+	function shortcuts.checkHealthbarOwnership(displayPlayer, localCharacter, _, settings, name, myTeam, theirTeam)
+		local playerFrame = healthbarsHud.player
+		if name ~= nil then
+			local username = playerFrame:WaitForChild("healthbar"):WaitForChild("username")
+			local showUsername = settings:WaitForChild("showUsername")
+			if userInputService.TouchEnabled then
+				playerFrame.Position = UDim2.new(0.35, 0, 0.8, 0)
+			end
+			if showUsername.Value == true or name ~= localCharacter.Name then
+				username.Visible = true
+				return playerFrame
+			elseif showUsername.Value == false and name == localCharacter.Name then
+				username.Visible = false
+				return playerFrame
+			end
+		elseif healthbarsHud.list:FindFirstChild(displayPlayer.Name) == nil then
+			playerFrame = healthbarsHud.template:Clone()
+			playerFrame.Name = displayPlayer.Name
+			playerFrame.Parent = healthbarsHud.list
+			if myTeam == theirTeam then
+				playerFrame.LayoutOrder = 99
+				return playerFrame
+			else
+				playerFrame.LayoutOrder = 0
+			end
+		end
+
+		return playerFrame
+	end
+
+	function shortcuts.modifyBackgroundStains(background, color, transparency)
+		for _, stain in pairs(background:GetChildren()) do
+			if stain.ClassName == "Frame" and stain.Visible == true then
+				for _, stainImage in pairs(stain:GetChildren()) do
+					stainImage.ImageColor3 = color
+					stainImage.ImageTransparency = transparency
+				end
+			end
+		end
+	end
+
+	function shortcuts.setHealthbarExtras(username, _, icon, topDonors, gradients, player, characterName, healthbarFrame, displayPlayer, dataTable, myTeam, theirTeam)
+		username.Text = displayPlayer.Name
+		-- top donor: the donor gradient replaces every gradient under the username
+		for _, topDonor in pairs(topDonors:GetChildren()) do
+			if topDonor.Name == player.Name then
+				local donorGradient = gradients:FindFirstChild("donor")
+				if donorGradient ~= nil then
+					for _, gradient in pairs(username:GetChildren()) do
+						if gradient.ClassName == "UIGradient" then
+							gradient.Enabled = false
+						end
+					end
+
+					donorGradient:Clone().Parent = username
+				end
+			end
+		end
+
+		-- special names: displayed name + rank gradient (an admin "fakeUsername" overrides it)
+		for _, specialName in pairs(dataTable.specialNames) do
+			if username.Text == specialName[1] then
+				local useDefaultName = true
+				local pStatsFolder = displayStats:WaitForChild(player.Name, 5)
+				local adminSettings = pStatsFolder and pStatsFolder:FindFirstChild("adminSettings")
+
+				if adminSettings ~= nil then
+					local fakeUsername = adminSettings:WaitForChild("fakeUsername", 3) -- [FIX] Timeout para no bloquear el hilo
+					local fakeUsernameConnection = nil
+					if fakeUsername and fakeUsername.Value ~= "" then
+						useDefaultName = false
+						username.Text = fakeUsername.Value
+					end
+
+					-- (indexing fakeUsernameAlias errors when the WaitForChild above timed out; kept as is)
+					local fakeUsernameAlias = fakeUsername
+					fakeUsernameConnection = fakeUsername:GetPropertyChangedSignal("Value"):Connect(function()
+						if fakeUsernameAlias.Value ~= "" then
+							username.Text = fakeUsernameAlias.Value
+							local rankGradient = gradients:FindFirstChild(specialName[3])
+							if rankGradient ~= nil then
+								for _, gradient in pairs(username:GetChildren()) do
+									if gradient.ClassName == "UIGradient" then
+										gradient.Enabled = false
+										if gradient.Name == "regular" then
+											gradient.Enabled = true
+										end
+									end
+								end
+								rankGradient:Clone().Parent = username
+								return
+							end
+						else
+							username.Text = specialName[2]
+							local rankGradient = gradients:FindFirstChild(specialName[3])
+							if rankGradient ~= nil then
+								for _, gradient in pairs(username:GetChildren()) do
+									if gradient.ClassName == "UIGradient" then
+										gradient.Enabled = false
+									end
+								end
+								rankGradient:Clone().Parent = username
+							end
+						end
+					end)
+				end
+
+				if useDefaultName == true then
+					username.Text = specialName[2]
+
+					local rankGradient = gradients:FindFirstChild(specialName[3])
+					if rankGradient ~= nil then
+						for _, gradient in pairs(username:GetChildren()) do
+							if gradient.ClassName == "UIGradient" then
+								gradient.Enabled = false
+							end
+						end
+						rankGradient:Clone().Parent = username
+					end
+				end
+			end
+		end
+
+		-- team vs team: enemy gradient and a flatter healthbar for the other team
+		if gamemode.Value ~= "" and gamemode.Value == "teamVsTeam" then
+			local displayCharacter = workspace:WaitForChild(displayPlayer.Name)
+			if myTeam ~= theirTeam then
+				local enemyGradient = gradients.enemy:Clone()
+				for _, gradient in pairs(username:GetChildren()) do
+					if gradient.ClassName == "UIGradient" then
+						gradient:Destroy()
+					end
+				end
+				enemyGradient.Parent = username
+				healthbarFrame.Size = UDim2.new(0.2, 0, 0.05, 0)
+			elseif displayCharacter ~= character then
+				healthbarFrame.Size = UDim2.new(0.22, 0, 0.1, 0)
+			end
+		end
+
+		-- (the player index is computed but never read)
+		local playerIndex = nil
+		for index, otherPlayer in pairs(playersService:GetPlayers()) do
+			if otherPlayer == player then
+				playerIndex = index
+			end
+		end
+
+		icon.Image = "rbxassetid://" .. tostring(dataStorage.requestAsset("characterIcons", characterName, 1));  -- this
+		local resultSize = dataStorage.requestAsset("characterIconStats", characterName, 1)
+		if typeof(resultSize) == "UDim2" then
+			icon.Size = resultSize
+		end
+
+		local resultPosition = dataStorage.requestAsset("characterIconStats", characterName, 2)
+		if typeof(resultPosition) == "UDim2" then
+			icon.Position = resultPosition
+		end
+	end
+
+	-- shakes the healthbar around its position at call time; a numeric duration counts
+	-- frames, "infinite" shakes until the "cancelShake" attribute is set
+	function shortcuts.shakeHealthbar(healthbarFrame, duration, maxOffsetX, maxOffsetY)
+		if healthbarFrame:GetAttribute("shaking") ~= true then
+			local initialRenderConnection = nil
+			local initialCancelConnection = nil
+			local initialBusy = false
+			local initialElapsedFrames = 0
+			local originPosition = UDim2.new(0, 0, 0, 0)
+			healthbarFrame:SetAttribute("shaking", true)
+			-- the decompiled file keeps the shake state in its own closure scope (kept 1:1)
 			do
-				local l_v95_0, l_v96_0 = v95, v96;
-				if v89 == "amy" then
-					local l_hammerMain_0 = v87:WaitForChild("arm1"):WaitForChild("hammer"):WaitForChild("hammerMain");
-					local v103 = nil;
-					local v104 = nil;
-					v103 = l_hammerMain_0:GetPropertyChangedSignal("Transparency"):Connect(function() 
-						if l_hammerMain_0.Transparency == 1 then
-							l_v96_0.Image = "rbxassetid://" .. v10.requestAsset("abilityIcons", v92.characterInfo[v89][3]);
-							l_v96_0.Name = v92.characterInfo[v89][3];
-							l_v95_0.Visible = false;
+				local renderConnection, cancelConnection, busy, elapsedFrames =
+					initialRenderConnection, initialCancelConnection, initialBusy, initialElapsedFrames
+				renderConnection = runService.RenderStepped:Connect(function()
+					if busy == false then
+						busy = true
+						if duration == "infinite" or elapsedFrames < duration then
+							local offsetX = math.random(0, maxOffsetX) / 100
+							local offsetY = math.random(0, maxOffsetY) / 100
+							healthbarFrame.Position = originPosition + UDim2.new(offsetX, 0, offsetY, 0)
+							if duration ~= "infinite" then
+								elapsedFrames = elapsedFrames + 1
+							end
+						elseif duration <= elapsedFrames then
+							healthbarFrame:SetAttribute("cancelShake", true)
+						end
+						task.wait(0.01)
+						busy = false
+					end
+				end)
+				cancelConnection = healthbarFrame:GetAttributeChangedSignal("cancelShake"):Connect(function()
+					if healthbarFrame:GetAttribute("cancelShake") == true then
+						cancelConnection:Disconnect()
+						cancelConnection = nil
+						if renderConnection ~= nil then
+							renderConnection:Disconnect()
+							renderConnection = nil
+						end
+						healthbarFrame:SetAttribute("cancelShake", false)
+						healthbarFrame:SetAttribute("shaking", false)
+						healthbarFrame.Position = originPosition
+					end
+				end)
+			end
+		end
+	end
+
+	-- ability icons and cooldown colouring of one healthbar (skipped for EXEs and team mates)
+	function shortcuts.setAbilityIndicators(characterModel, character, characterName, abilities, cooldowns, dataTable, myTeam, theirTeam)
+		if not collectionService:HasTag(characterModel, "exe")
+			and not collectionService:HasTag(character, "exe")
+			and characterModel ~= character
+			and (gamemode.Value ~= "teamVsTeam" or myTeam == theirTeam) then
+			local mainIcon = nil
+			local secondaryIcon = nil
+
+			for _, child in pairs(abilities:GetChildren()) do
+				if child.ClassName == "ImageLabel" then
+					if child:GetAttribute("mainAbility") ~= nil then
+						mainIcon = child
+					elseif child:GetAttribute("secondaryAbility") ~= nil then
+						secondaryIcon = child
+					end
+				end
+			end
+
+			abilities.Visible = true
+
+			-- [FIX CRÍTICO] Verificación de tipos y existencia para evitar crash con Shady/Tags retrasados
+			if not characterName or type(dataTable.characterInfo[characterName]) ~= "table" then
+				if mainIcon then mainIcon.Image = "" end
+				if secondaryIcon then secondaryIcon.Image = "" end
+
+				-- Esperar a que el personaje reciba sus tags si aún no los tiene
+				local retryConn
+				retryConn = collectionService:GetInstanceAddedSignal("morphed"):Connect(function(char)
+					if char == characterModel then
+						retryConn:Disconnect()
+						local newCharName = dataStorage.findCurrentCharacter(characterModel, collectionService)
+						if newCharName and type(dataTable.characterInfo[newCharName]) == "table" then
+							local mIcon = dataStorage.requestAsset("abilityIcons", dataTable.characterInfo[newCharName][1])
+							if mainIcon and (type(mIcon) == "number" or type(mIcon) == "string") then
+								mainIcon.Image = "rbxassetid://" .. mIcon
+								mainIcon.Name = dataTable.characterInfo[newCharName][1] or "Ability1"
+							end
+							local sIcon = dataStorage.requestAsset("abilityIcons", dataTable.characterInfo[newCharName][2])
+							if secondaryIcon and (type(sIcon) == "number" or type(sIcon) == "string") then
+								secondaryIcon.Image = "rbxassetid://" .. sIcon
+								secondaryIcon.Name = dataTable.characterInfo[newCharName][2] or "Ability2"
+							end
+						end
+					end
+				end)
+			else
+				local mainIconId = dataStorage.requestAsset("abilityIcons", dataTable.characterInfo[characterName][1])
+				if type(mainIconId) == "number" or type(mainIconId) == "string" then
+					mainIcon.Image = "rbxassetid://" .. mainIconId
+					mainIcon.Name = dataTable.characterInfo[characterName][1] or "Ability1"
+				else
+					mainIcon.Image = ""
+				end
+
+				local secIconId = dataStorage.requestAsset("abilityIcons", dataTable.characterInfo[characterName][2])
+				if type(secIconId) == "number" or type(secIconId) == "string" then
+					secondaryIcon.Image = "rbxassetid://" .. secIconId
+					secondaryIcon.Name = dataTable.characterInfo[characterName][2] or "Ability2"
+				else
+					secondaryIcon.Image = ""
+				end
+			end
+			-- the decompiled file copies the two icons into their own closure scope (kept 1:1)
+			do
+				local mainIconScope, secondaryIconScope = mainIcon, secondaryIcon;
+				-- Amy: the secondary icon becomes the hammer's roll icon while the hammer is transparent
+				if characterName == "amy" then
+					local hammerMain = characterModel:WaitForChild("arm1"):WaitForChild("hammer"):WaitForChild("hammerMain");
+					local initialTransparencyConnection = nil;
+					local initialDestroyingConnection = nil;
+					initialTransparencyConnection = hammerMain:GetPropertyChangedSignal("Transparency"):Connect(function()
+						if hammerMain.Transparency == 1 then
+							secondaryIconScope.Image = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", dataTable.characterInfo[characterName][3]);
+							secondaryIconScope.Name = dataTable.characterInfo[characterName][3];
+							mainIconScope.Visible = false;
 							return;
 						else
-							l_v96_0.Image = "rbxassetid://" .. v10.requestAsset("abilityIcons", v92.characterInfo[v89][2]);
-							l_v96_0.Name = v92.characterInfo[v89][2];
-							l_v95_0.Visible = true;
+							secondaryIconScope.Image = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", dataTable.characterInfo[characterName][2]);
+							secondaryIconScope.Name = dataTable.characterInfo[characterName][2];
+							mainIconScope.Visible = true;
 							return;
 						end;
 					end);
 					do
-						local l_v103_0, l_v104_0 = v103, v104;
-						l_v104_0 = v87.Destroying:Connect(function() 
-							l_v104_0:Disconnect();
-							l_v104_0 = nil;
-							l_v103_0:Disconnect();
-							l_v103_0 = nil;
+						local transparencyConnection, destroyingConnection = initialTransparencyConnection, initialDestroyingConnection;
+						destroyingConnection = characterModel.Destroying:Connect(function()
+							destroyingConnection:Disconnect();
+							destroyingConnection = nil;
+							transparencyConnection:Disconnect();
+							transparencyConnection = nil;
 						end);
 					end;
 				end;
-                
-                -- [FIX] Limpieza de conexión previa del Cooldown Listener
-                if cooldownListener then
-                    cooldownListener:Disconnect()
-                    cooldownListener = nil
-                end
 
-                local v107 = nil
-				local v108 = nil
-                
-                -- [FIX] Asignar nueva conexión a la variable externa
-                cooldownListener = v11.OnClientEvent:Connect(function(v109, v110)
+				-- [FIX] Limpieza de conexión previa del Cooldown Listener
+				if cooldownListener then
+					cooldownListener:Disconnect()
+					cooldownListener = nil
+				end
+
+				local colorTween = nil
+				local colorTweenInfo = nil
+
+				-- [FIX] Asignar nueva conexión a la variable externa
+				cooldownListener = abilityCooldownsRemote.OnClientEvent:Connect(function(color, abilityName)
 					-- [CRITICAL FIX] Validar que ambos sean strings o números válidos antes de concatenar
-					if type(v89) ~= "string" or type(v110) ~= "string" then 
-						-- warn("[Healthbars]: Datos inválidos recibidos en cooldown listener. Ignorando.") 
-						return 
+					if type(characterName) ~= "string" or type(abilityName) ~= "string" then
+						-- warn("[Healthbars]: Datos inválidos recibidos en cooldown listener. Ignorando.")
+						return
 					end
-					
-                    local v111 = v89 .. v110
-                    if v90:FindFirstChild(v111) then
-                        local v112 = v90[v111]
-                        if v109 == Color3.fromRGB(255, 0, 0) then
-                            v112.glow.Visible = true
-                        else
-                            v112.glow.Visible = false
-                            if v107 ~= nil then
-                                v107:Cancel()
-                                v107 = nil
-                            end
+
+					local indicatorName = characterName .. abilityName
+					if abilities:FindFirstChild(indicatorName) then
+						local indicator = abilities[indicatorName]
+						if color == Color3.fromRGB(255, 0, 0) then
+							indicator.glow.Visible = true
+						else
+							indicator.glow.Visible = false
+							if colorTween ~= nil then
+								colorTween:Cancel()
+								colorTween = nil
+							end
 						end
-						
-						v112.ImageColor3 = v109
-						
-                        if v91:FindFirstChild(v111 .. "Cooldown") then
-                            local l_v91_FirstChild_0 = v91:FindFirstChild(v111 .. "Cooldown")
-                            if v109 == Color3.fromRGB(255, 0, 0) then
-                                v108 = TweenInfo.new(l_v91_FirstChild_0.Value, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-                                v107 = v6:Create(v90[v111], v108, {
-                                    ImageColor3 = Color3.fromRGB(255, 255, 255)
-                                })
-                                v107:Play()
-                            end
-                        end
-                    end
-                end)
-            end
-        end
-    end
+
+						indicator.ImageColor3 = color
+
+						-- red = cooldown started: fade the icon back to white over the cooldown time
+						if cooldowns:FindFirstChild(indicatorName .. "Cooldown") then
+							local cooldownValue = cooldowns:FindFirstChild(indicatorName .. "Cooldown")
+							if color == Color3.fromRGB(255, 0, 0) then
+								colorTweenInfo = TweenInfo.new(cooldownValue.Value, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+								colorTween = tweenService:Create(abilities[indicatorName], colorTweenInfo, {
+									ImageColor3 = Color3.fromRGB(255, 255, 255)
+								})
+								colorTween:Play()
+							end
+						end
+					end
+				end)
+			end
+		end
+	end
 end
 
-
-
-return v0
+return shortcuts

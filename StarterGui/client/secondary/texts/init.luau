@@ -1,285 +1,293 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    TEXTS  (client side)
 
+    Keeps the HUD texts of hud.message and hud.timer in sync with the round: the message
+    value, the in-game timer with its rotating tick and its shake during the last seconds,
+    the red exit / pink dull ring highlight of the timer (texts/shortcuts), the objective
+    text (texts/objectives) and the horror / hallucination texts on the clock.
+    init.client.luau calls setTexts once at startup.
+
+    setTexts(...) arguments (from init.client.luau):
+      gamemode            Value         settingsDisplay.gamemode (only re-passed to texts/objectives)
+      stats               Folder        PlayerGui.stats (attribute "reactorZone")
+      currentMap          Model         workspace.game.currentMap (only re-passed to texts/objectives)
+      character           Model         the local player's character ("hallucinating" / "in-game" tag checks)
+      runService          RunService    RenderStepped
+      collectionService   CollectionService ("exit" / "dullRing" / "hallucinating" / "HorrorLMS" tags)
+      tweenService        TweenService
+      message             GuiObject     hud.message (its Text mirrors settingsDisplay.message.Value)
+      timer               Instance      hud.timer (icon, tick, objective, counter, background, ...)
+      settingsDisplay     Folder        ReplicatedStorage.settingsDisplay (message / ingameTimer values)
+      selectionHud        GuiObject     hud.selection (the message is hidden while it is visible)
+      regularSoundEffects Folder        soundEffects.regularSoundEffects (tick / countdown sounds)
+]]
 return {
-    setTexts = function(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11) --[[ Line: 3 ]] --[[ Name: setTexts ]]
-        local l_message_0 = v9:WaitForChild("message")
-        local l_ingameTimer_0 = v9:WaitForChild("ingameTimer")
-        local _ = v8.background
-        local l_icon_0 = v8.icon
-        local l_tick_0 = l_icon_0.tick
-        local l_objective_0 = v8.objective
-        local l_secondary_0 = l_objective_0.secondary
-        local l_counter_0 = v8.counter
-        local l_shadow_0 = l_counter_0.shadow
-        local v21 = require(script.shortcuts)
-        local v22 = require(script.objectives)
-        local v23 = nil
-        local v24 = nil
-        local v25 = nil
-        local v26 = nil
-        local v27 = nil
-        local v28 = nil
-        local v29 = nil
-        local v30 = nil
-        local v31 = nil
-        local v32 = TweenInfo.new(0.3, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out, 0, false, 0)
-        local v33 = TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-        local v34 = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, math.huge, true, 0)
-        local _ = TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
-        local v36 = TweenInfo.new(0.03, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-        
-        local v37 = false
-        local l_Value_0 = l_ingameTimer_0.Value
-        local v39 = false
-        local v40 = 1
-        local v41 = nil
-        local l_Position_0 = l_counter_0.Position
+	setTexts = function(gamemode, stats, currentMap, character, runService, collectionService, tweenService, message, timer, settingsDisplay, selectionHud, regularSoundEffects)
+		local messageValue = settingsDisplay:WaitForChild("message")
+		local ingameTimer = settingsDisplay:WaitForChild("ingameTimer")
+		local timerIcon = timer.icon
+		local tick = timerIcon.tick
+		local objective = timer.objective
+		local objectiveSecondary = objective.secondary
+		local counter = timer.counter
+		local counterShadow = counter.shadow
+		local shortcuts = require(script.shortcuts)
+		local objectives = require(script.objectives)
+		local exitAddedConnection = nil
+		local dullRingAddedConnection = nil
+		local messageChangedConnection = nil
+		local ingameTimerChangedConnection = nil
+		local selectionVisibilityConnection = nil
+		local timerShakeConnection = nil
+		local timerShakeTween = nil
+		local hallucinatingAddedConnection = nil
+		local objectiveTextChangedConnection = nil
+		local tickTweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out, 0, false, 0)
+		local timerSkipTweenInfo = TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0)
+		local exitTimerTweenInfo = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, math.huge, true, 0)
+		local timerShakeTweenInfo = TweenInfo.new(0.03, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
 
-		--[INYECCIÓN HORROR TEXT GLITCH]
-        local isFearObjectiveActive = false
+		local exitTimerActive = false
+		local lastIngameTimerValue = ingameTimer.Value
+		local shakeBusy = false
+		local tickStep = 1
+		local tickTween = nil
+		local counterPosition = counter.Position
+
+		-- [HORROR TEXT GLITCH INJECTION] (translated from Spanish)
+		local isFearObjectiveActive = false
 		game:GetService("RunService").RenderStepped:Connect(function()
-            -- [SPECTATOR FIX] Detectamos si especta o juega
-            local cam = workspace.CurrentCamera
-            local viewChar = cam and cam.CameraSubject and cam.CameraSubject:IsA("Humanoid") and cam.CameraSubject.Parent or game.Players.LocalPlayer.Character
+			-- [SPECTATOR FIX] Detect whether the player spectates or plays (translated from Spanish)
+			local cam = workspace.CurrentCamera
+			local viewChar = cam and cam.CameraSubject and cam.CameraSubject:IsA("Humanoid") and cam.CameraSubject.Parent or game.Players.LocalPlayer.Character
 
-            -- LÓGICA GLITCH TEXT (La lógica de FearHUD fue movida a AmyPrimeVisuals para evitar conflictos)
-            if viewChar and v5:HasTag(viewChar, "HorrorLMS") then
-                isFearObjectiveActive = true
-                local glyphs = "∆∇ΩΨ¥$£%*+!?☠☠Ẋ̵̧X̶̼̑@̶̹̊"
-                local randomGltich1 = glyphs:sub(math.random(1,#glyphs), math.random(1,#glyphs))
-                local randomGltich2 = glyphs:sub(math.random(1,#glyphs), math.random(1,#glyphs))
+			-- GLITCH TEXT LOGIC (the FearHUD logic was moved to AmyPrimeVisuals to avoid conflicts) (translated from Spanish)
+			if viewChar and collectionService:HasTag(viewChar, "HorrorLMS") then
+				isFearObjectiveActive = true
+				local glyphs = "∆∇ΩΨ¥$£%*+!?☠☠Ẋ̵̧X̶̼̑@̶̹̊"
+				local randomGlitch1 = glyphs:sub(math.random(1,#glyphs), math.random(1,#glyphs))
+				local randomGlitch2 = glyphs:sub(math.random(1,#glyphs), math.random(1,#glyphs))
 
-                if math.random() > 0.65 then
+				if math.random() > 0.65 then
 					local curseWords = { "RENDICIÓN", "TODOS MURIERON", "CÚLPO A AMY", "ERROR CATASTRÓFICO", "SUICÍDIO APROX", "CORRE CORRE" }
-                    l_objective_0.Text = " " .. randomGltich1 .. " " .. curseWords[math.random(1, #curseWords)] .. " " .. randomGltich2
-                else
-					l_objective_0.Text = "SURV" .. randomGltich1 .. " VE UNT" .. randomGltich2 .. " THE TRAP CLO S" .. randomGltich1 .. " S!"
-                end
-                
-                l_objective_0.TextColor3 = Color3.fromRGB(math.random(150, 255), 0, 0)
-                if l_objective_0:FindFirstChild("secondary") then l_objective_0.secondary.TextColor3 = Color3.fromRGB(math.random(100,200), 0, 0) end
-            elseif isFearObjectiveActive then
-                isFearObjectiveActive = false
-                l_objective_0.TextColor3 = Color3.fromRGB(255, 255, 255)
-                if l_objective_0:FindFirstChild("secondary") then l_objective_0.secondary.TextColor3 = Color3.fromRGB(0,0,0) end
-            end
+					objective.Text = " " .. randomGlitch1 .. " " .. curseWords[math.random(1, #curseWords)] .. " " .. randomGlitch2
+				else
+					objective.Text = "SURV" .. randomGlitch1 .. " VE UNT" .. randomGlitch2 .. " THE TRAP CLO S" .. randomGlitch1 .. " S!"
+				end
+
+				objective.TextColor3 = Color3.fromRGB(math.random(150, 255), 0, 0)
+				if objective:FindFirstChild("secondary") then objective.secondary.TextColor3 = Color3.fromRGB(math.random(100,200), 0, 0) end
+			elseif isFearObjectiveActive then
+				isFearObjectiveActive = false
+				objective.TextColor3 = Color3.fromRGB(255, 255, 255)
+				if objective:FindFirstChild("secondary") then objective.secondary.TextColor3 = Color3.fromRGB(0,0,0) end
+			end
 		end)
 
-        local v43 = {
-            exitTimerTween = v6:Create(l_counter_0.shadow, v34, {
-                TextColor3 = Color3.fromRGB(255, 0, 0)
-            }), 
-            exitTimerIconTween = v6:Create(l_icon_0.shadow, v34, {
-                ImageColor3 = Color3.fromRGB(255, 0, 0)
-            }), 
-            exitTimericonTweenB = v6:Create(l_icon_0.tick.shadow, v34, {
-                ImageColor3 = Color3.fromRGB(255, 0, 0)
-            }), 
-            dullRingTimerTween = v6:Create(l_counter_0.shadow, v34, {
-                TextColor3 = Color3.fromRGB(255, 0, 191)
-            }), 
-            dullRingTimerIconTween = v6:Create(l_icon_0.shadow, v34, {
-                ImageColor3 = Color3.fromRGB(255, 0, 191)
-            }), 
-            dullTimericonTweenB = v6:Create(l_icon_0.tick.shadow, v34, {
-                ImageColor3 = Color3.fromRGB(255, 0, 191)
-            }), 
-            timerSkipTween = v6:Create(l_shadow_0, v33, {
-                TextColor3 = Color3.fromRGB(255, 255, 255)
-            })
-        }
-        v21.setShortcuts(l_counter_0, l_Position_0, l_shadow_0, l_icon_0, v43)
-        v22.setObjectives(l_objective_0, v5, v3, v2, v0)
-        v23 = v5:GetInstanceAddedSignal("exit"):Connect(function(v44) --[[ Line: 109 ]]
-            -- upvalues: v37 (ref), v21 (copy), v43 (copy), v5 (copy)
-            if v37 == false then
-                v37 = true
-                v21.resetTimer()
-                v43.exitTimerTween:Play()
-                v43.exitTimerIconTween:Play()
-                v43.exitTimericonTweenB:Play()
-                local v45 = nil
-                do
-                    local l_v45_0 = v45
-                    l_v45_0 = v5:GetInstanceRemovedSignal("exit"):Connect(function(v47) --[[ Line: 131 ]]
-                        -- upvalues: v44 (copy), l_v45_0 (ref), v37 (ref), v21 (ref)
-                        if v44 == v47 then
-                            l_v45_0:Disconnect()
-                            l_v45_0 = nil
-                            v37 = false
-                            v21.resetTimer()
-                        end
-                    end)
-                end
-            end
-        end)
-        v24 = v5:GetInstanceAddedSignal("dullRing"):Connect(function(v48) --[[ Line: 151 ]]
-            -- upvalues: v43 (copy), v1 (copy), v5 (copy), v21 (copy), v37 (ref)
-            v43.dullRingTimerTween:Play()
-            v43.dullRingTimerIconTween:Play()
-            v43.dullTimericonTweenB:Play()
-            local v49 = nil
-			local v50 = nil
-            v49 = v1:GetAttributeChangedSignal("reactorZone"):Connect(function() --[[ Line: 166 ]]
-                -- upvalues: v5 (ref), v1 (ref), v21 (ref), v43 (ref)
-                if #v5:GetTagged("exit") <= 0 then
-                    if v1:GetAttribute("reactorZone") == "not perfect stage 2" then
-                        v21.resetTimer()
-                        return
-                    else
-                        v43.dullRingTimerTween:Play()
-                        v43.dullRingTimerIconTween:Play()
-                        v43.dullTimericonTweenB:Play()
-                    end
-                end
-            end)
-            v50 = v5:GetInstanceRemovedSignal("dullRing"):Connect(function(v51) --[[ Line: 190 ]]
-                -- upvalues: v48 (copy), v50 (ref), v49 (ref), v37 (ref), v21 (ref)
-                if v48 == v51 then
-                    v50:Disconnect()
-                    v50 = nil
-                    v49:Disconnect()
-                    v49 = nil
-                    v37 = false
-                    v21.resetTimer()
-                end
-            end)
-        end)
-        v25 = l_message_0:GetPropertyChangedSignal("Value"):Connect(function() --[[ Line: 214 ]]
-            -- upvalues: v7 (copy), l_message_0 (copy), v11 (copy)
-            v7.Text = l_message_0.Value
-            if tonumber(string.split(l_message_0.Value, "in")[2]) ~= nil then
-                v11.tick:Play()
-            end
-        end)
-        v26 = l_ingameTimer_0:GetPropertyChangedSignal("Value"):Connect(function() --[[ Line: 230 ]]
-            -- upvalues: v37 (ref), l_Value_0 (ref), l_ingameTimer_0 (copy), l_shadow_0 (copy), v43 (copy), v5 (copy), v3 (copy), l_counter_0 (copy), v40 (ref), l_tick_0 (copy), v41 (ref), v6 (copy), v32 (copy), v11 (copy), v28 (ref), v4 (copy), v39 (ref), l_Position_0 (copy), v29 (ref), v36 (copy)
-            if v37 == false and l_Value_0 - l_ingameTimer_0.Value >= 15 then
-                l_shadow_0.TextColor3 = Color3.fromRGB(255, 0, 0)
-                v43.timerSkipTween:Play()
-            end
+		local timerTweens = {
+			exitTimerTween = tweenService:Create(counter.shadow, exitTimerTweenInfo, {
+				TextColor3 = Color3.fromRGB(255, 0, 0)
+			}),
+			exitTimerIconTween = tweenService:Create(timerIcon.shadow, exitTimerTweenInfo, {
+				ImageColor3 = Color3.fromRGB(255, 0, 0)
+			}),
+			exitTimericonTweenB = tweenService:Create(timerIcon.tick.shadow, exitTimerTweenInfo, {
+				ImageColor3 = Color3.fromRGB(255, 0, 0)
+			}),
+			dullRingTimerTween = tweenService:Create(counter.shadow, exitTimerTweenInfo, {
+				TextColor3 = Color3.fromRGB(255, 0, 191)
+			}),
+			dullRingTimerIconTween = tweenService:Create(timerIcon.shadow, exitTimerTweenInfo, {
+				ImageColor3 = Color3.fromRGB(255, 0, 191)
+			}),
+			dullTimericonTweenB = tweenService:Create(timerIcon.tick.shadow, exitTimerTweenInfo, {
+				ImageColor3 = Color3.fromRGB(255, 0, 191)
+			}),
+			timerSkipTween = tweenService:Create(counterShadow, timerSkipTweenInfo, {
+				TextColor3 = Color3.fromRGB(255, 255, 255)
+			})
+		}
+		shortcuts.setShortcuts(counter, counterPosition, counterShadow, timerIcon, timerTweens)
+		objectives.setObjectives(objective, collectionService, character, currentMap, gamemode)
+		exitAddedConnection = collectionService:GetInstanceAddedSignal("exit"):Connect(function(addedInstance)
+			if exitTimerActive == false then
+				exitTimerActive = true
+				shortcuts.resetTimer()
+				timerTweens.exitTimerTween:Play()
+				timerTweens.exitTimerIconTween:Play()
+				timerTweens.exitTimericonTweenB:Play()
+				local exitRemovedConnectionSlot = nil
+				do
+					-- the do block copies the slot into its own local, which the callback below captures
+					local exitRemovedConnection = exitRemovedConnectionSlot
+					exitRemovedConnection = collectionService:GetInstanceRemovedSignal("exit"):Connect(function(removedInstance)
+						if addedInstance == removedInstance then
+							exitRemovedConnection:Disconnect()
+							exitRemovedConnection = nil
+							exitTimerActive = false
+							shortcuts.resetTimer()
+						end
+					end)
+				end
+			end
+		end)
+		dullRingAddedConnection = collectionService:GetInstanceAddedSignal("dullRing"):Connect(function(addedInstance)
+			timerTweens.dullRingTimerTween:Play()
+			timerTweens.dullRingTimerIconTween:Play()
+			timerTweens.dullTimericonTweenB:Play()
+			local reactorZoneChangedConnection = nil
+			local dullRingRemovedConnection = nil
+			reactorZoneChangedConnection = stats:GetAttributeChangedSignal("reactorZone"):Connect(function()
+				if #collectionService:GetTagged("exit") <= 0 then
+					if stats:GetAttribute("reactorZone") == "not perfect stage 2" then
+						shortcuts.resetTimer()
+						return
+					else
+						timerTweens.dullRingTimerTween:Play()
+						timerTweens.dullRingTimerIconTween:Play()
+						timerTweens.dullTimericonTweenB:Play()
+					end
+				end
+			end)
+			dullRingRemovedConnection = collectionService:GetInstanceRemovedSignal("dullRing"):Connect(function(removedInstance)
+				if addedInstance == removedInstance then
+					dullRingRemovedConnection:Disconnect()
+					dullRingRemovedConnection = nil
+					reactorZoneChangedConnection:Disconnect()
+					reactorZoneChangedConnection = nil
+					exitTimerActive = false
+					shortcuts.resetTimer()
+				end
+			end)
+		end)
+		messageChangedConnection = messageValue:GetPropertyChangedSignal("Value"):Connect(function()
+			message.Text = messageValue.Value
+			if tonumber(string.split(messageValue.Value, "in")[2]) ~= nil then
+				regularSoundEffects.tick:Play()
+			end
+		end)
+		ingameTimerChangedConnection = ingameTimer:GetPropertyChangedSignal("Value"):Connect(function()
+			if exitTimerActive == false and lastIngameTimerValue - ingameTimer.Value >= 15 then
+				counterShadow.TextColor3 = Color3.fromRGB(255, 0, 0)
+				timerTweens.timerSkipTween:Play()
+			end
 
-            if not v5:HasTag(v3, "hallucinating") then
-				-- CONDICION ALTA A CÓMPUTOS PSÍQUICOS Y TRAUMAS FANTASMAS RELOJ!!! 
-                -- [SPECTATOR FIX] Reflejar en el reloj
-                local cam = workspace.CurrentCamera
-                local targetMyCharacterVerify = cam and cam.CameraSubject and cam.CameraSubject:IsA("Humanoid") and cam.CameraSubject.Parent or game.Players.LocalPlayer.Character
-                
-                if targetMyCharacterVerify and v5:HasTag(targetMyCharacterVerify, "HorrorLMS") then
-                    local locuraDesenfrenosRandomThemsListTxt = {
-                        "YA ESTAS MUERTA", "SIN ESCAPE", "EL TE DESPEDAZARÁ",
-                        "TE ATRAPARÁ...", "RINDETE AMY", "NO TIENES ESPERANZA",
-                        "TODO ES TU CULPA", "LOS DEJASTE MORIR"
-                    }
-                    -- Cambia estáticamente de vez en vez simulado!
-                    l_counter_0.Text = locuraDesenfrenosRandomThemsListTxt[math.random(1, #locuraDesenfrenosRandomThemsListTxt)]
-                    l_shadow_0.TextColor3 = Color3.fromRGB(255, 0, 0)
-                else
-                    l_counter_0.Text = l_ingameTimer_0.Value
-                end
-				
-                l_shadow_0.Text = l_counter_0.Text
-                if v40 < 8 then
-                    v40 = v40 + 1
-                else
-                    v40 = 0
-                end
-            end
-            if l_tick_0.Rotation == 360 then
-                l_tick_0.Rotation = 0
-                v40 = 1
-            end
-            v41 = v6:Create(l_tick_0, v32, {
-                Rotation = v40 * 45
-            })
-            v41:Play()
-            if l_ingameTimer_0.Value <= 10 then
-                v11.countdown:Play()
-                if v28 == nil then
-                    v28 = v4.RenderStepped:Connect(function() --[[ Line: 284 ]]
-                        -- upvalues: v39 (ref), l_ingameTimer_0 (ref), l_Position_0 (ref), v29 (ref), v6 (ref), l_counter_0 (ref), v36 (ref)
-                        if v39 == false then
-                            v39 = true
-                            local v52 = math.random(-30, 30) / 1000
-                            local v53 = math.random(-10, 10) / 1000
-                            local v54 = 0 + v52 * (11 - l_ingameTimer_0.Value) / 10
-                            local v55 = 0 + v53 * (11 - l_ingameTimer_0.Value) / 10
-                            local v56 = UDim2.new(l_Position_0.X.Scale + v54, 0, l_Position_0.Y.Scale + v55, 0)
-                            v29 = v6:Create(l_counter_0, v36, {
-                                Position = v56
-                            })
-                            v29:Play()
-                            task.wait(0.03)
-                            v39 = false
-                        end
-                    end)
-                end
-            elseif v28 ~= nil then
-                v28:Disconnect()
-                v28 = nil
-                if v29 ~= nil then
-                    v29:Cancel()
-                    v29 = nil
-                end
-                l_counter_0.Position = l_Position_0
-            end
-            l_Value_0 = l_ingameTimer_0.Value
-        end)
-        v27 = v10:GetPropertyChangedSignal("Visible"):Connect(function() --[[ Line: 347 ]]
-            -- upvalues: v10 (copy), v7 (copy), v5 (copy), v3 (copy)
-            if v10.Visible == true then
-                v7.Visible = false
-                return
-            else
-                if v10.Visible == false and not v5:HasTag(v3, "in-game") then
-                    v7.Visible = true
-                end
-                return
-            end
-        end)
-        v30 = v5:GetInstanceAddedSignal("hallucinating"):Connect(function(v57) --[[ Line: 362 ]]
-            -- upvalues: v3 (copy), v4 (copy), l_counter_0 (copy), l_shadow_0 (copy), v40 (ref), v41 (ref), v6 (copy), l_tick_0 (copy), v32 (copy), v5 (copy), l_ingameTimer_0 (copy)
-            if v57 == v3 then
-                local v58 = nil
-                local v59 = nil
-                local v60 = false
-                do
-                    local l_v58_0, l_v59_0, l_v60_0 = v58, v59, v60
-                    l_v58_0 = v4.RenderStepped:Connect(function() --[[ Line: 377 ]]
-                        -- upvalues: l_v60_0 (ref), l_counter_0 (ref), l_shadow_0 (ref), v40 (ref), v41 (ref), v6 (ref), l_tick_0 (ref), v32 (ref)
-                        if l_v60_0 == false then
-                            l_v60_0 = true
-                            l_counter_0.Text = math.random(10, 400)
-                            l_shadow_0.Text = l_counter_0.Text
-                            v40 = math.random(1, 4)
-                            v41 = v6:Create(l_tick_0, v32, {
-                                Rotation = math.random(0, 360)
-                            })
-                            v41:Play()
-                            task.wait(0.1)
-                            l_v60_0 = false
-                        end
-                    end)
-                    l_v59_0 = v5:GetInstanceRemovedSignal("hallucinating"):Connect(function(v64) --[[ Line: 405 ]]
-                        -- upvalues: v3 (ref), l_v59_0 (ref), l_v58_0 (ref), l_counter_0 (ref), l_ingameTimer_0 (ref), l_shadow_0 (ref)
-                        if v64 == v3 then
-                            l_v59_0:Disconnect()
-                            l_v59_0 = nil
-                            l_v58_0:Disconnect()
-                            l_v58_0 = nil
-                            l_counter_0.Text = l_ingameTimer_0.Value
-                            l_shadow_0.Text = l_counter_0.Text
-                        end
-                    end)
-                end
-            end
-        end)
-        v31 = l_objective_0:GetPropertyChangedSignal("Text"):Connect(function() --[[ Line: 429 ]]
-            -- upvalues: l_secondary_0 (copy), l_objective_0 (copy)
-            l_secondary_0.Text = l_objective_0.Text
-        end)
-        v7.Text = l_message_0.Value
-        l_counter_0.Text = l_ingameTimer_0.Value
-        l_shadow_0.Text = l_counter_0.Text
-    end
+			if not collectionService:HasTag(character, "hallucinating") then
+				-- HIGH CONDITION TO PSYCHIC COMPUTATIONS AND CLOCK GHOST TRAUMAS!!! (translated from Spanish)
+				-- [SPECTATOR FIX] Mirror it on the clock (translated from Spanish)
+				local cam = workspace.CurrentCamera
+				local targetMyCharacterVerify = cam and cam.CameraSubject and cam.CameraSubject:IsA("Humanoid") and cam.CameraSubject.Parent or game.Players.LocalPlayer.Character
+
+				if targetMyCharacterVerify and collectionService:HasTag(targetMyCharacterVerify, "HorrorLMS") then
+					local hallucinationClockTexts = {
+						"YA ESTAS MUERTA", "SIN ESCAPE", "EL TE DESPEDAZARÁ",
+						"TE ATRAPARÁ...", "RINDETE AMY", "NO TIENES ESPERANZA",
+						"TODO ES TU CULPA", "LOS DEJASTE MORIR"
+					}
+					-- Changes statically from time to time, simulated! (translated from Spanish)
+					counter.Text = hallucinationClockTexts[math.random(1, #hallucinationClockTexts)]
+					counterShadow.TextColor3 = Color3.fromRGB(255, 0, 0)
+				else
+					counter.Text = ingameTimer.Value
+				end
+
+				counterShadow.Text = counter.Text
+				if tickStep < 8 then
+					tickStep = tickStep + 1
+				else
+					tickStep = 0
+				end
+			end
+			if tick.Rotation == 360 then
+				tick.Rotation = 0
+				tickStep = 1
+			end
+			tickTween = tweenService:Create(tick, tickTweenInfo, {
+				Rotation = tickStep * 45
+			})
+			tickTween:Play()
+			if ingameTimer.Value <= 10 then
+				regularSoundEffects.countdown:Play()
+				if timerShakeConnection == nil then
+					timerShakeConnection = runService.RenderStepped:Connect(function()
+						if shakeBusy == false then
+							shakeBusy = true
+							local shakeX = math.random(-30, 30) / 1000
+							local shakeY = math.random(-10, 10) / 1000
+							local shakeOffsetX = 0 + shakeX * (11 - ingameTimer.Value) / 10
+							local shakeOffsetY = 0 + shakeY * (11 - ingameTimer.Value) / 10
+							local shakePosition = UDim2.new(counterPosition.X.Scale + shakeOffsetX, 0, counterPosition.Y.Scale + shakeOffsetY, 0)
+							timerShakeTween = tweenService:Create(counter, timerShakeTweenInfo, {
+								Position = shakePosition
+							})
+							timerShakeTween:Play()
+							task.wait(0.03)
+							shakeBusy = false
+						end
+					end)
+				end
+			elseif timerShakeConnection ~= nil then
+				timerShakeConnection:Disconnect()
+				timerShakeConnection = nil
+				if timerShakeTween ~= nil then
+					timerShakeTween:Cancel()
+					timerShakeTween = nil
+				end
+				counter.Position = counterPosition
+			end
+			lastIngameTimerValue = ingameTimer.Value
+		end)
+		selectionVisibilityConnection = selectionHud:GetPropertyChangedSignal("Visible"):Connect(function()
+			if selectionHud.Visible == true then
+				message.Visible = false
+				return
+			else
+				if selectionHud.Visible == false and not collectionService:HasTag(character, "in-game") then
+					message.Visible = true
+				end
+				return
+			end
+		end)
+		hallucinatingAddedConnection = collectionService:GetInstanceAddedSignal("hallucinating"):Connect(function(addedInstance)
+			if addedInstance == character then
+				local hallucinationConnectionSlot = nil
+				local hallucinatingRemovedConnectionSlot = nil
+				local hallucinationBusySlot = false
+				do
+					-- the do block copies the slots into its own locals, which the callbacks below capture
+					local hallucinationConnection, hallucinatingRemovedConnection, hallucinationBusy = hallucinationConnectionSlot, hallucinatingRemovedConnectionSlot, hallucinationBusySlot
+					hallucinationConnection = runService.RenderStepped:Connect(function()
+						if hallucinationBusy == false then
+							hallucinationBusy = true
+							counter.Text = math.random(10, 400)
+							counterShadow.Text = counter.Text
+							tickStep = math.random(1, 4)
+							tickTween = tweenService:Create(tick, tickTweenInfo, {
+								Rotation = math.random(0, 360)
+							})
+							tickTween:Play()
+							task.wait(0.1)
+							hallucinationBusy = false
+						end
+					end)
+					hallucinatingRemovedConnection = collectionService:GetInstanceRemovedSignal("hallucinating"):Connect(function(removedInstance)
+						if removedInstance == character then
+							hallucinatingRemovedConnection:Disconnect()
+							hallucinatingRemovedConnection = nil
+							hallucinationConnection:Disconnect()
+							hallucinationConnection = nil
+							counter.Text = ingameTimer.Value
+							counterShadow.Text = counter.Text
+						end
+					end)
+				end
+			end
+		end)
+		objectiveTextChangedConnection = objective:GetPropertyChangedSignal("Text"):Connect(function()
+			objectiveSecondary.Text = objective.Text
+		end)
+		message.Text = messageValue.Value
+		counter.Text = ingameTimer.Value
+		counterShadow.Text = counter.Text
+	end
 }

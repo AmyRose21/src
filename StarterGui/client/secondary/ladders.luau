@@ -1,137 +1,143 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    LADDERS  (client side)
 
+    Lets the local character climb the map ladders while it is one of the EXE characters
+    ("sonicexe", "kolossos", "knuckles", "rouge"). Climbing is enabled by tag: when the
+    character has the tag, the ladder parts of currentMap.<Folder>.default.ladders are made
+    visible / climbable; while the character is stunned, grabbing somebody or has lost the
+    tag, the ladders are hidden and non-collidable again.
+
+    setLadders(...) arguments (from the call in StarterGui/client/init.client.luau):
+      character          Model              the local player's character (tags are checked on it)
+      humanoid           Humanoid           character.Humanoid (Climbing state enabled / disabled)
+      collectionService  CollectionService  (tag added / removed signals)
+      currentMap         Instance           workspace.game.currentMap (its Folder child holds the ladders)
+      displayPlayers     Instance           ReplicatedStorage.displayPlayers (watched for "grabbing")
+]]
 return {
-    setLadders = function(v0, v1, v2, v3, v4) --[[ Line: 3 ]] --[[ Name: setLadders ]]
-        local v5 = nil
-        local function v17(v6, v7, v8) --[[ Line: 9 ]] --[[ Name: checkForLadders ]]
-            for _, v10 in pairs(v6:GetChildren()) do
-                if v10.ClassName == "Model" then
-                    local v11 = nil
-                    for _, v13 in pairs(v10:GetChildren()) do
-                        v13.Transparency = v7
-                        v13.CanCollide = v8
-                    end
-                    do
-                        local l_v11_0 = v11
-                        l_v11_0 = v10.ChildAdded:Connect(function(v15) --[[ Line: 30 ]]
-                            -- upvalues: v7 (copy), v8 (copy), l_v11_0 (ref)
-                            v15.Transparency = v7
-                            v15.CanCollide = v8
-                            local v16 = nil
-                            v16 = v15:GetPropertyChangedSignal("Transparency"):Connect(function() --[[ Line: 41 ]]
-                                -- upvalues: v16 (ref), l_v11_0 (ref)
-                                v16:Disconnect()
-                                v16 = nil
-                                if l_v11_0 ~= nil then
-                                    l_v11_0:Disconnect()
-                                    l_v11_0 = nil
-                                end
-                            end)
-                        end)
-                    end
-                end
-            end
-        end
-        local function v21(v18) --[[ Line: 65 ]] --[[ Name: enableLadders ]]
-            -- upvalues: v3 (copy), v1 (copy), v17 (copy)
-            local l_Folder_0 = v3:FindFirstChildOfClass("Folder")
-            if l_Folder_0 ~= nil then
-                local l_ladders_0 = l_Folder_0:WaitForChild("default"):WaitForChild("ladders")
-                if v18 == true then
-                    v1:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
-                    v17(l_ladders_0, 0, true)
-                    return
-                else
-                    v1:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
-                    v17(l_ladders_0, 1, false)
-                end
-            end
-        end
-        local function v40(v22) --[[ Line: 99 ]] --[[ Name: exeTag ]]
-            -- upvalues: v21 (copy), v4 (copy), v0 (copy), v2 (copy)
-            local v23 = false
-            local v24 = nil
-            local function v38() --[[ Line: 108 ]] --[[ Name: basicTagChecks ]]
-                -- upvalues: v23 (ref), v21 (ref), v4 (ref), v0 (ref), v2 (ref), v22 (copy)
-                if v23 == false then
-                    v23 = true
-                    v21(true)
-                    local v25 = v4:WaitForChild(v0.Name)
-                    local v26 = nil
-                    local v27 = nil
-                    local v28 = nil
-                    v27 = v25.ChildAdded:Connect(function(v29) --[[ Line: 129 ]]
-                        -- upvalues: v21 (ref), v2 (ref), v0 (ref), v22 (ref)
-                        if v29.Name == "grabbing" then
-                            v21(false)
-                            local v30 = nil
-                            do
-                                local l_v30_0 = v30
-                                l_v30_0 = v29.Destroying:Connect(function() --[[ Line: 140 ]]
-                                    -- upvalues: l_v30_0 (ref), v2 (ref), v0 (ref), v22 (ref), v21 (ref)
-                                    l_v30_0:Disconnect()
-                                    l_v30_0 = nil
-                                    if v2:HasTag(v0, v22) and not v2:HasTag(v0, "stunned") then
-                                        v21(true)
-                                    end
-                                end)
-                            end
-                        end
-                    end)
-                    v26 = v2:GetInstanceAddedSignal("stunned"):Connect(function(v32) --[[ Line: 161 ]]
-                        -- upvalues: v0 (ref), v21 (ref), v2 (ref), v22 (ref), v25 (copy)
-                        if v32 == v0 then
-                            v21(false)
-                            local v33 = nil
-                            do
-                                local l_v33_0 = v33
-                                l_v33_0 = v2:GetInstanceRemovedSignal("stunned"):Connect(function(v35) --[[ Line: 172 ]]
-                                    -- upvalues: v0 (ref), l_v33_0 (ref), v2 (ref), v22 (ref), v25 (ref), v21 (ref)
-                                    if v35 == v0 then
-                                        l_v33_0:Disconnect()
-                                        l_v33_0 = nil
-                                        if v2:HasTag(v0, v22) and v25:FindFirstChild("grabbing") == nil then
-                                            v21(true)
-                                        end
-                                    end
-                                end)
-                            end
-                        end
-                    end)
-                    do
-                        local l_v28_0 = v28
-                        l_v28_0 = v2:GetInstanceRemovedSignal(v22):Connect(function(v37) --[[ Line: 196 ]]
-                            -- upvalues: v0 (ref), v21 (ref), l_v28_0 (ref)
-                            if v37 == v0 then
-                                v21(false)
-                                l_v28_0:Disconnect()
-                                l_v28_0 = nil
-                            end
-                        end)
-                    end
-                end
-            end
-            if v2:HasTag(v0, v22) then
-                v38()
-            else
-                v24 = v2:GetInstanceAddedSignal(v22):Connect(function(v39) --[[ Line: 224 ]]
-                    -- upvalues: v0 (ref), v38 (copy)
-                    if v39 == v0 then
-                        v38()
-                    end
-                end)
-            end
-        end
-        v21(false)
-        v5 = v3.ChildAdded:Connect(function(v41) --[[ Line: 242 ]]
-            -- upvalues: v21 (copy)
-            if v41.ClassName == "Folder" then
-                v21(false)
-            end
-        end)
-        v40("sonicexe")
-        v40("kolossos")
-		v40("knuckles")
-		v40("rouge")
-    end
+	setLadders = function(character, humanoid, collectionService, currentMap, displayPlayers)
+		local laddersFolderAddedConnection = nil
+		-- every Model in the ladders folder gets the given transparency / collision, and
+		-- parts added later too (that watcher stops at the first Transparency change)
+		local function setLadderParts(laddersFolder, transparency, canCollide)
+			for _, ladderModel in pairs(laddersFolder:GetChildren()) do
+				if ladderModel.ClassName == "Model" then
+					local initialChildAddedConnection = nil
+					for _, part in pairs(ladderModel:GetChildren()) do
+						part.Transparency = transparency
+						part.CanCollide = canCollide
+					end
+					do
+						local childAddedConnection = initialChildAddedConnection
+						childAddedConnection = ladderModel.ChildAdded:Connect(function(newPart)
+							newPart.Transparency = transparency
+							newPart.CanCollide = canCollide
+							local transparencyConnection = nil
+							transparencyConnection = newPart:GetPropertyChangedSignal("Transparency"):Connect(function()
+								transparencyConnection:Disconnect()
+								transparencyConnection = nil
+								if childAddedConnection ~= nil then
+									childAddedConnection:Disconnect()
+									childAddedConnection = nil
+								end
+							end)
+						end)
+					end
+				end
+			end
+		end
+		local function setLaddersEnabled(enabled)
+			local mapFolder = currentMap:FindFirstChildOfClass("Folder")
+			if mapFolder ~= nil then
+				local laddersFolder = mapFolder:WaitForChild("default"):WaitForChild("ladders")
+				if enabled == true then
+					humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, true)
+					setLadderParts(laddersFolder, 0, true)
+					return
+				else
+					humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+					setLadderParts(laddersFolder, 1, false)
+				end
+			end
+		end
+		local function watchExeTag(exeTagName)
+			local hooksInstalled = false
+			local tagAddedConnection = nil
+			local function installLadderHooks()
+				if hooksInstalled == false then
+					hooksInstalled = true
+					setLaddersEnabled(true)
+					local myDisplayFolder = displayPlayers:WaitForChild(character.Name)
+					local stunnedAddedConnection = nil
+					local grabbingAddedConnection = nil
+					local initialTagRemovedConnection = nil
+					-- grabbed somebody: ladders off until the "grabbing" child is destroyed
+					grabbingAddedConnection = myDisplayFolder.ChildAdded:Connect(function(child)
+						if child.Name == "grabbing" then
+							setLaddersEnabled(false)
+							local initialGrabbingRemovedConnection = nil
+							do
+								local grabbingRemovedConnection = initialGrabbingRemovedConnection
+								grabbingRemovedConnection = child.Destroying:Connect(function()
+									grabbingRemovedConnection:Disconnect()
+									grabbingRemovedConnection = nil
+									if collectionService:HasTag(character, exeTagName) and not collectionService:HasTag(character, "stunned") then
+										setLaddersEnabled(true)
+									end
+								end)
+							end
+						end
+					end)
+					-- stunned: ladders off until the "stunned" tag is removed again
+					stunnedAddedConnection = collectionService:GetInstanceAddedSignal("stunned"):Connect(function(stunnedInstance)
+						if stunnedInstance == character then
+							setLaddersEnabled(false)
+							local initialStunnedRemovedConnection = nil
+							do
+								local stunnedRemovedConnection = initialStunnedRemovedConnection
+								stunnedRemovedConnection = collectionService:GetInstanceRemovedSignal("stunned"):Connect(function(instance)
+									if instance == character then
+										stunnedRemovedConnection:Disconnect()
+										stunnedRemovedConnection = nil
+										if collectionService:HasTag(character, exeTagName) and myDisplayFolder:FindFirstChild("grabbing") == nil then
+											setLaddersEnabled(true)
+										end
+									end
+								end)
+							end
+						end
+					end)
+					do
+						local tagRemovedConnection = initialTagRemovedConnection
+						tagRemovedConnection = collectionService:GetInstanceRemovedSignal(exeTagName):Connect(function(instance)
+							if instance == character then
+								setLaddersEnabled(false)
+								tagRemovedConnection:Disconnect()
+								tagRemovedConnection = nil
+							end
+						end)
+					end
+				end
+			end
+			if collectionService:HasTag(character, exeTagName) then
+				installLadderHooks()
+			else
+				tagAddedConnection = collectionService:GetInstanceAddedSignal(exeTagName):Connect(function(instance)
+					if instance == character then
+						installLadderHooks()
+					end
+				end)
+			end
+		end
+		setLaddersEnabled(false)
+		laddersFolderAddedConnection = currentMap.ChildAdded:Connect(function(child)
+			if child.ClassName == "Folder" then
+				setLaddersEnabled(false)
+			end
+		end)
+		watchExeTag("sonicexe")
+		watchExeTag("kolossos")
+		watchExeTag("knuckles")
+		watchExeTag("rouge")
+	end
 }

@@ -1,236 +1,268 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    HEAD ROTATION  (client side)
 
-local v0 = {}
-v0.setHeadRotation = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10) --[[ Line: 4 ]] --[[ Name: setHeadRotation ]]
-    -- upvalues: v0 (copy)
-    local v11 = nil
-    local v12 = false
-    local v13 = false
-    local v14 = false
-    local v15 = nil
-    local v16 = nil
-    local v17 = nil
-    local v18 = nil
-    local v19 = nil
-    local v20 = nil
-    local v21 = nil
-    local v22 = require(script.shortcuts)
-    v22.setShortcuts()
-    local v23 = {
-        yMultiplier = 0.3, 
-        runningRotationPenalty = 0.6, 
-        sprintRotationPenalty = 0.9, 
-        downedRotationPenalty = 0.7, 
-        lookingUp = 0.4, 
-        lookingDown = -0.4, 
-        lookingRight = 0.4, 
-        lookingLeft = -0.4, 
-        rotationCooldown = 0.15
-    }
-    local v24 = {
-        playLookUp = v10.createAnimation(97635494953252, v1), 
-        playLookDown = v10.createAnimation(133942113675965, v1), 
-        playLookRight = v10.createAnimation(84025931354221, v1), 
-        playLookLeft = v10.createAnimation(74191668981239, v1)
-    }
-    v0.updateAnimations = function(v25, v26) --[[ Line: 75 ]] --[[ Name: updateAnimations ]]
-        -- upvalues: v15 (ref), v16 (ref)
-        v15 = v25
-        v16 = v26
-    end
-    v0.stopLooking = function() --[[ Line: 83 ]] --[[ Name: stopLooking ]]
-        -- upvalues: v11 (ref)
-        v11 = nil
-    end
-    v0.lookHere = function(v27) --[[ Line: 89 ]] --[[ Name: lookHere ]]
-        -- upvalues: v11 (ref)
-        if v11 == nil then
-            v11 = v27
-        end
-    end
-    v0.checkAnimations = function(v28) --[[ Line: 98 ]] --[[ Name: checkAnimations ]]
-        local v29 = false
-        for _, v31 in pairs(v28) do
-            if v29 == false and v31.IsPlaying then
-                v29 = true
-            end
-        end
-        return v29
-    end
-    v17 = v7:GetInstanceAddedSignal("morphed"):Connect(function(v32) --[[ Line: 117 ]]
-        -- upvalues: v3 (copy), v17 (ref), v0 (ref), v18 (ref), v6 (copy), v12 (ref), v11 (ref), v5 (copy), v4 (copy), v23 (copy), v22 (copy), v24 (copy), v20 (ref), v13 (ref), v15 (ref), v16 (ref), v2 (copy), v19 (ref), v9 (copy), v21 (ref), v14 (ref), v8 (copy)
-        if v32 == v3 then
-            v17:Disconnect()
-            v17 = nil
-            local l_torso_0 = v3:WaitForChild("torso")
-            local l_head_0 = v3:WaitForChild("head")
-            local _ = v3:WaitForChild("head")
-                        local l_head_2 = l_torso_0:FindFirstChild("main") and l_torso_0.main:FindFirstChild("head")
+    Makes the local character's head follow the camera. Once the character is tagged
+    "morphed", three RunService.Stepped loops run: one picks the look up / down / left /
+    right animation from the camera direction (or from a look target set through lookHere),
+    one tweens the head joint's C0 towards that direction (skipped while jumping, falling
+    or crawling) and one replicates the current C0 to the server through remotes.headRotation.
+    replicateOtherHeadRotations applies the C0 the server sends for every other character.
+    init.client.luau calls both setters once at startup; animator/init.luau feeds
+    updateAnimations and secondary/expressions.luau uses lookHere / stopLooking.
+    requestDefaultC0 is exported but no client module calls it.
 
-                        if not l_head_2 then
-                                -- Plan B: Buscar en la nueva jerarquía (torso > neck > head)
-                                local neckPart = l_torso_0:FindFirstChild("neck")
-                                if neckPart then
-                                        l_head_2 = neckPart:FindFirstChild("head")
-                                end
-                        end
+    setHeadRotation(...) arguments (from init.client.luau):
+      humanoidAnimator     Animator       character.Humanoid.Animator (the look animations play on it)
+      stats                Folder         PlayerGui.stats (attributes: isDead / isDowned / enableHeadRotation)
+      character            Model          the local player's character (head / torso; the "morphed" tag starts the loops)
+      currentCamera        Camera         workspace.CurrentCamera (its CFrame gives the look direction)
+      humanoidRootPart     Part           character.HumanoidRootPart (the direction is taken in its object space)
+      runService           RunService     Stepped
+      collectionService    CollectionService (GetInstanceAddedSignal "morphed")
+      headRotationRemote   RemoteEvent    remotes.headRotation (FireServer C0)
+      tweenService         TweenService
+      dataStorage          module         client dataStorage (createAnimation)
+    replicateOtherHeadRotations(...) arguments (from init.client.luau):
+      headRotationRemote   RemoteEvent    remotes.headRotation (OnClientEvent: character, C0)
+      character            Model          the local player's character (its own rotations are ignored)
+      tweenService         TweenService
+    updateAnimations(mainAnimations, downedAnimations) (from animator/init.luau):
+      mainAnimations       table          main AnimationTracks (jump / fall / run / injuredRun / exeRun / sprint ...)
+      downedAnimations     table          downed AnimationTracks (downedMove)
+]]
+local headRotation = {}
 
-                        if not l_head_2 then
-                                -- Plan C: Buscar de forma recursiva cualquier Motor6D llamado "head"
-                                l_head_2 = l_torso_0:FindFirstChild("head", true) or v3:FindFirstChild("head", true)
-                        end
+function headRotation.setHeadRotation(humanoidAnimator, stats, character, currentCamera, humanoidRootPart, runService, collectionService, headRotationRemote, tweenService, dataStorage)
+	local lookTarget = nil
+	local lookAnimationBusy = false
+	local rotationBusy = false
+	local replicationBusy = false
+	local mainAnimations = nil
+	local downedAnimations = nil
+	local morphedAddedConnection = nil
+	local lookAnimationConnection = nil
+	local headTween = nil
+	local headRotationConnection = nil
+	local replicationConnection = nil
+	local shortcuts = require(script.shortcuts)
+	shortcuts.setShortcuts()
+	local lookSettings = {
+		yMultiplier = 0.3,
+		runningRotationPenalty = 0.6,
+		sprintRotationPenalty = 0.9,
+		downedRotationPenalty = 0.7,
+		lookingUp = 0.4,
+		lookingDown = -0.4,
+		lookingRight = 0.4,
+		lookingLeft = -0.4,
+		rotationCooldown = 0.15
+	}
+	local lookAnimations = {
+		playLookUp = dataStorage.createAnimation(97635494953252, humanoidAnimator),
+		playLookDown = dataStorage.createAnimation(133942113675965, humanoidAnimator),
+		playLookRight = dataStorage.createAnimation(84025931354221, humanoidAnimator),
+		playLookLeft = dataStorage.createAnimation(74191668981239, humanoidAnimator)
+	}
 
-                        if not l_head_2 then
-                                -- Fallback con timeout para evitar congelar el script si el personaje no tiene cabeza
-                                l_head_2 = l_torso_0:WaitForChild("main", 5) and l_torso_0.main:WaitForChild("head", 5)
-                        end
-            local v37 = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-            local l_C0_0 = l_head_2.C0
-            local l_Y_0 = l_C0_0.Y
-            local l_new_0 = CFrame.new
-            local l_Angles_0 = CFrame.Angles
-            local l_asin_0 = math.asin
-            v0.requestDefaultC0 = function() --[[ Line: 148 ]] --[[ Name: requestDefaultC0 ]]
-                -- upvalues: l_C0_0 (copy)
-                return l_C0_0
-            end
-            v18 = v6.Stepped:Connect(function() --[[ Line: 154 ]]
-                -- upvalues: v12 (ref), v11 (ref), v5 (ref), v4 (ref), l_head_0 (copy), v23 (ref), v22 (ref), v24 (ref)
-                if v12 == false then
-                    v12 = true
-                    local v43 = nil
-                    if v11 == nil then
-                        v43 = v5.CFrame:ToObjectSpace(v4.CFrame).LookVector
-                    else
-                        local v44 = CFrame.lookAt(l_head_0.head.Position, v11.Position)
-                        v43 = v5.CFrame:ToObjectSpace(v44).LookVector
-                    end
-                    if v43.X >= v23.lookingRight then
-                        v22.playLookAnimation(v24.playLookRight, {
-                            v24.playLookLeft
-                        })
-                    elseif v43.X <= v23.lookingLeft then
-                        v22.playLookAnimation(v24.playLookLeft, {
-                            v24.playLookRight
-                        })
-                    elseif v43.X > v23.lookingLeft and v43.X < v23.lookingRight then
-                        v22.playLookAnimation(nil, {
-                            v24.playLookRight, 
-                            v24.playLookLeft
-                        })
-                    end
-                    -- [AMY LEGACY TD 1.0] Las animaciones de look up/down son de
-                    -- los rigs modernos; sobre el rig legacy inclinarian la cabeza
-                    -- al reves (mismo problema de pitch invertido). Para legacy no
-                    -- se reproducen (la cabeza sigue a la camara igualmente via el
-                    -- sistema C0 de abajo, ya corregido). Look left/right se dejan:
-                    -- el eje horizontal funciona bien en legacy.
-                    local l_isLegacyLook_0 = v3.Name == "amylegacy" or v3:HasTag("amylegacy") or string.find(string.lower(v3.Name), "legacy") ~= nil
-                    if l_isLegacyLook_0 then
-                        v22.playLookAnimation(nil, {
-                            v24.playLookUp, 
-                            v24.playLookDown
-                        })
-                    elseif v43.Y >= v23.lookingUp then
-                        v22.playLookAnimation(v24.playLookUp, {
-                            v24.playLookDown
-                        })
-                    elseif v43.Y <= v23.lookingDown then
-                        v22.playLookAnimation(v24.playLookDown, {
-                            v24.playLookUp
-                        })
-                    elseif v43.Y < v23.lookingUp and v43.Y > v23.lookingDown then
-                        v22.playLookAnimation(nil, {
-                            v24.playLookUp, 
-                            v24.playLookDown
-                        })
-                    end
-                    task.wait(0.2)
-                    v12 = false
-                end
-            end)
-            v20 = v6.Stepped:Connect(function() --[[ Line: 216 ]]
-                -- upvalues: v13 (ref), v15 (ref), v16 (ref), l_head_2 (copy), v2 (ref), v0 (ref), v11 (ref), v5 (ref), v4 (ref), v23 (ref), l_new_0 (copy), l_Y_0 (copy), l_Angles_0 (copy), l_asin_0 (copy), l_C0_0 (copy), v19 (ref), v9 (ref), v37 (copy)
-                if v13 == false and v15 ~= nil and v16 ~= nil then
-                    v13 = true
-                    local l_C0_1 = l_head_2.C0
-                    -- [AMY LEGACY TD 1.0] El rig legacy tiene el joint de la cabeza
-                    -- orientado al reves que los rigs modernos (su Motor6D "head" en
-                    -- torso/main/head tiene C0/C1 sin rotacion): el mismo pitch que a
-                    -- los modernos les sube la cabeza, a Legacy se la bajaba (camara
-                    -- arriba -> cabeza abajo y viceversa). Invertimos SOLO el pitch
-                    -- (eje Y del LookVector); el giro izquierda/derecha (eje X) usa
-                    -- el eje Y del rig, que NO esta invertido, y se deja igual.
-                    local l_isLegacyHead_0 = v3.Name == "amylegacy" or v3:HasTag("amylegacy") or string.find(string.lower(v3.Name), "legacy") ~= nil
-                    local l_pitchSign_0 = -1
-                    if l_isLegacyHead_0 then
-                        l_pitchSign_0 = 1
-                    end
-                    if l_head_2 ~= nil and v2:GetAttribute("isDead") == false and v0.checkAnimations({
-                        v15.jump, 
-                        v15.fall, 
-                        v16.downedMove
-                    }) == false then
-                        local l_l_C0_1_0 = l_C0_1
-                        if v11 == nil and v2:GetAttribute("enableHeadRotation") == true then
-                            local l_LookVector_0 = v5.CFrame:ToObjectSpace(v4.CFrame).LookVector
-                            if v15.run.IsPlaying or v15.injuredRun.IsPlaying or v15.exeRun.IsPlaying then
-                                l_LookVector_0 = l_LookVector_0 * v23.runningRotationPenalty
-                            elseif v2:GetAttribute("isDowned") == true then
-                                l_LookVector_0 = l_LookVector_0 * v23.downedRotationPenalty
-                            elseif v15.sprint.IsPlaying then
-                                l_LookVector_0 = l_LookVector_0 * v23.sprintRotationPenalty
-                            end
-                            l_l_C0_1_0 = l_new_0(0, l_Y_0, 0) * l_Angles_0(0, -l_asin_0(l_LookVector_0.X), 0) * l_Angles_0(l_asin_0(l_pitchSign_0 * l_LookVector_0.Y * v23.yMultiplier), 0, 0)
-                        elseif v11 ~= nil and v2:GetAttribute("enableHeadRotation") == true then
-                            local v48 = CFrame.lookAt(v5.Position, v11.Position)
-                            local l_LookVector_1 = v5.CFrame:ToObjectSpace(v48).LookVector
-                            local v50 = l_new_0(0, l_Y_0, 0) * l_Angles_0(0, -l_asin_0(l_LookVector_1.X), 0) * l_Angles_0(l_asin_0(l_pitchSign_0 * l_LookVector_1.Y * 0.3), 0, 0)
-                            l_Angles_0(0, 0, 0)
-                            l_l_C0_1_0 = v50
-                        elseif v2:GetAttribute("enableHeadRotation") == false then
-                            l_l_C0_1_0 = l_C0_0
-                        end
-                        if v19 ~= nil then
-                            v19:Cancel()
-                        end
-                        v19 = v9:Create(l_head_2, v37, {
-                            C0 = l_l_C0_1_0
-                        })
-                        v19:Play()
-                    else
-                        v19 = v9:Create(l_head_2, v37, {
-                            C0 = l_C0_0
-                        })
-                        v19:Play()
-                    end
-                    task.wait(0.1)
-                    v13 = false
-                end
-            end)
-            v21 = v6.Stepped:Connect(function() --[[ Line: 298 ]]
-                -- upvalues: v14 (ref), v8 (ref), l_head_2 (copy), v23 (ref)
-                if v14 == false then
-                    v14 = true
-                    v8:FireServer(l_head_2.C0)
-                    task.wait(v23.rotationCooldown)
-                    v14 = false
-                end
-            end)
-        end
-    end)
+	function headRotation.updateAnimations(newMainAnimations, newDownedAnimations)
+		mainAnimations = newMainAnimations
+		downedAnimations = newDownedAnimations
+	end
+
+	function headRotation.stopLooking()
+		lookTarget = nil
+	end
+
+	function headRotation.lookHere(target)
+		if lookTarget == nil then
+			lookTarget = target
+		end
+	end
+
+	function headRotation.checkAnimations(animations)
+		local anyPlaying = false
+		for _, track in pairs(animations) do
+			if anyPlaying == false and track.IsPlaying then
+				anyPlaying = true
+			end
+		end
+		return anyPlaying
+	end
+
+	morphedAddedConnection = collectionService:GetInstanceAddedSignal("morphed"):Connect(function(instance)
+		if instance == character then
+			morphedAddedConnection:Disconnect()
+			morphedAddedConnection = nil
+			local torso = character:WaitForChild("torso")
+			local head = character:WaitForChild("head")
+			local headWaitedAgain = character:WaitForChild("head") -- second WaitForChild of the original; its result is never read
+			local headJoint = torso:FindFirstChild("main") and torso.main:FindFirstChild("head")
+
+			if not headJoint then
+				-- Plan B: look in the new hierarchy (torso > neck > head) (translated from Spanish)
+				local neckPart = torso:FindFirstChild("neck")
+				if neckPart then
+					headJoint = neckPart:FindFirstChild("head")
+				end
+			end
+
+			if not headJoint then
+				-- Plan C: look recursively for any Motor6D named "head" (translated from Spanish)
+				headJoint = torso:FindFirstChild("head", true) or character:FindFirstChild("head", true)
+			end
+
+			if not headJoint then
+				-- Fallback with a timeout so the script does not freeze if the character has no head (translated from Spanish)
+				headJoint = torso:WaitForChild("main", 5) and torso.main:WaitForChild("head", 5)
+			end
+			local headTweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+			local defaultC0 = headJoint.C0
+			local defaultC0Y = defaultC0.Y
+			local newCFrame = CFrame.new
+			local angles = CFrame.Angles
+			local asin = math.asin
+
+			function headRotation.requestDefaultC0()
+				return defaultC0
+			end
+
+			lookAnimationConnection = runService.Stepped:Connect(function()
+				if lookAnimationBusy == false then
+					lookAnimationBusy = true
+					local lookVector = nil
+					if lookTarget == nil then
+						lookVector = humanoidRootPart.CFrame:ToObjectSpace(currentCamera.CFrame).LookVector
+					else
+						local lookCFrame = CFrame.lookAt(head.head.Position, lookTarget.Position)
+						lookVector = humanoidRootPart.CFrame:ToObjectSpace(lookCFrame).LookVector
+					end
+					if lookVector.X >= lookSettings.lookingRight then
+						shortcuts.playLookAnimation(lookAnimations.playLookRight, {
+							lookAnimations.playLookLeft
+						})
+					elseif lookVector.X <= lookSettings.lookingLeft then
+						shortcuts.playLookAnimation(lookAnimations.playLookLeft, {
+							lookAnimations.playLookRight
+						})
+					elseif lookVector.X > lookSettings.lookingLeft and lookVector.X < lookSettings.lookingRight then
+						shortcuts.playLookAnimation(nil, {
+							lookAnimations.playLookRight,
+							lookAnimations.playLookLeft
+						})
+					end
+					-- [AMY LEGACY TD 1.0] The look up / down animations belong to the modern rigs; on the legacy rig they
+					-- would tilt the head the wrong way (the same inverted pitch problem). They are not played on legacy
+					-- (the head still follows the camera through the C0 system below, already fixed). Look left / right
+					-- stay: the horizontal axis works fine on legacy. (translated from Spanish)
+					local isLegacyLook = character.Name == "amylegacy" or character:HasTag("amylegacy") or string.find(string.lower(character.Name), "legacy") ~= nil
+					if isLegacyLook then
+						shortcuts.playLookAnimation(nil, {
+							lookAnimations.playLookUp,
+							lookAnimations.playLookDown
+						})
+					elseif lookVector.Y >= lookSettings.lookingUp then
+						shortcuts.playLookAnimation(lookAnimations.playLookUp, {
+							lookAnimations.playLookDown
+						})
+					elseif lookVector.Y <= lookSettings.lookingDown then
+						shortcuts.playLookAnimation(lookAnimations.playLookDown, {
+							lookAnimations.playLookUp
+						})
+					elseif lookVector.Y < lookSettings.lookingUp and lookVector.Y > lookSettings.lookingDown then
+						shortcuts.playLookAnimation(nil, {
+							lookAnimations.playLookUp,
+							lookAnimations.playLookDown
+						})
+					end
+					task.wait(0.2)
+					lookAnimationBusy = false
+				end
+			end)
+			headRotationConnection = runService.Stepped:Connect(function()
+				if rotationBusy == false and mainAnimations ~= nil and downedAnimations ~= nil then
+					rotationBusy = true
+					local currentC0 = headJoint.C0
+					-- [AMY LEGACY TD 1.0] The legacy rig has its head joint oriented the opposite way to the modern rigs
+					-- (its "head" Motor6D in torso/main/head has C0/C1 without rotation): the same pitch that raises the
+					-- head on the modern rigs lowered it on Legacy (camera up -> head down and vice versa). ONLY the pitch
+					-- is inverted (the Y axis of the LookVector); the left / right turn (X axis) uses the rig's Y axis,
+					-- which is NOT inverted, and is left as is. (translated from Spanish)
+					local isLegacyHead = character.Name == "amylegacy" or character:HasTag("amylegacy") or string.find(string.lower(character.Name), "legacy") ~= nil
+					local pitchSign = -1
+					if isLegacyHead then
+						pitchSign = 1
+					end
+					if headJoint ~= nil
+						and stats:GetAttribute("isDead") == false
+						and headRotation.checkAnimations({
+							mainAnimations.jump,
+							mainAnimations.fall,
+							downedAnimations.downedMove
+						}) == false then
+						local targetC0 = currentC0
+						if lookTarget == nil and stats:GetAttribute("enableHeadRotation") == true then
+							local lookVector = humanoidRootPart.CFrame:ToObjectSpace(currentCamera.CFrame).LookVector
+							if mainAnimations.run.IsPlaying or mainAnimations.injuredRun.IsPlaying or mainAnimations.exeRun.IsPlaying then
+								lookVector = lookVector * lookSettings.runningRotationPenalty
+							elseif stats:GetAttribute("isDowned") == true then
+								lookVector = lookVector * lookSettings.downedRotationPenalty
+							elseif mainAnimations.sprint.IsPlaying then
+								lookVector = lookVector * lookSettings.sprintRotationPenalty
+							end
+							targetC0 = newCFrame(0, defaultC0Y, 0) * angles(0, -asin(lookVector.X), 0) * angles(asin(pitchSign * lookVector.Y * lookSettings.yMultiplier), 0, 0)
+						elseif lookTarget ~= nil and stats:GetAttribute("enableHeadRotation") == true then
+							local lookCFrame = CFrame.lookAt(humanoidRootPart.Position, lookTarget.Position)
+							local lookVector = humanoidRootPart.CFrame:ToObjectSpace(lookCFrame).LookVector
+							local lookC0 = newCFrame(0, defaultC0Y, 0) * angles(0, -asin(lookVector.X), 0) * angles(asin(pitchSign * lookVector.Y * 0.3), 0, 0)
+							angles(0, 0, 0)
+							targetC0 = lookC0
+						elseif stats:GetAttribute("enableHeadRotation") == false then
+							targetC0 = defaultC0
+						end
+						if headTween ~= nil then
+							headTween:Cancel()
+						end
+						headTween = tweenService:Create(headJoint, headTweenInfo, {
+							C0 = targetC0
+						})
+						headTween:Play()
+					else
+						headTween = tweenService:Create(headJoint, headTweenInfo, {
+							C0 = defaultC0
+						})
+						headTween:Play()
+					end
+					task.wait(0.1)
+					rotationBusy = false
+				end
+			end)
+			replicationConnection = runService.Stepped:Connect(function()
+				if replicationBusy == false then
+					replicationBusy = true
+					headRotationRemote:FireServer(headJoint.C0)
+					task.wait(lookSettings.rotationCooldown)
+					replicationBusy = false
+				end
+			end)
+		end
+	end)
 end
-v0.replicateOtherHeadRotations = function(v51, v52, v53) --[[ Line: 319 ]] --[[ Name: replicateOtherHeadRotations ]]
-    local v54 = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v55 = nil
-    v55 = v51.OnClientEvent:Connect(function(v56, v57) --[[ Line: 327 ]]
-        -- upvalues: v52 (copy), v53 (copy), v54 (copy)
-        if v56 ~= nil and v56 ~= v52 and v56:FindFirstChild("torso") and v56.torso:FindFirstChild("main") and v56.torso.main:FindFirstChild("head") then
-            local l_head_3 = v56.torso.main.head
-            v53:Create(l_head_3, v54, {
-                C0 = v57
-            }):Play()
-        end
-    end)
+
+function headRotation.replicateOtherHeadRotations(headRotationRemote, character, tweenService)
+	local tweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local rotationReceivedConnection = nil
+	rotationReceivedConnection = headRotationRemote.OnClientEvent:Connect(function(otherCharacter, headC0)
+		if otherCharacter ~= nil
+			and otherCharacter ~= character
+			and otherCharacter:FindFirstChild("torso")
+			and otherCharacter.torso:FindFirstChild("main")
+			and otherCharacter.torso.main:FindFirstChild("head") then
+			local headJoint = otherCharacter.torso.main.head
+			tweenService:Create(headJoint, tweenInfo, {
+				C0 = headC0
+			}):Play()
+		end
+	end)
 end
-return v0
+
+return headRotation

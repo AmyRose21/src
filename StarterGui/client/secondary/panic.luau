@@ -1,96 +1,127 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    PANIC MECHANIC  (client side)
 
+    Every RunService.Stepped frame, while the local player is alive or downed, this module
+    looks at every "morphed" character that is neither alive, downed nor an EXE (a body).
+    If such a body is within 15 studs of the local HumanoidRootPart and on screen, it gets a
+    "panicTimer" NumberValue (10 s, created here when missing) and, while the timer is above 0,
+    the panic effect runs: muffled sound groups enabled, regularSoundEffects.panic played at
+    volume 5, a "panicBorder" image and a +10 field of view. When the body leaves, the timer
+    runs out or the body is removed, everything tweens back to normal over 1.5 s.
+
+    setPanicMechanic(...) arguments (from the call in StarterGui/client/init.client.luau):
+      character            Model               the local player's character ("alive" / "downed" tags)
+      humanoidRootPart     Part                character.HumanoidRootPart (distance to the bodies)
+      gui                  Instance            PlayerGui.gui (not used)
+      colorCorrection      ColorCorrection     Lighting.colorCorrection (only its Contrast is read)
+      currentCamera        Camera              workspace.CurrentCamera (FieldOfView tweens)
+      mainSoundsCurrent    Instance            SoundService.mainSounds.current (its "muffled" group)
+      collectionService    CollectionService   (tag checks, GetTagged "morphed")
+      runService           RunService          (Stepped loops)
+      tweenService         TweenService
+      debris               Debris              (not used)
+      soundService         SoundService        (soundService.soundEffects.muffled group)
+      regularSoundEffects  Instance            soundEffects.regularSoundEffects (its "panic" Sound)
+      screenEffects        module              clientReplication.screenEffects (panicBorder image)
+]]
 return {
-    setPanicMechanic = function(v0, v1, _, v3, v4, v5, v6, v7, v8, _, v10, v11, v12) --[[ Line: 3 ]] --[[ Name: setPanicMechanic ]]
-        local v13 = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false)
-        local v14 = TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false)
-        local v15 = nil
-        local v16 = nil
-        local v17 = false
-        local l_FieldOfView_0 = v4.FieldOfView
-        local _ = {}
-        local v20 = nil
-        v20 = v7.Stepped:Connect(function() --[[ Line: 28 ]]
-            -- upvalues: v6 (copy), v0 (copy), v4 (copy), v1 (copy), v17 (ref), v5 (copy), v10 (copy), v7 (copy), v11 (copy), v12 (copy), v3 (copy), v15 (ref), v8 (copy), v13 (copy), l_FieldOfView_0 (copy), v16 (ref), v14 (copy)
-            if v6:HasTag(v0, "alive") or v6:HasTag(v0, "downed") then
-                for _, v22 in pairs(v6:GetTagged("morphed")) do
-                    if not v6:HasTag(v22, "alive") and not v6:HasTag(v22, "exe") and not v6:HasTag(v22, "downed") then
-                        local l_HumanoidRootPart_0 = v22:WaitForChild("HumanoidRootPart")
-                        local _, v25 = v4:WorldToScreenPoint(l_HumanoidRootPart_0.Position)
-                        if (v1.Position - l_HumanoidRootPart_0.Position).Magnitude <= 15 and v25 and v17 == false then
-                            if v22:FindFirstChild("panicTimer") == nil then
-                                local l_NumberValue_0 = Instance.new("NumberValue")
-                                l_NumberValue_0.Name = "panicTimer"
-                                l_NumberValue_0.Value = 10
-                                l_NumberValue_0.Parent = v22
-                            end
-                            local l_panicTimer_0 = v22:WaitForChild("panicTimer")
-                            if l_panicTimer_0.Value > 0 then
-                                v5.muffled.Enabled = true
-                                v10.soundEffects.muffled.Enabled = true
-                                local v28 = nil
-                                local v29 = nil
-                                local v30 = false
-                                do
-                                    local l_v28_0, l_v29_0, l_v30_0 = v28, v29, v30
-                                    l_v28_0 = v7.Stepped:Connect(function() --[[ Line: 85 ]]
-                                        -- upvalues: l_v30_0 (ref), l_panicTimer_0 (copy)
-                                        if l_v30_0 == false then
-                                            l_v30_0 = true
-                                            if l_panicTimer_0.Value > 0 then
-                                                local l_l_panicTimer_0_0 = l_panicTimer_0
-                                                l_l_panicTimer_0_0.Value = l_l_panicTimer_0_0.Value - 1
-                                            end
-                                            task.wait(1)
-                                            l_v30_0 = false
-                                        end
-                                    end)
-                                    v17 = true
-                                    v11.panic:Play()
-                                    v12.createImage("panicBorder", "rbxassetid://" .. 15902674337, Color3.fromRGB(0, 0, 0), 0, true)
-                                    local _ = v3.Contrast
-                                    v15 = v8:Create(v4, v13, {
-                                        FieldOfView = l_FieldOfView_0 + 10
-                                    })
-                                    v16 = v8:Create(v11.panic, v13, {
-                                        Volume = 5
-                                    })
-                                    v16:Play()
-                                    v15:Play()
-                                    l_v29_0 = v7.Stepped:Connect(function() --[[ Line: 129 ]]
-                                        -- upvalues: v4 (ref), v22 (copy), v1 (ref), l_panicTimer_0 (copy), v12 (ref), v5 (ref), v10 (ref), v17 (ref), v15 (ref), v8 (ref), v14 (ref), l_FieldOfView_0 (ref), v16 (ref), v11 (ref), l_v28_0 (ref), l_v29_0 (ref)
-                                        local _, v37 = v4:WorldToScreenPoint(v22.HumanoidRootPart.Position)
-                                        if not v37 or (v1.Position - v22.HumanoidRootPart.Position).Magnitude >= 15 or l_panicTimer_0.Value <= 0 or v22.Parent == nil then
-                                            if l_panicTimer_0.Value > 0 and l_panicTimer_0.Value < 4 then
-                                                l_panicTimer_0.Value = 4
-                                            end
-                                            v12.removeImage("panicBorder", true, true)
-                                            v5.muffled.Enabled = false
-                                            v10.soundEffects.muffled.Enabled = false
-                                            task.delay(2, function() --[[ Line: 153 ]]
-                                                -- upvalues: v17 (ref)
-                                                v17 = false
-                                            end)
-                                            v15 = v8:Create(v4, v14, {
-                                                FieldOfView = l_FieldOfView_0
-                                            })
-                                            v15:Play()
-                                            v16 = v8:Create(v11.panic, v14, {
-                                                Volume = 0
-                                            })
-                                            v16:Play()
-                                            l_v28_0:Disconnect()
-                                            l_v28_0 = nil
-                                            l_v29_0:Disconnect()
-                                            l_v29_0 = nil
-                                        end
-                                    end)
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end)
-    end
+	setPanicMechanic = function(character, humanoidRootPart, _, colorCorrection, currentCamera, mainSoundsCurrent, collectionService, runService, tweenService, _, soundService, regularSoundEffects, screenEffects)
+		local startTweenInfo = TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false)
+		local stopTweenInfo = TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false)
+		local fovTween = nil
+		local volumeTween = nil
+		local panicActive = false
+		local baseFieldOfView = currentCamera.FieldOfView
+		local _ = {}
+		local steppedConnection = nil
+		steppedConnection = runService.Stepped:Connect(function()
+			if collectionService:HasTag(character, "alive") or collectionService:HasTag(character, "downed") then
+				for _, body in pairs(collectionService:GetTagged("morphed")) do
+					if not collectionService:HasTag(body, "alive")
+						and not collectionService:HasTag(body, "exe")
+						and not collectionService:HasTag(body, "downed") then
+						local bodyRootPart = body:WaitForChild("HumanoidRootPart")
+						local _, onScreen = currentCamera:WorldToScreenPoint(bodyRootPart.Position)
+						if (humanoidRootPart.Position - bodyRootPart.Position).Magnitude <= 15 and onScreen and panicActive == false then
+							if body:FindFirstChild("panicTimer") == nil then
+								local panicTimerValue = Instance.new("NumberValue")
+								panicTimerValue.Name = "panicTimer"
+								panicTimerValue.Value = 10
+								panicTimerValue.Parent = body
+							end
+							local panicTimer = body:WaitForChild("panicTimer")
+							if panicTimer.Value > 0 then
+								mainSoundsCurrent.muffled.Enabled = true
+								soundService.soundEffects.muffled.Enabled = true
+								local initialTickConnection = nil
+								local initialEndCheckConnection = nil
+								local initialTickBusy = false
+								-- the decompiled file keeps the two panic connections in their own
+								-- closure scope (kept 1:1)
+								do
+									local tickConnection, endCheckConnection, tickBusy =
+										initialTickConnection, initialEndCheckConnection, initialTickBusy
+									-- once per second: count the timer down while it is above 0
+									tickConnection = runService.Stepped:Connect(function()
+										if tickBusy == false then
+											tickBusy = true
+											if panicTimer.Value > 0 then
+												local panicTimerAlias = panicTimer
+												panicTimerAlias.Value = panicTimerAlias.Value - 1
+											end
+											task.wait(1)
+											tickBusy = false
+										end
+									end)
+									panicActive = true
+									regularSoundEffects.panic:Play()
+									screenEffects.createImage("panicBorder", "rbxassetid://" .. 15902674337, Color3.fromRGB(0, 0, 0), 0, true)
+									local _ = colorCorrection.Contrast
+									fovTween = tweenService:Create(currentCamera, startTweenInfo, {
+										FieldOfView = baseFieldOfView + 10
+									})
+									volumeTween = tweenService:Create(regularSoundEffects.panic, startTweenInfo, {
+										Volume = 5
+									})
+									volumeTween:Play()
+									fovTween:Play()
+									-- every frame: stop the panic once the body is gone / out of range
+									endCheckConnection = runService.Stepped:Connect(function()
+										local _, stillOnScreen = currentCamera:WorldToScreenPoint(body.HumanoidRootPart.Position)
+										if not stillOnScreen
+											or (humanoidRootPart.Position - body.HumanoidRootPart.Position).Magnitude >= 15
+											or panicTimer.Value <= 0
+											or body.Parent == nil then
+											-- a panic cut short leaves at least 4 s on the timer
+											if panicTimer.Value > 0 and panicTimer.Value < 4 then
+												panicTimer.Value = 4
+											end
+											screenEffects.removeImage("panicBorder", true, true)
+											mainSoundsCurrent.muffled.Enabled = false
+											soundService.soundEffects.muffled.Enabled = false
+											task.delay(2, function()
+												panicActive = false
+											end)
+											fovTween = tweenService:Create(currentCamera, stopTweenInfo, {
+												FieldOfView = baseFieldOfView
+											})
+											fovTween:Play()
+											volumeTween = tweenService:Create(regularSoundEffects.panic, stopTweenInfo, {
+												Volume = 0
+											})
+											volumeTween:Play()
+											tickConnection:Disconnect()
+											tickConnection = nil
+											endCheckConnection:Disconnect()
+											endCheckConnection = nil
+										end
+									end)
+								end
+							end
+						end
+					end
+				end
+			end
+		end)
+	end
 }

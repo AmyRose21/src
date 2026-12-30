@@ -1,46 +1,89 @@
-local v0 = {};
+--[[
+    HEALTHBAR BUILDERS  (client side)
 
-v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, v12, v13, v14, v15, _, v17, v18, _, v20, v21, v22)
-	local v23 = v14.requestAsset("healthbarTextures", "staticTexture");
-	local l_list_0 = v3.list;
-	local v25 = TweenInfo.new(0.15, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0);
-	local v26 = TweenInfo.new(0.4, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0);
+    setHealthbarVariables stores the framework objects and defines the functions
+    healthbars/init.luau uses to build the healthbars. setNewHealthbar(displayPlayer) builds one
+    player's healthbar (frame, icon, username, chase hands, ability icons, evasion bar) and keeps
+    it updated through updateHealthbar, re-run by every health / blood / tag / child change of
+    the display player (alive, downed, bleeding, shielded, hallucinating, escaped, EXE and dead
+    states). createEvasionBarForExistingHealthbar adds the evasion bar to healthbars that were
+    built before it existed.
+
+    setHealthbarVariables(...) arguments (from the call in healthbars/init.luau):
+      topDonors            Instance        ReplicatedStorage.topDonors
+      gradients            Instance        the init script's "gradients" child
+      healthbarsHud        GuiObject       hud.healthbars (list / player / template)
+      regularSoundEffects  Instance        soundEffects.regularSoundEffects (escaped / died / grabWarn Sounds)
+      character            Model           the local player's character
+      debrisService        Debris
+      playersService       Players
+      runService           RunService
+      tweenService         TweenService
+      collectionService    CollectionService
+      _                                    userInputService (not used)
+      animator             module          client animator (requestCurrentCharacter)
+      chaseSubmodule       module          healthbars/chase (setChaseAnimations)
+      dataStorage          module          client dataStorage (requestAsset)
+      shortcutsSubmodule   module          healthbars/shortcuts
+      _                                    abilityCooldownsRemote (not used)
+      debugMode            Instance        settingsDisplay.debugMode (Value read when a display player is destroyed)
+      settings             Instance        displayStats.<player>.settings (showUsername)
+      _                                    displayPlayers (not used)
+      clientScreenEffects  module          clientReplication.screenEffects (bleedingBorder image)
+      enviroment           module          client enviroment (findCurrentMap / requestEnviroment)
+      colorCorrection      ColorCorrection Lighting.colorCorrection (bleeding tint)
+
+    setNewHealthbar(displayPlayer, name) arguments (from healthbars/init.luau):
+      displayPlayer        Instance        ReplicatedStorage.displayPlayers.<player>
+      name                 string?         only for the local player's bar (hud.player); nil otherwise
+    createEvasionBarForExistingHealthbar(healthbarFrame)
+      healthbarFrame       Frame           a Frame under hud.healthbars (list.<player> or player)
+]]
+local healthbarShortcuts = {};
+
+function healthbarShortcuts.setHealthbarVariables(topDonors, gradients, healthbarsHud, regularSoundEffects, character, debrisService, playersService, runService, tweenService, collectionService, _, animator, chaseSubmodule, dataStorage, shortcutsSubmodule, _, debugMode, settings, _, clientScreenEffects, enviroment, colorCorrection)
+	local staticTextures = dataStorage.requestAsset("healthbarTextures", "staticTexture");
+	local healthbarList = healthbarsHud.list;
+	local healthTweenInfo = TweenInfo.new(0.15, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0);
+	local downedEffectTweenInfo = TweenInfo.new(0.4, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0);
 	local _ = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 1e999, true, 0);
-	local v28 = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0);
-	local v29 = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0);
-	local v30 = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0);
-	local v31 = TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0);
-	local v32 = {
+	local damageFlashTweenInfo = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0);
+	local chaseNudgeTweenInfo = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0);
+	local chaseReturnTweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0);
+	local bleedingTweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, false, 0);
+	-- { image id, colour } of the blood splats shown on big hits
+	local splatTextures = {
 		{
-			9685346757, 
+			9685346757,
 			Color3.fromRGB(232, 0, 0)
-		}, 
+		},
 		{
-			9685348010, 
+			9685348010,
 			Color3.fromRGB(221, 0, 0)
 		}
 	};
 
-	local function buildEvasionBarUI(evasionMeter, l_healthbar_0, l_bar_0, l_background_0, l_health_1, l_number_0, l_healthIcon_0)
-		if not (evasionMeter and l_healthbar_0 and l_bar_0 and l_background_0 and l_health_1 and l_number_0 and l_healthIcon_0) then return end
+	-- adds the evasion bar (background, fill, number, icon) below the health bar
+	local function buildEvasionBarUI(evasionMeter, healthbar, bar, background, healthFill, number, healthIcon)
+		if not (evasionMeter and healthbar and bar and background and healthFill and number and healthIcon) then return end
 
-		l_healthbar_0.ClipsDescendants = false
+		healthbar.ClipsDescendants = false
 		local evasionBar = Instance.new("Frame")
 		evasionBar.Name = "evasionBar"
-		evasionBar.Size = l_bar_0.Size
+		evasionBar.Size = bar.Size
 		evasionBar.BackgroundTransparency = 1
-		evasionBar.ZIndex = l_bar_0.ZIndex + 10
-		evasionBar.Position = UDim2.new(l_bar_0.Position.X.Scale, l_bar_0.Position.X.Offset, l_bar_0.Position.Y.Scale + 0.42, l_bar_0.Position.Y.Offset)
-		evasionBar.Parent = l_healthbar_0
+		evasionBar.ZIndex = bar.ZIndex + 10
+		evasionBar.Position = UDim2.new(bar.Position.X.Scale, bar.Position.X.Offset, bar.Position.Y.Scale + 0.42, bar.Position.Y.Offset)
+		evasionBar.Parent = healthbar
 
 		local evasionBackground = Instance.new("ImageLabel")
 		evasionBackground.Name = "background"
 		evasionBackground.Size = UDim2.new(1, 0, 1, 0)
 		evasionBackground.BackgroundTransparency = 1
-		evasionBackground.Image = l_background_0.Image
+		evasionBackground.Image = background.Image
 		evasionBackground.ImageColor3 = Color3.fromRGB(0, 0, 0)
-		evasionBackground.ScaleType = l_background_0.ScaleType
-		evasionBackground.SliceCenter = l_background_0.SliceCenter
+		evasionBackground.ScaleType = background.ScaleType
+		evasionBackground.SliceCenter = background.SliceCenter
 		evasionBackground.ZIndex = evasionBar.ZIndex + 1
 		evasionBackground.Parent = evasionBar
 
@@ -50,10 +93,10 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 		evasionFill.Size = UDim2.new(math.clamp(evasionMeter.Value / maxEva, 0, 1), 0, 0.28, 0)
 		evasionFill.Position = UDim2.new(0, 0, 0.36, 0)
 		evasionFill.BackgroundTransparency = 1
-		evasionFill.Image = l_health_1.Image
+		evasionFill.Image = healthFill.Image
 		evasionFill.ImageColor3 = Color3.fromRGB(0, 100, 255)
-		evasionFill.ScaleType = l_health_1.ScaleType
-		evasionFill.TileSize = l_health_1.TileSize
+		evasionFill.ScaleType = healthFill.ScaleType
+		evasionFill.TileSize = healthFill.TileSize
 		evasionFill.ZIndex = evasionBar.ZIndex + 2
 		evasionFill.Parent = evasionBar
 
@@ -64,12 +107,12 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 
 		local evasionNumber = Instance.new("TextLabel")
 		evasionNumber.Name = "evasionNumber"
-		evasionNumber.Size = l_number_0.Size
-		evasionNumber.Position = l_number_0.Position + UDim2.new(0, 0, -0.1, 0)
+		evasionNumber.Size = number.Size
+		evasionNumber.Position = number.Position + UDim2.new(0, 0, -0.1, 0)
 		evasionNumber.BackgroundTransparency = 1
 		evasionNumber.Text = tostring(math.floor(evasionMeter.Value))
 		evasionNumber.TextColor3 = Color3.fromRGB(100, 200, 255)
-		evasionNumber.Font = l_number_0.Font
+		evasionNumber.Font = number.Font
 		evasionNumber.TextScaled = true
 		evasionNumber.ZIndex = evasionBar.ZIndex + 3
 		evasionNumber.Parent = evasionBar
@@ -82,17 +125,17 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 
 		local evasionIcon = Instance.new("ImageLabel")
 		evasionIcon.Name = "evasionIcon"
-		evasionIcon.Size = l_healthIcon_0.Size
-		evasionIcon.Position = l_healthIcon_0.Position + UDim2.new(0, 0, 0.35, 0)
+		evasionIcon.Size = healthIcon.Size
+		evasionIcon.Position = healthIcon.Position + UDim2.new(0, 0, 0.35, 0)
 		evasionIcon.BackgroundTransparency = 1
 		evasionIcon.Image = "rbxassetid://18554710455"
 		evasionIcon.ImageColor3 = Color3.fromRGB(100, 200, 255)
 		evasionIcon.ZIndex = evasionBar.ZIndex + 3
 		evasionIcon.Parent = evasionBar
 
-		l_bar_0:GetPropertyChangedSignal("Position"):Connect(function()
+		bar:GetPropertyChangedSignal("Position"):Connect(function()
 			if evasionBar.Parent then
-				evasionBar.Position = UDim2.new(l_bar_0.Position.X.Scale, l_bar_0.Position.X.Offset, l_bar_0.Position.Y.Scale + 0.28, l_bar_0.Position.Y.Offset)
+				evasionBar.Position = UDim2.new(bar.Position.X.Scale, bar.Position.X.Offset, bar.Position.Y.Scale + 0.28, bar.Position.Y.Offset)
 			end
 		end)
 
@@ -119,94 +162,99 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 		end)
 	end
 
-	v0.setNewHealthbar = function(v33, v34)
-		if l_list_0:FindFirstChild(v33.Name) == nil then
-			local v35: any = v7:FindFirstChild(v33.Name)
-			if not v35 then
+	function healthbarShortcuts.setNewHealthbar(displayPlayer, name)
+		if healthbarList:FindFirstChild(displayPlayer.Name) == nil then
+			local player: any = playersService:FindFirstChild(displayPlayer.Name)
+			if not player then
 				if game:GetService("RunService"):IsStudio() then
-					v35 = { Name = v33.Name, UserId = 1 }
+					player = { Name = displayPlayer.Name, UserId = 1 }
 				else
-					v35 = v7:WaitForChild(v33.Name)
+					player = playersService:WaitForChild(displayPlayer.Name)
 				end
 			end
-			local v36 = workspace:WaitForChild(v33.Name)
-			local l_cooldowns_0 = v33:WaitForChild("cooldowns", 5) or Instance.new("Folder")
-			local _ = v12.requestCurrentCharacter(v5);
-			local v39 = v12.requestCurrentCharacter(v36);
+			local characterModel = workspace:WaitForChild(displayPlayer.Name)
+			local cooldownsFolder = displayPlayer:WaitForChild("cooldowns", 5) or Instance.new("Folder")
+			local _ = animator.requestCurrentCharacter(character);
+			local characterName = animator.requestCurrentCharacter(characterModel);
 
 			local retryCount = 0
-			while not v39 and retryCount < 15 do
+			while not characterName and retryCount < 15 do
 				task.wait(0.1)
-				v39 = v12.requestCurrentCharacter(v36)
+				characterName = animator.requestCurrentCharacter(characterModel)
 				retryCount = retryCount + 1
 			end
 
-			if v39 then
-				local v40 = v10:HasTag(v36, "team1") and "team1" or v10:HasTag(v36, "team2") and "team2" or nil;
-				local v41 = v10:HasTag(v5, "team1") and "team1" or v10:HasTag(v5, "team2") and "team2" or nil;
-				local l_health_0 = v33:WaitForChild("health");
-				local l_l_health_0_Attribute_0 = l_health_0:GetAttribute("maxHealth");
-				local l_blood_0 = v33:WaitForChild("blood");
-				local v45 = {
-					l_health_0, 
-					l_health_0.Value
+			if characterName then
+				local theirTeam = collectionService:HasTag(characterModel, "team1") and "team1" or collectionService:HasTag(characterModel, "team2") and "team2" or nil;
+				local myTeam = collectionService:HasTag(character, "team1") and "team1" or collectionService:HasTag(character, "team2") and "team2" or nil;
+				local healthValue = displayPlayer:WaitForChild("health");
+				local maxHealthAttribute = healthValue:GetAttribute("maxHealth");
+				local bloodValue = displayPlayer:WaitForChild("blood");
+				-- { value object, value } at the previous update; the drop since then drives the hit feedback
+				local initialPreviousHealth = {
+					healthValue,
+					healthValue.Value
 				};
-				local v46 = v15.setDataTable();
-				local v47 = v15.checkHealthbarOwnership(v33, v5, v36, v18, v34, v41, v40);
-				local v48 = nil;
-				local v49 = nil;
-				local v50 = nil;
-				local v51 = nil;
-				local v52 = nil;
-				local v53 = nil;
-				local v54 = nil;
-				local v55 = nil;
-				local v56 = nil;
-				local v57 = nil;
-				local v58 = nil;
-				local v59 = nil;
-				local v60 = nil;
-				local v61 = nil;
-				local v62 = nil;
-				local v63 = false;
-				local v64 = nil;
-				local v65 = false;
-				local v66 = nil;
-				local v67 = nil;
-				local v68 = nil;
-				local v69 = nil;
-				local v70 = nil;
-				local v71 = nil;
-				local v72 = nil;
-				local l_healthbar_0 = v47:WaitForChild("healthbar");
-				local l_effect_0 = l_healthbar_0.effect;
-				local l_bar_0 = l_healthbar_0.bar;
-				local l_username_0 = l_healthbar_0.username;
-				local l_background_0 = l_healthbar_0.background;
-				local l_chase_0 = l_healthbar_0.chase;
-				local l_secondaryChase_0 = l_healthbar_0.secondaryChase;
-				local l_minionChase_0 = l_healthbar_0.minionChase;
-				local l_health_1 = l_bar_0.health;
-				local l_temporalHealth_0 = l_bar_0.temporalHealth;
-				local l_number_0 = l_healthbar_0.number;
-				local l_healthIcon_0 = l_healthbar_0.healthIcon;
-				local l_icon_0 = l_healthbar_0.icon;
-				local l_dead_0 = l_healthbar_0.dead;
-				local l_abilities_0 = l_healthbar_0.abilities;
-				local l_first_0 = l_icon_0.first;
-				local l_second_0 = l_icon_0.second;
-				local l_escaped_0 = l_icon_0:FindFirstChild("escaped")
-				local l_dead_1 = l_icon_0.dead;
-				local l_stroke_0 = l_username_0:WaitForChild("stroke");
-				local l_stroke_1 = l_number_0:WaitForChild("stroke");
+				local dataTable = shortcutsSubmodule.setDataTable();
+				local playerFrame = shortcutsSubmodule.checkHealthbarOwnership(displayPlayer, character, characterModel, settings, name, myTeam, theirTeam);
+				-- per-healthbar state. The decompiled file copies it into the closure scope of the
+				-- update function and its connections below (the "initial" copies are never read again);
+				-- kept 1:1, so each name reappears there without the prefix
+				local initialDisplayPlayerDestroyedConnection = nil;
+				local initialFrameDestroyedConnection = nil;
+				local initialHealthChangedConnection = nil;
+				local initialChaseColorChangedConnection = nil;
+				local initialTemporalHealthChangedConnection = nil;
+				local initialBloodChangedConnection = nil;
+				local initialHealthBarTween = nil;
+				local initialShieldAddedConnection = nil;
+				local initialBleedingAddedConnection = nil;
+				local initialHealTagAddedConnection = nil;
+				local initialGrabbedAddedConnection = nil;
+				local initialBeingCampedAddedConnection = nil;
+				local initialHallucinationsSteppedConnection = nil;
+				local initialExeTagAddedConnection = nil;
+				local initialEscapedAddedConnection = nil;
+				local initialLowBloodShaken = false;
+				local initialCampingState = nil;
+				local initialDeathStainsApplied = false;
+				local initialIconFlashTween = nil;
+				local initialDownedEffectTween = nil;
+				local initialTemporalHealthTween = nil;
+				local initialBackgroundFlashTween = nil;
+				local initialLeftHandNudgeTween = nil;
+				local initialRightHandNudgeTween = nil;
+				local initialBleedingColorTween = nil;
+				local healthbar = playerFrame:WaitForChild("healthbar");
+				local effectTemplate = healthbar.effect;
+				local bar = healthbar.bar;
+				local username = healthbar.username;
+				local background = healthbar.background;
+				local chase = healthbar.chase;
+				local secondaryChase = healthbar.secondaryChase;
+				local minionChase = healthbar.minionChase;
+				local healthFill = bar.health;
+				local temporalHealth = bar.temporalHealth;
+				local number = healthbar.number;
+				local healthIcon = healthbar.healthIcon;
+				local icon = healthbar.icon;
+				local deadOverlay = healthbar.dead;
+				local abilities = healthbar.abilities;
+				local firstGradient = icon.first;
+				local secondGradient = icon.second;
+				local escapedGradient = icon:FindFirstChild("escaped")
+				local deadGradient = icon.dead;
+				local usernameStroke = username:WaitForChild("stroke");
+				local numberStroke = number:WaitForChild("stroke");
 
 				task.spawn(function()
-					local evasionMeter = v33:WaitForChild("evasionMeter", 3)
+					local evasionMeter = displayPlayer:WaitForChild("evasionMeter", 3)
 					if evasionMeter then
-						buildEvasionBarUI(evasionMeter, l_healthbar_0, l_bar_0, l_background_0, l_health_1, l_number_0, l_healthIcon_0)
+						buildEvasionBarUI(evasionMeter, healthbar, bar, background, healthFill, number, healthIcon)
 					end
 				end)
 
+				-- users whose username colour slowly alternates between two colours
 				local userStyles = {
 					["SonicTheHedgehog_Dm0"] = {
 						Color1 = Color3.fromRGB(0, 80, 255),
@@ -230,48 +278,51 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 					}
 				}
 
-				local style = userStyles[v33.Name]
+				local style = userStyles[displayPlayer.Name]
 				if style then
 					task.spawn(function()
-						while l_username_0 and l_username_0.Parent do
+						while username and username.Parent do
 							local t = tick() * 3
-							local alpha = (math.sin(t) + 1) / 2 
-							l_username_0.TextColor3 = style.Color1:Lerp(style.Color2, alpha)
+							local alpha = (math.sin(t) + 1) / 2
+							username.TextColor3 = style.Color1:Lerp(style.Color2, alpha)
 							task.wait()
 						end
 					end)
 				end
 
-				v15.setHealthbarExtras(l_username_0, l_background_0, l_icon_0, v1, v2, v35, v39, v47, v33, v46, v41, v40);
-				v13.setChaseAnimations(v33, l_chase_0, l_secondaryChase_0, l_minionChase_0);
-				v15.setAbilityIndicators(v36, v5, v39, l_abilities_0, l_cooldowns_0, v46, v41, v40);
+				shortcutsSubmodule.setHealthbarExtras(username, background, icon, topDonors, gradients, player, characterName, playerFrame, displayPlayer, dataTable, myTeam, theirTeam);
+				chaseSubmodule.setChaseAnimations(displayPlayer, chase, secondaryChase, minionChase);
+				shortcutsSubmodule.setAbilityIndicators(characterModel, character, characterName, abilities, cooldownsFolder, dataTable, myTeam, theirTeam);
 
-				local infoEntry = v46.characterInfo[v39]
+				-- chase indicator position of this character (4th entry of its character info)
+				local infoEntry = dataTable.characterInfo[characterName]
 				if infoEntry and infoEntry[4] then
-					l_chase_0.Position = infoEntry[4]
+					chase.Position = infoEntry[4]
 				end
 
-				local v94 = 0.2;
-				if not v47.Visible then
-					v47.Visible = true
+				local slideInTime = 0.2;
+				if not playerFrame.Visible then
+					playerFrame.Visible = true
 				end
-				if v36 ~= v5 and v41 == nil then
-					for v95, v96 in pairs(v3.list:GetChildren()) do
-						if v96 == v47 then
-							v47.LayoutOrder = tonumber(100 - v95);
-							v94 = v94 + v95 / 10 * 1.4;
+				-- other players (no teams): the higher in the list, the earlier the bar slides in
+				if characterModel ~= character and myTeam == nil then
+					for position, listFrame in pairs(healthbarsHud.list:GetChildren()) do
+						if listFrame == playerFrame then
+							playerFrame.LayoutOrder = tonumber(100 - position);
+							slideInTime = slideInTime + position / 10 * 1.4;
 						end;
 					end;
 				end;
 
-				local totalBars = #v3.list:GetChildren()
-				local listScale = v3.list:FindFirstChildOfClass("UIScale")
+				-- more than 6 bars at once: shrink the whole list
+				local totalBars = #healthbarsHud.list:GetChildren()
+				local listScale = healthbarsHud.list:FindFirstChildOfClass("UIScale")
 				if not listScale then
 					listScale = Instance.new("UIScale")
-					listScale.Parent = v3.list
+					listScale.Parent = healthbarsHud.list
 				end
 
-				local listLayout = v3.list:FindFirstChildOfClass("UIListLayout")
+				local listLayout = healthbarsHud.list:FindFirstChildOfClass("UIListLayout")
 				if listLayout then
 					listLayout.Padding = UDim.new(0, 18)
 				end
@@ -282,641 +333,690 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 					listScale.Scale = 1
 				end
 
-				for v97, v98 in pairs(v10:GetTagged("morphed")) do
-					if v98 == v36 then
-						if l_background_0:FindFirstChild("pattern" .. v97) then
-							l_background_0["pattern" .. v97].Visible = true;
+				-- the background pattern of every morphed character that is this display player
+				for patternIndex, morphedModel in pairs(collectionService:GetTagged("morphed")) do
+					if morphedModel == characterModel then
+						if background:FindFirstChild("pattern" .. patternIndex) then
+							background["pattern" .. patternIndex].Visible = true;
 						end;
 					end;
 				end;
-				l_healthbar_0.Position = UDim2.new(-1.5, 0, 0, 0);
-				l_healthbar_0:TweenPosition(UDim2.new(0, 0, 0, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Sine, v94);
-				local v100 = nil;
+				healthbar.Position = UDim2.new(-1.5, 0, 0, 0);
+				healthbar:TweenPosition(UDim2.new(0, 0, 0, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Sine, slideInTime);
+				local initialUpdateHealthbar = nil;
 				do
-					local l_v45_0, l_v48_0, l_v49_0, l_v50_0, l_v51_0, l_v52_0, l_v53_0, l_v54_0, l_v55_0, l_v56_0, l_v57_0, l_v58_0, l_v59_0, l_v60_0, l_v61_0, l_v62_0, l_v63_0, l_v64_0, l_v65_0, l_v66_0, l_v67_0, l_v68_0, l_v69_0, l_v70_0, l_v71_0, l_v72_0, l_v100_0 = v45, v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v100;
-					function l_v100_0(v128, v129)
-						if l_v65_0 == false and (l_blood_0.Value <= 0 or l_health_0.Value <= 0) then
-							l_v65_0 = true;
-							v15.modifyBackgroundStains(l_background_0, Color3.fromRGB(150, 0, 0), 0);
+					local previousHealth, displayPlayerDestroyedConnection, frameDestroyedConnection,
+						healthChangedConnection, chaseColorChangedConnection, temporalHealthChangedConnection,
+						bloodChangedConnection, healthBarTween, shieldAddedConnection,
+						bleedingAddedConnection, healTagAddedConnection,
+						grabbedAddedConnection, beingCampedAddedConnection,
+						hallucinationsSteppedConnection, exeTagAddedConnection, escapedAddedConnection,
+						lowBloodShaken, campingState, deathStainsApplied, iconFlashTween, downedEffectTween,
+						temporalHealthTween, backgroundFlashTween, leftHandNudgeTween, rightHandNudgeTween, bleedingColorTween,
+						updateHealthbar =
+						initialPreviousHealth, initialDisplayPlayerDestroyedConnection, initialFrameDestroyedConnection,
+						initialHealthChangedConnection, initialChaseColorChangedConnection, initialTemporalHealthChangedConnection,
+						initialBloodChangedConnection, initialHealthBarTween, initialShieldAddedConnection,
+						initialBleedingAddedConnection, initialHealTagAddedConnection,
+						initialGrabbedAddedConnection, initialBeingCampedAddedConnection,
+						initialHallucinationsSteppedConnection, initialExeTagAddedConnection, initialEscapedAddedConnection,
+						initialLowBloodShaken, initialCampingState, initialDeathStainsApplied, initialIconFlashTween, initialDownedEffectTween,
+						initialTemporalHealthTween, initialBackgroundFlashTween, initialLeftHandNudgeTween, initialRightHandNudgeTween, initialBleedingColorTween,
+						initialUpdateHealthbar;
+					-- redraws the healthbar for the current state of the display player;
+					-- playSound = true (value changes) plays the escaped / died sounds and the death shake,
+					-- state = "deadState" (display player destroyed) forces the dead look
+					function updateHealthbar(playSound, state)
+						if deathStainsApplied == false and (bloodValue.Value <= 0 or healthValue.Value <= 0) then
+							deathStainsApplied = true;
+							shortcutsSubmodule.modifyBackgroundStains(background, Color3.fromRGB(150, 0, 0), 0);
 						end;
 
-						local currentMaxHealth = l_health_0:GetAttribute("maxHealth") or l_l_health_0_Attribute_0
-						if l_health_0.Value + (l_health_0:GetAttribute("temporalHealth") or 0) > currentMaxHealth then
-							l_v68_0 = v9:Create(l_temporalHealth_0, v25, {
+						-- temporal health bar: shown up to (health + temporal health) / max health
+						local currentMaxHealth = healthValue:GetAttribute("maxHealth") or maxHealthAttribute
+						if healthValue.Value + (healthValue:GetAttribute("temporalHealth") or 0) > currentMaxHealth then
+							temporalHealthTween = tweenService:Create(temporalHealth, healthTweenInfo, {
 								Position = UDim2.new(-(-(currentMaxHealth / currentMaxHealth) + 1), 0, 0.31, 0)
 							});
 						else
-							l_v68_0 = v9:Create(l_temporalHealth_0, v25, {
-								Position = UDim2.new(-(-((l_health_0.Value + (l_health_0:GetAttribute("temporalHealth") or 0)) / currentMaxHealth) + 1), 0, 0.31, 0)
+							temporalHealthTween = tweenService:Create(temporalHealth, healthTweenInfo, {
+								Position = UDim2.new(-(-((healthValue.Value + (healthValue:GetAttribute("temporalHealth") or 0)) / currentMaxHealth) + 1), 0, 0.31, 0)
 							});
 						end;
-						l_v68_0:Play();
+						temporalHealthTween:Play();
 
-						if l_health_0.Value > 0 and v36 ~= v5 and not v10:HasTag(v36, "exe") and not v10:HasTag(v5, "exe") and (v41 == nil or v41 == v40) then
-							l_abilities_0.Visible = true;
+						if healthValue.Value > 0
+							and characterModel ~= character
+							and not collectionService:HasTag(characterModel, "exe")
+							and not collectionService:HasTag(character, "exe")
+							and (myTeam == nil or myTeam == theirTeam) then
+							abilities.Visible = true;
 						end;
-						if v33:FindFirstChild("escaped") then
-							if v128 == true and l_list_0.Visible == true then
-								v4.escaped:Play();
+						if displayPlayer:FindFirstChild("escaped") then
+							if playSound == true and healthbarList.Visible == true then
+								regularSoundEffects.escaped:Play();
 							end;
-							l_health_1.Image = v14.requestAsset("healthbarTextures", "bloodTexture");
-							l_health_1.ImageColor3 = Color3.fromRGB(0, 255, 0);
-							l_temporalHealth_0.Visible = false;
-							if l_bar_0 and l_bar_0:FindFirstChild("stroke") then
-								l_bar_0:FindFirstChild("stroke").Color = Color3.fromRGB(0, 85, 0);
+							healthFill.Image = dataStorage.requestAsset("healthbarTextures", "bloodTexture");
+							healthFill.ImageColor3 = Color3.fromRGB(0, 255, 0);
+							temporalHealth.Visible = false;
+							if bar and bar:FindFirstChild("stroke") then
+								bar:FindFirstChild("stroke").Color = Color3.fromRGB(0, 85, 0);
 							end
-							l_health_1.TileSize = UDim2.new(0.6, 0, 1, 0);
-							for _, v131 in pairs(l_icon_0:GetChildren()) do
-								if v131.ClassName == "UIGradient" then
-									v131.Enabled = false;
+							healthFill.TileSize = UDim2.new(0.6, 0, 1, 0);
+							for _, gradient in pairs(icon:GetChildren()) do
+								if gradient.ClassName == "UIGradient" then
+									gradient.Enabled = false;
 								end;
 							end;
-							if l_escaped_0 then l_escaped_0.Enabled = true; end
-							l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 3);
-							l_number_0.Visible = false;
-							l_healthIcon_0.Visible = false;
-							l_username_0.TextColor3 = Color3.fromRGB(170, 255, 127);
-							v15.disconnectStuff({
-								l_v50_0, 
-								l_v51_0, 
-								l_v52_0, 
-								l_v53_0, 
-								l_v55_0, 
-								l_v56_0, 
-								l_v57_0, 
-								l_v58_0, 
-								l_v61_0, 
-								l_v59_0, 
-								l_v60_0, 
-								l_v62_0, 
+							if escapedGradient then escapedGradient.Enabled = true; end
+							icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 3);
+							number.Visible = false;
+							healthIcon.Visible = false;
+							username.TextColor3 = Color3.fromRGB(170, 255, 127);
+							shortcutsSubmodule.disconnectStuff({
+								healthChangedConnection,
+								chaseColorChangedConnection,
+								temporalHealthChangedConnection,
+								bloodChangedConnection,
+								shieldAddedConnection,
+								bleedingAddedConnection,
+								healTagAddedConnection,
+								grabbedAddedConnection,
+								exeTagAddedConnection,
+								beingCampedAddedConnection,
+								hallucinationsSteppedConnection,
+								escapedAddedConnection,
 								nil
 							});
-							l_abilities_0.Visible = false;
-						elseif l_health_0.Value <= 0 and l_blood_0.Value <= 0 and not v10:HasTag(v36, "exe") or v129 == "deadState" then
-							if l_escaped_0 and l_escaped_0.Enabled == false then
-								if l_healthbar_0:GetAttribute("shaking") == true then
-									l_healthbar_0:SetAttribute("cancelShake", true);
+							abilities.Visible = false;
+						elseif healthValue.Value <= 0
+							and bloodValue.Value <= 0
+							and not collectionService:HasTag(characterModel, "exe")
+							or state == "deadState" then
+							if escapedGradient and escapedGradient.Enabled == false then
+								if healthbar:GetAttribute("shaking") == true then
+									healthbar:SetAttribute("cancelShake", true);
 								end;
-								if v128 == true then
-									v15.shakeHealthbar(l_healthbar_0, 5, 15, 7);
-									if l_list_0.Visible == true then
-										v4.died:Play();
+								if playSound == true then
+									shortcutsSubmodule.shakeHealthbar(healthbar, 5, 15, 7);
+									if healthbarList.Visible == true then
+										regularSoundEffects.died:Play();
 									end;
 								end;
-								l_first_0.Enabled = false;
-								l_second_0.Enabled = false;
-								l_dead_1.Enabled = true;
-								l_username_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-								l_temporalHealth_0.Visible = false;
-								l_dead_0.Visible = true;
-								local v132 = math.random(1, #l_dead_0:GetChildren() - 1);
-								for _, v134 in pairs(l_dead_0:GetChildren()) do
-									if v134.Name == "pattern" .. v132 then
-										v134.Visible = true;
+								firstGradient.Enabled = false;
+								secondGradient.Enabled = false;
+								deadGradient.Enabled = true;
+								username.TextColor3 = Color3.fromRGB(255, 255, 255);
+								temporalHealth.Visible = false;
+								deadOverlay.Visible = true;
+								-- one random death pattern of the dead overlay
+								local deadPatternIndex = math.random(1, #deadOverlay:GetChildren() - 1);
+								for _, deadChild in pairs(deadOverlay:GetChildren()) do
+									if deadChild.Name == "pattern" .. deadPatternIndex then
+										deadChild.Visible = true;
 									end;
 								end;
-								v15.modifyBackgroundStains(l_background_0, Color3.fromRGB(150, 0, 0), 0);
-								l_bar_0.ImageColor3 = Color3.fromRGB(0, 0, 0);
-								l_background_0.ImageColor3 = Color3.fromRGB(100, 0, 0);
-								l_abilities_0.Visible = false;
-								l_health_1.Visible = false;
-								l_number_0.Visible = false;
-								l_healthIcon_0.Visible = false;
+								shortcutsSubmodule.modifyBackgroundStains(background, Color3.fromRGB(150, 0, 0), 0);
+								bar.ImageColor3 = Color3.fromRGB(0, 0, 0);
+								background.ImageColor3 = Color3.fromRGB(100, 0, 0);
+								abilities.Visible = false;
+								healthFill.Visible = false;
+								number.Visible = false;
+								healthIcon.Visible = false;
 							end;
-						elseif v10:HasTag(v36, "exe") then
-							l_username_0.TextColor3 = Color3.fromRGB(255, 0, 0);
-							l_background_0.ImageColor3 = Color3.fromRGB(0, 0, 0);
-							l_dead_0.Visible = false;
-							if l_escaped_0 then l_escaped_0.Enabled = false; end
+						elseif collectionService:HasTag(characterModel, "exe") then
+							username.TextColor3 = Color3.fromRGB(255, 0, 0);
+							background.ImageColor3 = Color3.fromRGB(0, 0, 0);
+							deadOverlay.Visible = false;
+							if escapedGradient then escapedGradient.Enabled = false; end
 
-							local isSpecial = v36:GetAttribute("IsAmyPrime") or v36:GetAttribute("DivaDoll") or v36:GetAttribute("IsSallyTrue") or v36:GetAttribute("IsSonicPrime")
+							-- special EXE variants keep the "first" gradient, the others the "second" one
+							local isSpecial = characterModel:GetAttribute("IsAmyPrime")
+								or characterModel:GetAttribute("DivaDoll")
+								or characterModel:GetAttribute("IsSallyTrue")
+								or characterModel:GetAttribute("IsSonicPrime")
 							if isSpecial then
-								l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 1);
-								for _, v136 in pairs(l_icon_0:GetChildren()) do
-									if v136.Name == "first" then
-										v136.Enabled = true;
+								icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 1);
+								for _, iconChild in pairs(icon:GetChildren()) do
+									if iconChild.Name == "first" then
+										iconChild.Enabled = true;
 									else
-										v136.Enabled = false;
+										iconChild.Enabled = false;
 									end;
 								end;
 							else
-								l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 2);
-								for _, v136 in pairs(l_icon_0:GetChildren()) do
-									if v136.Name ~= "second" then
-										v136.Enabled = false;
+								icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 2);
+								for _, iconChild in pairs(icon:GetChildren()) do
+									if iconChild.Name ~= "second" then
+										iconChild.Enabled = false;
 									else
-										v136.Enabled = true;
+										iconChild.Enabled = true;
 									end;
 								end;
 							end;
 
-							v15.modifyBackgroundStains(l_background_0, Color3.fromRGB(150, 0, 0), 0);
-							l_bar_0.ImageColor3 = Color3.fromRGB(0, 0, 0);
-							l_abilities_0.Visible = false;
-							l_health_1.Visible = true;
-							l_number_0.Visible = true;
-							l_healthIcon_0.Visible = true;
-							l_health_1.Image = v14.requestAsset("healthbarTextures", "bloodTexture");
-							l_health_1.ImageColor3 = Color3.fromRGB(150, 0, 0);
+							shortcutsSubmodule.modifyBackgroundStains(background, Color3.fromRGB(150, 0, 0), 0);
+							bar.ImageColor3 = Color3.fromRGB(0, 0, 0);
+							abilities.Visible = false;
+							healthFill.Visible = true;
+							number.Visible = true;
+							healthIcon.Visible = true;
+							healthFill.Image = dataStorage.requestAsset("healthbarTextures", "bloodTexture");
+							healthFill.ImageColor3 = Color3.fromRGB(150, 0, 0);
 
-							local currentMaxHealth = l_health_0:GetAttribute("maxHealth") or l_l_health_0_Attribute_0
-							l_v54_0 = v9:Create(l_health_1, v25, {
-								Position = UDim2.new(-(-(l_health_0.Value / currentMaxHealth) + 1), 0, 0.28, 0)
+							local currentMaxHealth = healthValue:GetAttribute("maxHealth") or maxHealthAttribute
+							healthBarTween = tweenService:Create(healthFill, healthTweenInfo, {
+								Position = UDim2.new(-(-(healthValue.Value / currentMaxHealth) + 1), 0, 0.28, 0)
 							});
-							l_number_0.Text = tostring(math.ceil(l_health_0.Value));
-							l_number_0.TextColor3 = Color3.fromRGB(255, 100, 100);
-							l_stroke_1.Color = Color3.fromRGB(50, 0, 0);
-						elseif l_health_0.Value > 0 and v33:FindFirstChild("shieldHealth") == nil and v33:FindFirstChild("hallucinations") == nil then
-							local currentMaxHealth = l_health_0:GetAttribute("maxHealth") or l_l_health_0_Attribute_0
-							l_v54_0 = v9:Create(l_health_1, v25, {
-								Position = UDim2.new(-(-(l_health_0.Value / currentMaxHealth) + 1), 0, 0.28, 0)
+							number.Text = tostring(math.ceil(healthValue.Value));
+							number.TextColor3 = Color3.fromRGB(255, 100, 100);
+							numberStroke.Color = Color3.fromRGB(50, 0, 0);
+						elseif healthValue.Value > 0
+							and displayPlayer:FindFirstChild("shieldHealth") == nil
+							and displayPlayer:FindFirstChild("hallucinations") == nil then
+							local currentMaxHealth = healthValue:GetAttribute("maxHealth") or maxHealthAttribute
+							healthBarTween = tweenService:Create(healthFill, healthTweenInfo, {
+								Position = UDim2.new(-(-(healthValue.Value / currentMaxHealth) + 1), 0, 0.28, 0)
 							});
-							l_v64_0 = nil;
+							campingState = nil;
 
 							-- [FIX] Ocultar la raya roja de muerte al ser revivido
-							if l_dead_0 then
-								l_dead_0.Visible = false;
-								for _, pattern in ipairs(l_dead_0:GetChildren()) do
+							if deadOverlay then
+								deadOverlay.Visible = false;
+								for _, pattern in ipairs(deadOverlay:GetChildren()) do
 									if pattern:IsA("Frame") or pattern:IsA("ImageLabel") then
 										pattern.Visible = false;
 									end;
 								end;
 							end;
-							if l_dead_1 then
-								l_dead_1.Enabled = false;
+							if deadGradient then
+								deadGradient.Enabled = false;
 							end;
 
-							if l_escaped_0 then l_escaped_0.Enabled = false end
-							l_username_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-							l_stroke_0.Color = Color3.fromRGB(0, 0, 0);
-							l_number_0.Text = tostring(math.ceil(l_health_0.Value + (l_health_0:GetAttribute("temporalHealth") or 0)));
-							l_number_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-							l_number_0.stroke.Color = Color3.fromRGB(170, 0, 0);
-							l_number_0.Visible = true;
-							l_healthIcon_0.Visible = true;
-							for _, v131 in pairs(l_icon_0:GetChildren()) do
-								if v131.ClassName == "UIGradient" then
-									v131.Enabled = false;
+							if escapedGradient then escapedGradient.Enabled = false end
+							username.TextColor3 = Color3.fromRGB(255, 255, 255);
+							usernameStroke.Color = Color3.fromRGB(0, 0, 0);
+							number.Text = tostring(math.ceil(healthValue.Value + (healthValue:GetAttribute("temporalHealth") or 0)));
+							number.TextColor3 = Color3.fromRGB(255, 255, 255);
+							number.stroke.Color = Color3.fromRGB(170, 0, 0);
+							number.Visible = true;
+							healthIcon.Visible = true;
+							for _, gradient in pairs(icon:GetChildren()) do
+								if gradient.ClassName == "UIGradient" then
+									gradient.Enabled = false;
 								end;
 							end;
-							if l_health_1.Image ~= v14.requestAsset("healthbarTextures", "healthTexture") then
-								l_temporalHealth_0.Visible = true;
-								l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 1);
+							if healthFill.Image ~= dataStorage.requestAsset("healthbarTextures", "healthTexture") then
+								temporalHealth.Visible = true;
+								icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 1);
 							end;
-							if v10:HasTag(v36, "bleeding") and l_health_1.Image ~= v14.requestAsset("healthbarTextures", "bleedingTexture") then
-								v15.shakeHealthbar(l_healthbar_0, "infinite", 1.5, 1);
-								l_health_1.Image = v14.requestAsset("healthbarTextures", "bleedingTexture");
-							elseif not v10:HasTag(v36, "bleeding") and l_health_1.Image ~= v14.requestAsset("healthbarTextures", "healthTexture") then
-								if l_healthbar_0:GetAttribute("shaking") == true then
-									l_healthbar_0:SetAttribute("cancelShake", true);
+							if collectionService:HasTag(characterModel, "bleeding")
+								and healthFill.Image ~= dataStorage.requestAsset("healthbarTextures", "bleedingTexture") then
+								shortcutsSubmodule.shakeHealthbar(healthbar, "infinite", 1.5, 1);
+								healthFill.Image = dataStorage.requestAsset("healthbarTextures", "bleedingTexture");
+							elseif not collectionService:HasTag(characterModel, "bleeding")
+								and healthFill.Image ~= dataStorage.requestAsset("healthbarTextures", "healthTexture") then
+								if healthbar:GetAttribute("shaking") == true then
+									healthbar:SetAttribute("cancelShake", true);
 								end;
-								l_health_1.Image = v14.requestAsset("healthbarTextures", "healthTexture");
+								healthFill.Image = dataStorage.requestAsset("healthbarTextures", "healthTexture");
 							end;
-							if l_blood_0.Value <= 0 then
-								if v10:HasTag("injured") then
-									l_first_0.Enabled = false;
-									l_second_0.Enabled = true;
+							if bloodValue.Value <= 0 then
+								-- (HasTag is called with one argument here, as in the original)
+								if collectionService:HasTag("injured") then
+									firstGradient.Enabled = false;
+									secondGradient.Enabled = true;
 								else
-									l_first_0.Enabled = true;
-									l_second_0.Enabled = false;
+									firstGradient.Enabled = true;
+									secondGradient.Enabled = false;
 								end
 							end;
-							if not v10:HasTag(v36, "bleeding") then
-								l_health_1.ImageColor3 = Color3.fromRGB(150, 0, 0);
+							if not collectionService:HasTag(characterModel, "bleeding") then
+								healthFill.ImageColor3 = Color3.fromRGB(150, 0, 0);
 							else
-								l_health_1.ImageColor3 = Color3.fromRGB(100, 0, 0);
+								healthFill.ImageColor3 = Color3.fromRGB(100, 0, 0);
 							end;
-							l_background_0.ImageColor3 = Color3.fromRGB(0, 0, 0);
-							l_bar_0.ImageColor3 = Color3.fromRGB(0, 0, 0);
-							if l_v45_0[2] - l_health_0.Value >= 5 then
-								if l_v66_0 ~= nil then
-									l_v66_0:Cancel();
+							background.ImageColor3 = Color3.fromRGB(0, 0, 0);
+							bar.ImageColor3 = Color3.fromRGB(0, 0, 0);
+							if previousHealth[2] - healthValue.Value >= 5 then
+								-- lost at least 5 health since the previous update: hit feedback
+								if iconFlashTween ~= nil then
+									iconFlashTween:Cancel();
 								end;
-								v15.shakeHealthbar(l_healthbar_0, 5, 15, 7);
-								l_icon_0.ImageColor3 = Color3.fromRGB(255, 40, 20);
-								if l_chase_0.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
-									l_chase_0.BackgroundColor3 = Color3.fromRGB(255, 255, 0);
-									local l_Position_0 = l_chase_0.left.Position;
-									local l_Position_1 = l_chase_0.right.Position;
-									l_v70_0 = v9:Create(l_chase_0.left, v29, {
+								shortcutsSubmodule.shakeHealthbar(healthbar, 5, 15, 7);
+								icon.ImageColor3 = Color3.fromRGB(255, 40, 20);
+								if chase.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
+									chase.BackgroundColor3 = Color3.fromRGB(255, 255, 0);
+									local leftPosition = chase.left.Position;
+									local rightPosition = chase.right.Position;
+									-- (Play() returns nothing, so both variables end up nil; kept as in the original)
+									leftHandNudgeTween = tweenService:Create(chase.left, chaseNudgeTweenInfo, {
 										Position = UDim2.new(-0.143, 0, 0.078, 0)
 									}):Play();
-									l_v71_0 = v9:Create(l_chase_0.right, v29, {
+									rightHandNudgeTween = tweenService:Create(chase.right, chaseNudgeTweenInfo, {
 										Position = UDim2.new(0.069, 0, -0.03, 0)
 									}):Play();
-									local l_l_Position_0_0 = l_Position_0 ;
-									local l_l_Position_1_0 = l_Position_1 ;
+									local leftPositionAlias = leftPosition;
+									local rightPositionAlias = rightPosition;
 									task.delay(0.1, function()
-										l_v70_0 = v9:Create(l_chase_0.left, v30, {
-											Position = l_l_Position_0_0
+										leftHandNudgeTween = tweenService:Create(chase.left, chaseReturnTweenInfo, {
+											Position = leftPositionAlias
 										}):Play();
-										l_v71_0 = v9:Create(l_chase_0.right, v30, {
-											Position = l_l_Position_1_0
+										rightHandNudgeTween = tweenService:Create(chase.right, chaseReturnTweenInfo, {
+											Position = rightPositionAlias
 										}):Play();
 										task.delay(0.3, function()
-											if l_chase_0.BackgroundColor3 == Color3.fromRGB(255, 255, 0) then
-												l_chase_0.BackgroundColor3 = Color3.fromRGB(0, 255, 0);
+											if chase.BackgroundColor3 == Color3.fromRGB(255, 255, 0) then
+												chase.BackgroundColor3 = Color3.fromRGB(0, 255, 0);
 											end;
 										end);
 									end);
 								end;
-								l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 4);
+								icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 4);
 								task.delay(0.6, function()
-									if v33:FindFirstChild("escaped") == nil and l_chase_0.BackgroundColor3 == Color3.fromRGB(255, 0, 0) then
-										l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 1);
+									if displayPlayer:FindFirstChild("escaped") == nil and chase.BackgroundColor3 == Color3.fromRGB(255, 0, 0) then
+										icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 1);
 									end;
-									l_v66_0 = v9:Create(l_icon_0, v28, {
+									iconFlashTween = tweenService:Create(icon, damageFlashTweenInfo, {
 										ImageColor3 = Color3.fromRGB(255, 255, 255)
 									});
-									l_v66_0:Play();
+									iconFlashTween:Play();
 								end);
-								l_background_0.ImageColor3 = Color3.fromRGB(150, 0, 0);
-								l_v69_0 = v9:Create(l_background_0, v28, {
+								background.ImageColor3 = Color3.fromRGB(150, 0, 0);
+								backgroundFlashTween = tweenService:Create(background, damageFlashTweenInfo, {
 									ImageColor3 = Color3.fromRGB(0, 0, 0)
 								});
-								l_v69_0:Play();
-								local l_ImageLabel_0 = Instance.new("ImageLabel");
-								local v142 = math.random(1, #v32);
-								l_ImageLabel_0.BackgroundTransparency = 1;
-								l_ImageLabel_0.Image = "rbxassetid://" .. v32[v142][1];
-								l_ImageLabel_0.ImageColor3 = v32[v142][2];
-								l_ImageLabel_0.ZIndex = 0;
-								l_ImageLabel_0.Size = UDim2.new(0.4, 0, 2.3, 0);
-								l_ImageLabel_0.Position = UDim2.new(math.random(7, 65) / 100, 0, -0.4, 0);
-								l_ImageLabel_0.Rotation = math.random(0, 360);
-								l_ImageLabel_0.Parent = l_healthbar_0.splatBackground;
-								local v143 = v9:Create(l_ImageLabel_0, v28, {
+								backgroundFlashTween:Play();
+								-- random blood splat that fades out 4 s later (and is removed from Debris 1 s after that)
+								local splat = Instance.new("ImageLabel");
+								local splatIndex = math.random(1, #splatTextures);
+								splat.BackgroundTransparency = 1;
+								splat.Image = "rbxassetid://" .. splatTextures[splatIndex][1];
+								splat.ImageColor3 = splatTextures[splatIndex][2];
+								splat.ZIndex = 0;
+								splat.Size = UDim2.new(0.4, 0, 2.3, 0);
+								splat.Position = UDim2.new(math.random(7, 65) / 100, 0, -0.4, 0);
+								splat.Rotation = math.random(0, 360);
+								splat.Parent = healthbar.splatBackground;
+								local splatFadeTween = tweenService:Create(splat, damageFlashTweenInfo, {
 									ImageTransparency = 0.75
 								});
 								task.delay(4, function()
-									v143:Play();
+									splatFadeTween:Play();
 								end);
-								v6:AddItem(v143, 1);
+								debrisService:AddItem(splatFadeTween, 1);
 							end;
-							l_health_1.TileSize = UDim2.new(1, 0, 5, 0);
-							l_v45_0 = {
-								l_health_0, 
-								l_health_0.Value
+							healthFill.TileSize = UDim2.new(1, 0, 5, 0);
+							previousHealth = {
+								healthValue,
+								healthValue.Value
 							};
-							if l_health_0.Value > 65 and l_number_0.TextColor3 ~= Color3.fromRGB(255, 255, 255) then
-								l_number_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-								l_stroke_1.Color = Color3.fromRGB(45, 41, 85);
-							elseif l_health_0.Value <= 65 and l_health_0.Value > 30 and l_number_0.TextColor3 ~= Color3.fromRGB(255, 255, 0) then
-								l_number_0.TextColor3 = Color3.fromRGB(255, 255, 0);
-								l_stroke_1.Color = Color3.fromRGB(116, 39, 0);
-							elseif l_health_0.Value <= 30 and l_health_0.Value > 9 and l_number_0.TextColor3 ~= Color3.fromRGB(255, 90, 90) then
-								l_number_0.TextColor3 = Color3.fromRGB(255, 90, 90);
-								l_stroke_1.Color = Color3.fromRGB(66, 22, 0);
-							elseif l_health_0.Value <= 9 and l_number_0.TextColor3 ~= Color3.fromRGB(0, 0, 0) then
-								l_number_0.TextColor3 = Color3.fromRGB(0, 0, 0);
-								l_stroke_1.Color = Color3.fromRGB(200, 0, 0);
+							-- the health number is coloured by health range
+							if healthValue.Value > 65 and number.TextColor3 ~= Color3.fromRGB(255, 255, 255) then
+								number.TextColor3 = Color3.fromRGB(255, 255, 255);
+								numberStroke.Color = Color3.fromRGB(45, 41, 85);
+							elseif healthValue.Value <= 65 and healthValue.Value > 30 and number.TextColor3 ~= Color3.fromRGB(255, 255, 0) then
+								number.TextColor3 = Color3.fromRGB(255, 255, 0);
+								numberStroke.Color = Color3.fromRGB(116, 39, 0);
+							elseif healthValue.Value <= 30 and healthValue.Value > 9 and number.TextColor3 ~= Color3.fromRGB(255, 90, 90) then
+								number.TextColor3 = Color3.fromRGB(255, 90, 90);
+								numberStroke.Color = Color3.fromRGB(66, 22, 0);
+							elseif healthValue.Value <= 9 and number.TextColor3 ~= Color3.fromRGB(0, 0, 0) then
+								number.TextColor3 = Color3.fromRGB(0, 0, 0);
+								numberStroke.Color = Color3.fromRGB(200, 0, 0);
 							end;
-						elseif l_health_0.Value > 0 and v33:FindFirstChild("hallucinations") then
-							local l_hallucinations_0 = v33.hallucinations;
-							local v145 = false;
-							local v146 = 1;
-							local currentMaxHealth = l_health_0:GetAttribute("maxHealth") or l_l_health_0_Attribute_0
-							l_v54_0 = v9:Create(l_health_1, v25, {
-								Position = UDim2.new(-(-(l_health_0.Value / currentMaxHealth) + 1), 0, 0.28, 0)
+						elseif healthValue.Value > 0 and displayPlayer:FindFirstChild("hallucinations") then
+							local hallucinations = displayPlayer.hallucinations;
+							local initialFrameBusy = false;
+							local initialStaticFrame = 1;
+							local currentMaxHealth = healthValue:GetAttribute("maxHealth") or maxHealthAttribute
+							healthBarTween = tweenService:Create(healthFill, healthTweenInfo, {
+								Position = UDim2.new(-(-(healthValue.Value / currentMaxHealth) + 1), 0, 0.28, 0)
 							});
-							l_number_0.Text = tostring(math.ceil(l_health_0.Value));
-							if l_escaped_0 then l_escaped_0.Enabled = false; end
-							l_temporalHealth_0.Visible = false;
-							l_healthbar_0.static.Visible = true;
-							l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 4);
-							l_health_1.TileSize = UDim2.new(2, 0, 10, 0);
+							number.Text = tostring(math.ceil(healthValue.Value));
+							if escapedGradient then escapedGradient.Enabled = false; end
+							temporalHealth.Visible = false;
+							healthbar.static.Visible = true;
+							icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 4);
+							healthFill.TileSize = UDim2.new(2, 0, 10, 0);
 							do
-								local l_v145_0, l_v146_0 = v145, v146;
-								if l_v60_0 == nil then
-									local v149 = nil;
-									l_health_1.ImageColor3 = Color3.fromRGB(255, 0, 0);
-									l_stroke_1.Color = Color3.fromRGB(0, 0, 0);
+								local frameBusy, staticFrame = initialFrameBusy, initialStaticFrame;
+								-- the static animation runs until the "hallucinations" child is destroyed
+								if hallucinationsSteppedConnection == nil then
+									local initialDestroyingConnection = nil;
+									healthFill.ImageColor3 = Color3.fromRGB(255, 0, 0);
+									numberStroke.Color = Color3.fromRGB(0, 0, 0);
 									do
-										local l_v149_0 = v149;
-										l_v149_0 = l_hallucinations_0.Destroying:Connect(function()
-											l_v149_0:Disconnect();
-											l_v149_0 = nil;
-											l_v60_0:Disconnect();
-											l_v60_0 = nil;
-											l_health_1.ImageColor3 = Color3.fromRGB(255, 0, 0);
-											l_healthbar_0.static.Visible = false;
-											l_v100_0();
+										local destroyingConnection = initialDestroyingConnection;
+										destroyingConnection = hallucinations.Destroying:Connect(function()
+											destroyingConnection:Disconnect();
+											destroyingConnection = nil;
+											hallucinationsSteppedConnection:Disconnect();
+											hallucinationsSteppedConnection = nil;
+											healthFill.ImageColor3 = Color3.fromRGB(255, 0, 0);
+											healthbar.static.Visible = false;
+											updateHealthbar();
 										end);
-										l_v60_0 = v8.Stepped:Connect(function()
-											if l_v145_0 == false then
-												l_v145_0 = true;
-												if l_v146_0 + 1 <= #v23 then
-													l_v146_0 = l_v146_0 + 1;
+										hallucinationsSteppedConnection = runService.Stepped:Connect(function()
+											if frameBusy == false then
+												frameBusy = true;
+												if staticFrame + 1 <= #staticTextures then
+													staticFrame = staticFrame + 1;
 												else
-													l_v146_0 = 1;
+													staticFrame = 1;
 												end;
-												l_healthbar_0.static.Image = v23[l_v146_0];
-												l_health_1.Image = v23[l_v146_0];
+												healthbar.static.Image = staticTextures[staticFrame];
+												healthFill.Image = staticTextures[staticFrame];
 												task.wait(0.05);
-												l_v145_0 = false;
+												frameBusy = false;
 											end;
 										end);
 									end;
 								end;
 							end;
-						elseif l_health_0.Value > 0 and v33:FindFirstChild("shieldHealth") then
-							local l_shieldHealth_0 = v33.shieldHealth;
-							l_v54_0 = v9:Create(l_health_1, v25, {
-								Position = UDim2.new(-(-(l_shieldHealth_0.Value / 30) + 1), 0, 0.28, 0)
+						elseif healthValue.Value > 0 and displayPlayer:FindFirstChild("shieldHealth") then
+							local shieldHealth = displayPlayer.shieldHealth;
+							healthBarTween = tweenService:Create(healthFill, healthTweenInfo, {
+								Position = UDim2.new(-(-(shieldHealth.Value / 30) + 1), 0, 0.28, 0)
 							});
-							l_v54_0:Play();
-							l_username_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-							l_number_0.Text = tostring(math.ceil(l_shieldHealth_0.Value));
-							l_number_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-							l_number_0.stroke.Color = Color3.fromRGB(0, 40, 60);
-							if l_escaped_0 then l_escaped_0.Enabled = false; end
-							l_temporalHealth_0.Visible = false;
-							l_health_1.ImageColor3 = Color3.fromRGB(255, 255, 255);
-							l_health_1.TileSize = UDim2.new(1, 0, 1, 0);
-							if l_health_1.Image ~= v14.requestAsset("healthbarTextures", "shieldTexture") then
-								l_health_1.Image = v14.requestAsset("healthbarTextures", "shieldTexture");
+							healthBarTween:Play();
+							username.TextColor3 = Color3.fromRGB(255, 255, 255);
+							number.Text = tostring(math.ceil(shieldHealth.Value));
+							number.TextColor3 = Color3.fromRGB(255, 255, 255);
+							number.stroke.Color = Color3.fromRGB(0, 40, 60);
+							if escapedGradient then escapedGradient.Enabled = false; end
+							temporalHealth.Visible = false;
+							healthFill.ImageColor3 = Color3.fromRGB(255, 255, 255);
+							healthFill.TileSize = UDim2.new(1, 0, 1, 0);
+							if healthFill.Image ~= dataStorage.requestAsset("healthbarTextures", "shieldTexture") then
+								healthFill.Image = dataStorage.requestAsset("healthbarTextures", "shieldTexture");
 							end;
-						elseif l_health_0.Value <= 0 and l_blood_0.Value > 0 then
-							l_v54_0 = v9:Create(l_health_1, v25, {
-								Position = UDim2.new(-(-(l_blood_0.Value / 300) + 1), 0, 0.28, 0)
+						elseif healthValue.Value <= 0 and bloodValue.Value > 0 then
+							-- downed: the bar shows the blood value (out of 300)
+							healthBarTween = tweenService:Create(healthFill, healthTweenInfo, {
+								Position = UDim2.new(-(-(bloodValue.Value / 300) + 1), 0, 0.28, 0)
 							});
-							for _, v153 in pairs(v3:GetDescendants()) do
-								if v153.Parent == l_background_0 and v153.ClassName == "Frame" and v153.Visible == true then
-									for _, v155 in pairs(v153:GetChildren()) do
-										v155.ImageColor3 = Color3.fromRGB(200, 0, 0);
+							for _, descendant in pairs(healthbarsHud:GetDescendants()) do
+								if descendant.Parent == background and descendant.ClassName == "Frame" and descendant.Visible == true then
+									for _, stainImage in pairs(descendant:GetChildren()) do
+										stainImage.ImageColor3 = Color3.fromRGB(200, 0, 0);
 									end;
 								end;
 							end;
-							local asset = v14.requestAsset("characterIcons", v39, 4)
+							local asset = dataStorage.requestAsset("characterIcons", characterName, 4)
 							if typeof(asset) == "string" then
-								l_icon_0.Image = "rbxassetid://" .. asset
+								icon.Image = "rbxassetid://" .. asset
 							end
-							if l_escaped_0 then l_escaped_0.Enabled = false; end
-							l_abilities_0.Visible = false;
-							l_first_0.Enabled = false;
-							l_second_0.Enabled = true;
-							l_number_0.Text = tostring(math.ceil(l_blood_0.Value));
-							l_stroke_1.Color = Color3.fromRGB(0, 0, 0);
-							l_stroke_0.Color = Color3.fromRGB(85, 0, 0);
-							l_username_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-							l_health_1.ImageColor3 = Color3.fromRGB(255, 100, 100);
-							l_bar_0.ImageColor3 = Color3.fromRGB(0, 0, 0);
-							l_health_1.TileSize = UDim2.new(0.6, 0, 1, 0);
-							if v33:FindFirstChild("beingCamped") and l_v64_0 ~= true then
-								l_v64_0 = true;
-								l_number_0.TextColor3 = Color3.fromRGB(255, 255, 255);
-								l_background_0.ImageColor3 = Color3.fromRGB(0, 0, 0);
-							elseif v33:FindFirstChild("beingCamped") == nil and l_v64_0 ~= false then
-								l_v64_0 = false;
-								l_number_0.TextColor3 = Color3.fromRGB(255, 110, 110);
-								l_background_0.ImageColor3 = Color3.fromRGB(70, 0, 0);
+							if escapedGradient then escapedGradient.Enabled = false; end
+							abilities.Visible = false;
+							firstGradient.Enabled = false;
+							secondGradient.Enabled = true;
+							number.Text = tostring(math.ceil(bloodValue.Value));
+							numberStroke.Color = Color3.fromRGB(0, 0, 0);
+							usernameStroke.Color = Color3.fromRGB(85, 0, 0);
+							username.TextColor3 = Color3.fromRGB(255, 255, 255);
+							healthFill.ImageColor3 = Color3.fromRGB(255, 100, 100);
+							bar.ImageColor3 = Color3.fromRGB(0, 0, 0);
+							healthFill.TileSize = UDim2.new(0.6, 0, 1, 0);
+							-- being camped while downed: the bar turns black / the number white
+							if displayPlayer:FindFirstChild("beingCamped") and campingState ~= true then
+								campingState = true;
+								number.TextColor3 = Color3.fromRGB(255, 255, 255);
+								background.ImageColor3 = Color3.fromRGB(0, 0, 0);
+							elseif displayPlayer:FindFirstChild("beingCamped") == nil and campingState ~= false then
+								campingState = false;
+								number.TextColor3 = Color3.fromRGB(255, 110, 110);
+								background.ImageColor3 = Color3.fromRGB(70, 0, 0);
 							end;
-							if l_v45_0[2] - l_blood_0.Value >= 10 and l_blood_0.Value > 0 then
-								v15.shakeHealthbar(l_healthbar_0, 5, 15, 7);
+							if previousHealth[2] - bloodValue.Value >= 10 and bloodValue.Value > 0 then
+								shortcutsSubmodule.shakeHealthbar(healthbar, 5, 15, 7);
 							end;
-							if l_blood_0.Value <= 100 then
-								l_number_0.TextColor3 = Color3.fromRGB(255, 0, 0);
-								l_stroke_1.Color = Color3.fromRGB(100, 0, 0);
-								if l_v63_0 == false then
-									v15.shakeHealthbar(l_healthbar_0, "infinite", 1.5, 1);
-									l_v63_0 = true;
+							if bloodValue.Value <= 100 then
+								number.TextColor3 = Color3.fromRGB(255, 0, 0);
+								numberStroke.Color = Color3.fromRGB(100, 0, 0);
+								if lowBloodShaken == false then
+									shortcutsSubmodule.shakeHealthbar(healthbar, "infinite", 1.5, 1);
+									lowBloodShaken = true;
 								end;
 							end;
-							l_v45_0 = {
-								l_blood_0, 
-								l_blood_0.Value
+							previousHealth = {
+								bloodValue,
+								bloodValue.Value
 							};
-							if l_healthbar_0:FindFirstChild("downedEffect") == nil and l_healthbar_0.Parent ~= nil then
-								local v156 = l_effect_0:Clone();
-								v156.Name = "downedEffect";
-								v156.Size = l_bar_0.Size;
-								v156.Visible = true;
-								v156.Parent = l_healthbar_0;
-								l_v67_0 = v9:Create(v156, v26, {
-									ImageTransparency = 1, 
-									Position = UDim2.new(0.072, 0, -0.028, 0), 
+							-- short red flash over the bar when the player goes down
+							if healthbar:FindFirstChild("downedEffect") == nil and healthbar.Parent ~= nil then
+								local downedEffect = effectTemplate:Clone();
+								downedEffect.Name = "downedEffect";
+								downedEffect.Size = bar.Size;
+								downedEffect.Visible = true;
+								downedEffect.Parent = healthbar;
+								downedEffectTween = tweenService:Create(downedEffect, downedEffectTweenInfo, {
+									ImageTransparency = 1,
+									Position = UDim2.new(0.072, 0, -0.028, 0),
 									Size = UDim2.new(0.98, 0, 1.195, 0)
 								});
-								l_v67_0:Play();
-								v6:AddItem(v156, 0.5);
+								downedEffectTween:Play();
+								debrisService:AddItem(downedEffect, 0.5);
 							end;
-							if l_health_1.Image ~= v14.requestAsset("healthbarTextures", "bloodTexture") then
-								l_health_1.Image = v14.requestAsset("healthbarTextures", "bloodTexture");
-								if l_healthbar_0:GetAttribute("shaking") == true then
-									l_healthbar_0:SetAttribute("cancelShake", true);
+							if healthFill.Image ~= dataStorage.requestAsset("healthbarTextures", "bloodTexture") then
+								healthFill.Image = dataStorage.requestAsset("healthbarTextures", "bloodTexture");
+								if healthbar:GetAttribute("shaking") == true then
+									healthbar:SetAttribute("cancelShake", true);
 								end;
-								v15.shakeHealthbar(l_healthbar_0, 5, 15, 7);
+								shortcutsSubmodule.shakeHealthbar(healthbar, 5, 15, 7);
 							end;
 						end;
-						if l_v54_0 ~= nil then
-							l_v54_0:Play();
+						if healthBarTween ~= nil then
+							healthBarTween:Play();
 						end;
 					end;
-					l_v100_0();
-					l_v50_0 = l_health_0:GetPropertyChangedSignal("Value"):Connect(function()
-						if l_health_0.Value <= 0 and l_blood_0.Value <= 0 then
-							l_v100_0(true);
+					updateHealthbar();
+					healthChangedConnection = healthValue:GetPropertyChangedSignal("Value"):Connect(function()
+						if healthValue.Value <= 0 and bloodValue.Value <= 0 then
+							updateHealthbar(true);
 							return;
 						else
-							l_v100_0();
+							updateHealthbar();
 							return;
 						end;
 					end);
-					l_v51_0 = l_chase_0:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
-						if l_chase_0.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
-							l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 4);
+					-- chased (green): hurt icon; not chased (red): normal icon
+					chaseColorChangedConnection = chase:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+						if chase.BackgroundColor3 == Color3.fromRGB(0, 255, 0) then
+							icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 4);
 							return;
 						else
-							if l_chase_0.BackgroundColor3 == Color3.fromRGB(255, 0, 0) then
-								l_icon_0.Image = "rbxassetid://" .. v14.requestAsset("characterIcons", v39, 1);
+							if chase.BackgroundColor3 == Color3.fromRGB(255, 0, 0) then
+								icon.Image = "rbxassetid://" .. dataStorage.requestAsset("characterIcons", characterName, 1);
 							end;
 							return;
 						end;
 					end);
-					l_v52_0 = l_health_0:GetAttributeChangedSignal("temporalHealth"):Connect(function()
-						if l_health_0.Value <= 0 and l_blood_0.Value <= 0 then
-							l_v100_0(true);
+					temporalHealthChangedConnection = healthValue:GetAttributeChangedSignal("temporalHealth"):Connect(function()
+						if healthValue.Value <= 0 and bloodValue.Value <= 0 then
+							updateHealthbar(true);
 							return;
 						else
-							l_v100_0();
+							updateHealthbar();
 							return;
 						end;
 					end);
-					l_v53_0 = l_blood_0:GetPropertyChangedSignal("Value"):Connect(function()
-						if l_health_0.Value <= 0 and l_blood_0.Value <= 0 then
-							l_v100_0(true);
+					bloodChangedConnection = bloodValue:GetPropertyChangedSignal("Value"):Connect(function()
+						if healthValue.Value <= 0 and bloodValue.Value <= 0 then
+							updateHealthbar(true);
 							return;
 						else
-							l_v100_0();
+							updateHealthbar();
 							return;
 						end;
 					end);
-					l_v58_0 = v33.ChildAdded:Connect(function(v157)
-						if v157.Name == "grabbed" and l_list_0.Visible == true then
-							v4.grabWarn:Play();
+					grabbedAddedConnection = displayPlayer.ChildAdded:Connect(function(child)
+						if child.Name == "grabbed" and healthbarList.Visible == true then
+							regularSoundEffects.grabWarn:Play();
 						end;
 					end);
-					l_v55_0 = v33.ChildAdded:Connect(function(v158)
-						if v158.Name == "shieldHealth" then
-							l_v100_0();
-							local v159 = nil;
-							local v160 = nil;
+					shieldAddedConnection = displayPlayer.ChildAdded:Connect(function(child)
+						if child.Name == "shieldHealth" then
+							updateHealthbar();
+							local initialDestroyingConnection = nil;
+							local initialValueChangedConnection = nil;
 							do
-								local l_v159_0, l_v160_0 = v159, v160;
-								l_v159_0 = v158.Destroying:Connect(function()
-									l_v100_0();
-									v15.disconnectStuff({
-										l_v159_0, 
-										l_v160_0
+								local destroyingConnection, valueChangedConnection = initialDestroyingConnection, initialValueChangedConnection;
+								destroyingConnection = child.Destroying:Connect(function()
+									updateHealthbar();
+									shortcutsSubmodule.disconnectStuff({
+										destroyingConnection,
+										valueChangedConnection
 									});
 								end);
-								l_v160_0 = v158:GetPropertyChangedSignal("Value"):Connect(l_v100_0);
+								valueChangedConnection = child:GetPropertyChangedSignal("Value"):Connect(updateHealthbar);
 							end;
 						end;
 					end);
-					l_v56_0 = v10:GetInstanceAddedSignal("bleeding"):Connect(function(v163)
-						if v163 == v36 then
-							l_v100_0();
-							if v163 == v5 then
-								if l_v72_0 ~= nil then
-									l_v72_0:Cancel();
-									l_v72_0 = nil;
+					bleedingAddedConnection = collectionService:GetInstanceAddedSignal("bleeding"):Connect(function(addedInstance)
+						if addedInstance == characterModel then
+							updateHealthbar();
+							-- the local player bleeding: desaturated red screen + bleeding border image
+							if addedInstance == character then
+								if bleedingColorTween ~= nil then
+									bleedingColorTween:Cancel();
+									bleedingColorTween = nil;
 								end;
-								l_v72_0 = v9:Create(v22, v31, {
-									Saturation = -0.5, 
+								bleedingColorTween = tweenService:Create(colorCorrection, bleedingTweenInfo, {
+									Saturation = -0.5,
 									TintColor = Color3.fromRGB(255, 100, 100)
 								});
-								l_v72_0:Play();
-								v20.createImage("bleedingBorder", "rbxassetid://15629026059", Color3.fromRGB(85, 0, 0), 0, true);
+								bleedingColorTween:Play();
+								clientScreenEffects.createImage("bleedingBorder", "rbxassetid://15629026059", Color3.fromRGB(85, 0, 0), 0, true);
 							end;
-							local v164 = nil;
+							local initialRemovedConnection = nil;
 							do
-								local l_v164_0 = v164;
-								l_v164_0 = v10:GetInstanceRemovedSignal("bleeding"):Connect(function(v166)
-									if v166 == v36 then
-										l_v164_0:Disconnect();
-										l_v164_0 = nil;
-										if v163 == v5 then
-											local v167 = v21.findCurrentMap();
-											local v168 = nil;
-											l_v72_0:Cancel();
-											l_v72_0 = nil;
-											v21.requestEnviroment(v167);
-											v168 = {
-												v22.Saturation, 
-												v22.TintColor
+								local removedConnection = initialRemovedConnection;
+								removedConnection = collectionService:GetInstanceRemovedSignal("bleeding"):Connect(function(removedInstance)
+									if removedInstance == characterModel then
+										removedConnection:Disconnect();
+										removedConnection = nil;
+										if addedInstance == character then
+											local currentMap = enviroment.findCurrentMap();
+											local savedColor = nil;
+											bleedingColorTween:Cancel();
+											bleedingColorTween = nil;
+											enviroment.requestEnviroment(currentMap);
+											savedColor = {
+												colorCorrection.Saturation,
+												colorCorrection.TintColor
 											};
-											v22.Saturation = -0.5;
-											v22.TintColor = Color3.fromRGB(255, 100, 100);
-											l_v72_0 = v9:Create(v22, v31, {
-												Saturation = v168[1], 
-												TintColor = v168[2]
+											colorCorrection.Saturation = -0.5;
+											colorCorrection.TintColor = Color3.fromRGB(255, 100, 100);
+											bleedingColorTween = tweenService:Create(colorCorrection, bleedingTweenInfo, {
+												Saturation = savedColor[1],
+												TintColor = savedColor[2]
 											});
-											l_v72_0:Play();
-											v20.removeImage("bleedingBorder");
+											bleedingColorTween:Play();
+											clientScreenEffects.removeImage("bleedingBorder");
 										end;
-										l_v100_0();
+										updateHealthbar();
 									end;
 								end);
 							end;
 						end;
 					end);
-					l_v57_0 = v36.ChildAdded:Connect(function(v169)
-						if v169.Name == "healTag" then
-							l_v100_0();
-							local v170 = nil;
+					healTagAddedConnection = characterModel.ChildAdded:Connect(function(child)
+						if child.Name == "healTag" then
+							updateHealthbar();
+							local initialDestroyingConnection = nil;
 							do
-								local l_v170_0 = v170;
-								l_v170_0 = v169.Destroying:Connect(function()
-									v15.disconnectStuff({
-										l_v170_0
+								local destroyingConnection = initialDestroyingConnection;
+								destroyingConnection = child.Destroying:Connect(function()
+									shortcutsSubmodule.disconnectStuff({
+										destroyingConnection
 									});
-									l_v100_0();
+									updateHealthbar();
 								end);
 							end;
 						end;
 					end);
-					l_v59_0 = v33.ChildAdded:Connect(function(v172)
-						if v172.Name == "beingCamped" then
-							l_v100_0();
-							local v173 = nil;
+					beingCampedAddedConnection = displayPlayer.ChildAdded:Connect(function(child)
+						if child.Name == "beingCamped" then
+							updateHealthbar();
+							local initialDestroyingConnection = nil;
 							do
-								local l_v173_0 = v173;
-								l_v173_0 = v172.Destroying:Connect(function()
-									v15.disconnectStuff({
-										l_v173_0
+								local destroyingConnection = initialDestroyingConnection;
+								destroyingConnection = child.Destroying:Connect(function()
+									shortcutsSubmodule.disconnectStuff({
+										destroyingConnection
 									});
-									l_v100_0();
+									updateHealthbar();
 								end);
 							end;
 						end;
 					end);
-					l_v61_0 = v10:GetInstanceAddedSignal("exe"):Connect(function(v175)
-						if v175 == v36 then
-							v15.disconnectStuff({
-								l_v61_0
+					exeTagAddedConnection = collectionService:GetInstanceAddedSignal("exe"):Connect(function(instance)
+						if instance == characterModel then
+							shortcutsSubmodule.disconnectStuff({
+								exeTagAddedConnection
 							});
-							l_v100_0();
-							if v36 == v5 then
-								for _, v177 in pairs(v3.list:GetChildren()) do
-									if v177.ClassName == "Frame" then
-										v177.healthbar.abilities.Visible = false;
+							updateHealthbar();
+							if characterModel == character then
+								for _, listFrame in pairs(healthbarsHud.list:GetChildren()) do
+									if listFrame.ClassName == "Frame" then
+										listFrame.healthbar.abilities.Visible = false;
 									end;
 								end;
 							end;
 						end;
 					end);
-					l_v62_0 = v33.ChildAdded:Connect(function(v178)
-						if v178.Name == "escaped" then
-							v15.disconnectStuff({
-								l_v50_0, 
-								l_v51_0, 
-								l_v52_0, 
-								l_v53_0, 
-								l_v55_0, 
-								l_v56_0, 
-								l_v57_0, 
-								l_v58_0, 
-								l_v61_0, 
-								l_v59_0, 
-								l_v60_0, 
-								l_v62_0, 
+					escapedAddedConnection = displayPlayer.ChildAdded:Connect(function(child)
+						if child.Name == "escaped" then
+							shortcutsSubmodule.disconnectStuff({
+								healthChangedConnection,
+								chaseColorChangedConnection,
+								temporalHealthChangedConnection,
+								bloodChangedConnection,
+								shieldAddedConnection,
+								bleedingAddedConnection,
+								healTagAddedConnection,
+								grabbedAddedConnection,
+								exeTagAddedConnection,
+								beingCampedAddedConnection,
+								hallucinationsSteppedConnection,
+								escapedAddedConnection,
 								nil
 							});
-							l_v100_0(true);
+							updateHealthbar(true);
 						end;
 					end);
-					l_v48_0 = v33.Destroying:Connect(function()
-						l_v48_0:Disconnect();
-						l_v48_0 = nil;
-						if v17.Value == true then
-							v47:Destroy();
+					displayPlayerDestroyedConnection = displayPlayer.Destroying:Connect(function()
+						displayPlayerDestroyedConnection:Disconnect();
+						displayPlayerDestroyedConnection = nil;
+						if debugMode.Value == true then
+							playerFrame:Destroy();
 							return;
 						else
-							l_v100_0(true, "deadState");
+							updateHealthbar(true, "deadState");
 							return;
 						end;
 					end);
-					l_v49_0 = v47.Destroying:Connect(function()
-						l_v49_0:Disconnect();
-						l_v49_0 = nil;
-						if l_v48_0 ~= nil then
-							l_v48_0:Disconnect();
-							l_v48_0 = nil;
+					frameDestroyedConnection = playerFrame.Destroying:Connect(function()
+						frameDestroyedConnection:Disconnect();
+						frameDestroyedConnection = nil;
+						if displayPlayerDestroyedConnection ~= nil then
+							displayPlayerDestroyedConnection:Disconnect();
+							displayPlayerDestroyedConnection = nil;
 						end;
-						v15.disconnectStuff({
-							l_v50_0, 
-							l_v51_0, 
-							l_v52_0, 
-							l_v53_0, 
-							l_v55_0, 
-							l_v56_0, 
-							l_v57_0, 
-							l_v58_0, 
-							l_v61_0, 
-							l_v59_0, 
-							l_v60_0, 
-							l_v62_0, 
+						shortcutsSubmodule.disconnectStuff({
+							healthChangedConnection,
+							chaseColorChangedConnection,
+							temporalHealthChangedConnection,
+							bloodChangedConnection,
+							shieldAddedConnection,
+							bleedingAddedConnection,
+							healTagAddedConnection,
+							grabbedAddedConnection,
+							exeTagAddedConnection,
+							beingCampedAddedConnection,
+							hallucinationsSteppedConnection,
+							escapedAddedConnection,
 							nil
 						});
 					end);
@@ -925,7 +1025,7 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 		end;
 	end;
 
-	v0.createEvasionBarForExistingHealthbar = function(healthbarFrame)
+	function healthbarShortcuts.createEvasionBarForExistingHealthbar(healthbarFrame)
 		if not healthbarFrame or not healthbarFrame:IsA("Frame") then return end
 		if healthbarFrame:FindFirstChild("evasionBar") then return end
 
@@ -939,14 +1039,14 @@ v0.setHealthbarVariables = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, _, 
 		local evasionMeter = playerFolder and playerFolder:FindFirstChild("evasionMeter")
 		if not evasionMeter then return end
 
-		local l_bar_0 = healthbarFrame:FindFirstChild("bar")
-		local l_background_0 = healthbarFrame:FindFirstChild("background")
-		local l_health_1 = l_bar_0 and l_bar_0:FindFirstChild("health")
-		local l_number_0 = healthbarFrame:FindFirstChild("number")
-		local l_healthIcon_0 = healthbarFrame:FindFirstChild("healthIcon")
+		local bar = healthbarFrame:FindFirstChild("bar")
+		local background = healthbarFrame:FindFirstChild("background")
+		local healthFill = bar and bar:FindFirstChild("health")
+		local number = healthbarFrame:FindFirstChild("number")
+		local healthIcon = healthbarFrame:FindFirstChild("healthIcon")
 
-		buildEvasionBarUI(evasionMeter, healthbarFrame, l_bar_0, l_background_0, l_health_1, l_number_0, l_healthIcon_0)
+		buildEvasionBarUI(evasionMeter, healthbarFrame, bar, background, healthFill, number, healthIcon)
 	end
 end;
 
-return v0;
+return healthbarShortcuts;

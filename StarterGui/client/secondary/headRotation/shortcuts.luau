@@ -1,15 +1,25 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    HEAD ROTATION · SHORTCUTS  (client side)
 
-local v0 = {}
-v0.setShortcuts = function() --[[ Line: 3 ]] --[[ Name: setShortcuts ]]
-    -- upvalues: v0 (copy)
-    v0.playLookAnimation = function(v1, v2) --[[ Line: 6 ]] --[[ Name: playLookAnimation ]]
-        if v1 ~= nil and not v1.IsPlaying then
-            v1:Play(0.2, nil, 0.5)
-        end
-        for _, v4 in pairs(v2) do
-            v4:Stop(0.2)
-        end
-    end
+    Holds the "play one look animation, stop the others" routine of secondary/headRotation.
+    headRotation/init.luau calls setShortcuts() once and then playLookAnimation from its
+    Stepped loop with the AnimationTracks it created through dataStorage.
+
+    playLookAnimation(animation, others) arguments (from headRotation/init.luau):
+      animation   AnimationTrack?  track to play (0.2 s fade, speed 0.5); nil only stops the others
+      others      table            AnimationTracks stopped with a 0.2 s fade (e.g. { lookAnimations.playLookLeft })
+]]
+local shortcuts = {}
+
+function shortcuts.setShortcuts()
+	function shortcuts.playLookAnimation(animation, others)
+		if animation ~= nil and not animation.IsPlaying then
+			animation:Play(0.2, nil, 0.5)
+		end
+		for _, track in pairs(others) do
+			track:Stop(0.2)
+		end
+	end
 end
-return v0
+
+return shortcuts

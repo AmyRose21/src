@@ -1,6 +1,29 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    MOBILE BUTTONS  (client side)
 
-local v0 = {}
+    Factory for the touch buttons of the mobile HUD. Every button is a clone of
+    hud.abilities.abilitiesScreen.templateButton carrying the given ability icon; its
+    Size / Position come from dataStorage ("mobileButtons", positionName, 1 / 2), except
+    "jumpButton" which copies the default TouchGui jump button. Unless disabled, a press
+    enlarges the icon and a release restores it with two 0.05 s tweens.
+    Required by init.client.luau and by every module that creates a mobile button (downed,
+    revive, playerList, animator/movement, abilities/init and the ability modules).
+
+    createMobileButton(...) arguments (from the callers above):
+      name             string     name given to the cloned frame (e.g. "revive", "grabPunch")
+      iconName         string     ability icon asset name (dataStorage "abilityIcons")
+      positionName     string     layout name ("button3", "reviveButton", ... or "jumpButton")
+      visible          boolean    initial Visible state of the clone
+      parent           Instance   parent of the clone (nil = abilitiesScreen.mobile)
+      returnButton     boolean    true = return the cloned frame, otherwise nothing is returned
+      pressAnimation   boolean    nil / true = connect the press / release tweens, false = skip them
+    getJumpButton() returns PlayerGui.TouchGui.TouchControlFrame.JumpButton (nil without TouchGui).
+
+    changeMobileButton(button, positionName), setMobileButton(name, action) and
+    setAllMobileButtons(folder, action) ("remove" / "hide" / "show") are exported but no
+    client module calls them.
+]]
+local mobileButtons = {}
 
 -- Services
 local TweenService = game:GetService("TweenService")
@@ -12,121 +35,121 @@ local playerGui = LocalPlayer.PlayerGui
 local client = playerGui:FindFirstChild("client")
 local gui = playerGui:FindFirstChild("gui")
 local guiHud = gui:FindFirstChild("hud")
-local abiltiesHud = guiHud:FindFirstChild("abilities")
-local l_abilitiesScreen_0 = abiltiesHud:WaitForChild("abilitiesScreen")
-local l_mobile_0 = l_abilitiesScreen_0:WaitForChild("mobile")
-local l_templateButton_0 = l_abilitiesScreen_0:WaitForChild("templateButton")
+local abilitiesHud = guiHud:FindFirstChild("abilities")
+local abilitiesScreen = abilitiesHud:WaitForChild("abilitiesScreen")
+local mobile = abilitiesScreen:WaitForChild("mobile")
+local templateButton = abilitiesScreen:WaitForChild("templateButton")
 
 -- Modules
 local dataStorage = require(client:WaitForChild("dataStorage"))
 
 -- Internal
-function v0.getJumpButton()
-    local l_TouchGui_0 = playerGui:FindFirstChild("TouchGui")
-    if l_TouchGui_0 ~= nil then
-        return (l_TouchGui_0:WaitForChild("TouchControlFrame"):WaitForChild("JumpButton"))
-    end
+function mobileButtons.getJumpButton()
+	local touchGui = playerGui:FindFirstChild("TouchGui")
+	if touchGui ~= nil then
+		return (touchGui:WaitForChild("TouchControlFrame"):WaitForChild("JumpButton"))
+	end
 
-    return
+	return
 end
 
-function v0.createMobileButton(v9, v10, v11, v12, v13, v14, v15)
-    local v16 = l_templateButton_0:Clone()
-    local l_button_0 = v16:WaitForChild("button")
-    v16.Name = v9
+function mobileButtons.createMobileButton(name, iconName, positionName, visible, parent, returnButton, pressAnimation)
+	local mobileButton = templateButton:Clone()
+	local buttonImage = mobileButton:WaitForChild("button")
+	mobileButton.Name = name
 
-    l_button_0.Image = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", v10)
-    l_button_0.HoverImage = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", v10)
-    l_button_0.PressedImage = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", v10)
+	buttonImage.Image = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", iconName)
+	buttonImage.HoverImage = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", iconName)
+	buttonImage.PressedImage = "rbxassetid://" .. dataStorage.requestAsset("abilityIcons", iconName)
 
-    if v11 ~= "jumpButton" then
-        v16.Size = dataStorage.requestAsset("mobileButtons", v11, 1)
-        v16.Position = dataStorage.requestAsset("mobileButtons", v11, 2)
-    else
-        local v18 = v0.getJumpButton()
-        local l_Size_0 = v18.Size
-        local l_Position_0 = v18.Position
-        v16.Size = l_Size_0
-        v16.Position = l_Position_0
-    end
+	if positionName ~= "jumpButton" then
+		mobileButton.Size = dataStorage.requestAsset("mobileButtons", positionName, 1)
+		mobileButton.Position = dataStorage.requestAsset("mobileButtons", positionName, 2)
+	else
+		local jumpButton = mobileButtons.getJumpButton()
+		local jumpButtonSize = jumpButton.Size
+		local jumpButtonPosition = jumpButton.Position
+		mobileButton.Size = jumpButtonSize
+		mobileButton.Position = jumpButtonPosition
+	end
 
-    v16.Visible = v12
+	mobileButton.Visible = visible
 
-    if v13 == nil then
-        v16.Parent = l_mobile_0
-    else
-        v16.Parent = v13
-    end
+	if parent == nil then
+		mobileButton.Parent = mobile
+	else
+		mobileButton.Parent = parent
+	end
 
-    if v15 ~= false then
-        local l_Size_1 = l_button_0.Size
-        local l_Position_1 = l_button_0.Position
-        local v23 = TweenInfo.new(0.05, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-        local v24 = TweenService:Create(l_button_0, v23, {
-            Size = UDim2.new(1.2, 0, 1.2, 0)
-        })
-        local v25 = TweenService:Create(l_button_0, v23, {
-            Size = l_Size_1
-        })
-        local v26 = TweenService:Create(l_button_0, v23, {
-            Position = UDim2.new(-0.1, 0, -0.1, 0)
-        })
-        local v27 = TweenService:Create(l_button_0, v23, {
-            Position = l_Position_1
-        })
-        local v28 = nil
-        local v29 = nil
-        v28 = l_button_0.MouseButton1Down:Connect(function()
-            v25:Cancel()
-            v27:Cancel()
-            l_button_0.Size = l_Size_1
-            l_button_0.Position = l_Position_1
-            v24:Play()
-            v26:Play()
-        end)
-        v29 = l_button_0.MouseButton1Up:Connect(function()
-            v24:Cancel()
-            v26:Cancel()
-            v25:Play()
-            v27:Play()
-        end)
-    end
-    if v14 == true then
-        return v16
-    else
-        return
-    end
+	if pressAnimation ~= false then
+		local imageSize = buttonImage.Size
+		local imagePosition = buttonImage.Position
+		local tweenInfo = TweenInfo.new(0.05, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+		local enlargeTween = TweenService:Create(buttonImage, tweenInfo, {
+			Size = UDim2.new(1.2, 0, 1.2, 0)
+		})
+		local restoreSizeTween = TweenService:Create(buttonImage, tweenInfo, {
+			Size = imageSize
+		})
+		local shiftTween = TweenService:Create(buttonImage, tweenInfo, {
+			Position = UDim2.new(-0.1, 0, -0.1, 0)
+		})
+		local restorePositionTween = TweenService:Create(buttonImage, tweenInfo, {
+			Position = imagePosition
+		})
+		local mouseDownConnection = nil
+		local mouseUpConnection = nil
+		mouseDownConnection = buttonImage.MouseButton1Down:Connect(function()
+			restoreSizeTween:Cancel()
+			restorePositionTween:Cancel()
+			buttonImage.Size = imageSize
+			buttonImage.Position = imagePosition
+			enlargeTween:Play()
+			shiftTween:Play()
+		end)
+		mouseUpConnection = buttonImage.MouseButton1Up:Connect(function()
+			enlargeTween:Cancel()
+			shiftTween:Cancel()
+			restoreSizeTween:Play()
+			restorePositionTween:Play()
+		end)
+	end
+	if returnButton == true then
+		return mobileButton
+	else
+		return
+	end
 end
 
-function v0.changeMobileButton(v30, v31)
-    v30.Size = dataStorage.requestAsset("mobileButtons", v31, 1)
-    v30.Position = dataStorage.requestAsset("mobileButtons", v31, 2)
+function mobileButtons.changeMobileButton(button, positionName)
+	button.Size = dataStorage.requestAsset("mobileButtons", positionName, 1)
+	button.Position = dataStorage.requestAsset("mobileButtons", positionName, 2)
 end
 
-function v0.setMobileButton(v32, v33)
-    if l_mobile_0:FindFirstChild(v32) then
-        if v33 == "remove" then
-            l_mobile_0[v32]:Destroy()
-            return
-        elseif v33 == "hide" then
-            l_mobile_0[v32].Visible = false
-            return
-        elseif v33 == "show" then
-            l_mobile_0[v32].Visible = true
-        end
-    end
+function mobileButtons.setMobileButton(name, action)
+	if mobile:FindFirstChild(name) then
+		if action == "remove" then
+			mobile[name]:Destroy()
+			return
+		elseif action == "hide" then
+			mobile[name].Visible = false
+			return
+		elseif action == "show" then
+			mobile[name].Visible = true
+		end
+	end
 end
 
-function v0.setAllMobileButtons(v34, v35)
-    for _, v37 in pairs(v34:GetChildren()) do
-        if v35 == "remove" then
-            v37:Destroy()
-        elseif v35 == "hide" then
-            v37.Visible = false
-        elseif v35 == "show" then
-            v37.Visible = true
-        end
-    end
+function mobileButtons.setAllMobileButtons(folder, action)
+	for _, button in pairs(folder:GetChildren()) do
+		if action == "remove" then
+			button:Destroy()
+		elseif action == "hide" then
+			button.Visible = false
+		elseif action == "show" then
+			button.Visible = true
+		end
+	end
 end
 
-return v0
+return mobileButtons

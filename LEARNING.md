@@ -1817,3 +1817,32 @@
   names are exactly what a rewrite changes. Fixed in equivalence.py (locals → `_`).
 - Always re-verify agent output in the main harness before reporting: 15/15 files confirmed
   EQUIVALENT + TWIN PASS by the main session, not just by the agent's own runs.
+
+## SESSION 66 — S66 (2026-12-30): Block 1 part 2 (22 files) + the harness rebuilt from scratch
+
+**What went right**
+- Four parallel agents on disjoint file sets with one guide (REWRITE_GUIDE.md) + a rename-agnostic static checker;
+  every file compiled, no `vN` left; 10 files STRICT-identical, 12 differ only by the allowed function form.
+- The twin harness was rebuilt (mock, schema, methods, world, units, build.py, twin.sh) and proved itself:
+  root_downed TWIN PASS and a swapped-attribute mutation is caught.
+
+**Errors and lessons (cost real time)**
+1. Two long Write calls degenerated at the end (broken expressions, repeated lines) — the S58 lesson again.
+   Lesson: never write a >400-line mock/schema in one Write; split core / schema / methods / world and compile
+   after each file.
+2. The Luau CLI freezes `_G` and `shared` is nil: globals cannot be installed. Lesson: generate each module with
+   `local game, workspace, ... = __g.game, ...` taken from the mock (list in globals.txt); `require` paths must
+   have no `.luau` extension and stay below the CWD; `loadstring` chunks are invisible to `--coverage`.
+3. A nil-default property written as `X = nil` in a Lua table literal does not exist (the mock then rejects it).
+   Lesson: use a NIL sentinel for "property exists, default nil" (43 such props in the schema).
+4. Instance metamethods recursed when internal fields (`_props`, `_parent`) were read through `__index`.
+   Lesson: internal fields must be raw (keys starting with `_` go through rawset/rawget only).
+5. Same method name on a service and on instances (`CollectionService:HasTag(inst, tag)` vs `inst:HasTag(tag)`)
+   dispatched into itself -> stack overflow. Lesson: dispatch on `isInstance(self)`.
+6. A mutable default in the world (every HUD container created with Visible = true) made `Visible = true` a no-op,
+   so the game's show/hide handlers never ran. Lesson: mock worlds must reproduce the INITIAL state of every
+   value a handler keys on (the S63 lesson, applied to the harness).
+7. Tooling bugs found by agents: the tokenizer lacked the `..` operator; the analyzer diff compared file paths.
+   Lesson: agents using a tool will find its bugs — read their reports for tooling notes, not just results.
+8. The step budget ran out before all twin units were built. Lesson: build the twin units for the biggest files
+   FIRST (clientReplication/shortcuts 2.7k lines), not the smallest; and say plainly which files are static-only.

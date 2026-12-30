@@ -1,20 +1,33 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    TEXTS · TIMER SHORTCUTS  (client side)
 
-local v0 = {}
-v0.setShortcuts = function(v1, v2, v3, v4, v5) --[[ Line: 3 ]] --[[ Name: setShortcuts ]]
-    -- upvalues: v0 (copy)
-    v0.resetTimer = function() --[[ Line: 6 ]] --[[ Name: resetTimer ]]
-        -- upvalues: v1 (copy), v2 (copy), v5 (copy), v3 (copy), v4 (copy)
-        v1.Position = v2
-        v5.exitTimerTween:Cancel()
-        v5.exitTimerIconTween:Cancel()
-        v5.exitTimericonTweenB:Cancel()
-        v5.dullRingTimerTween:Cancel()
-        v5.dullRingTimerIconTween:Cancel()
-        v5.dullTimericonTweenB:Cancel()
-        v3.TextColor3 = Color3.fromRGB(255, 255, 255)
-        v4.shadow.ImageColor3 = Color3.fromRGB(255, 255, 255)
-        v4.tick.shadow.ImageColor3 = Color3.fromRGB(255, 255, 255)
-    end
+    Holds the "reset the exit timer" routine of secondary/texts. texts/init.luau calls
+    setShortcuts once with the timer counter parts and the tween table it builds, and then
+    calls resetTimer whenever the exit or a dull ring appears / disappears.
+
+    setShortcuts(...) arguments (from texts/init.luau):
+      counter          TextLabel     hud.timer.counter (its Position is restored)
+      counterPosition  UDim2         counter.Position when setShortcuts ran
+      counterShadow    TextLabel     hud.timer.counter.shadow (text colour reset to white)
+      timerIcon        ImageLabel    hud.timer.icon (its shadow and the tick shadow are reset to white)
+      tweens           table         { exitTimerTween, exitTimerIconTween, exitTimericonTweenB, dullRingTimerTween,
+                                      dullRingTimerIconTween, dullTimericonTweenB, timerSkipTween } built by texts/init.luau
+]]
+local shortcuts = {}
+
+function shortcuts.setShortcuts(counter, counterPosition, counterShadow, timerIcon, tweens)
+	function shortcuts.resetTimer()
+		counter.Position = counterPosition
+		tweens.exitTimerTween:Cancel()
+		tweens.exitTimerIconTween:Cancel()
+		tweens.exitTimericonTweenB:Cancel()
+		tweens.dullRingTimerTween:Cancel()
+		tweens.dullRingTimerIconTween:Cancel()
+		tweens.dullTimericonTweenB:Cancel()
+		counterShadow.TextColor3 = Color3.fromRGB(255, 255, 255)
+		timerIcon.shadow.ImageColor3 = Color3.fromRGB(255, 255, 255)
+		timerIcon.tick.shadow.ImageColor3 = Color3.fromRGB(255, 255, 255)
+	end
 end
-return v0
+
+return shortcuts

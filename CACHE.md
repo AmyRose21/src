@@ -4558,3 +4558,64 @@ request; the harness built this session is the safety net for it.
 3. Rewrite those modules, update this table, zip only the changed files + CACHE.md + LEARNING.md.
 4. In-game smoke test recommended before relying on it: one round each with Sonic.exe, Kolossos,
    Tails Doll and Amy (the twin harness covers 7–37% of the framework lines).
+
+## 36. SESSION 66 (2026-12-30) — S66: BLOCK 1 REWRITE, PART 2 (root · healthbars · secondary)
+
+### 36.1 Scope and result
+- Repo fetched (rule 1): HEAD `391cc3f` = S65 installed (33 files byte-identical to the S65 zip). Baseline for this session.
+- 22 decompiled files rewritten in place, 1:1 behaviour, no `vN`/`l_x_N`/`--[[ Line:` left:
+  `StarterGui/client/{downed,revive,continue,mobileButtons}.luau`,
+  `healthbars/{chase,shortcuts,healthbarShortcuts}.luau` (`init.luau` is hand-written, untouched),
+  `secondary/{ladders,panic,reactors,mechanics,objects,playerList}.luau`,
+  `secondary/texts/{init,objectives,shortcuts}.luau`, `secondary/headRotation/{init,shortcuts}.luau`,
+  `secondary/clientReplication/{shortcuts,screenEffects,replication,unreliableReplication}.luau`
+  (`init.luau` hand-written, untouched). Block 1 (35.1) is now complete: 55 files.
+- Block 2 (still decompiled, ~17k lines): kits blaze/cream/eggman/knuckles/metalsonic/rouge/sally/sallytrue/shadow/silver/tails,
+  `animator/*`, `buttons/*`, `indicators/*`, `enviroment/*`, `selection/*`, `default.luau`, `init.client.luau`.
+
+### 36.2 Verification (rule 6) — what was and was NOT done
+- `luau-compile` OK on all 22. `luau-analyze`: no new "Unknown global" (agents, normalized by kind+message).
+- Static equivalence (`scripts/equivalence.py`, rebuilt this session: STRICT = locals numbered per function,
+  LOOSE = locals ignored): EQUIVALENT STRICT directly on 10 files (revive, mobileButtons, ladders, panic, reactors,
+  mechanics, playerList, texts/objectives, replication, unreliableReplication). The other 12 differ only by the
+  allowed `v0.x = function(` -> `function module.x(` form plus deletion of pure dead `local _ = ...` statements
+  (agents' normalized re-check: STRICT after applying the same conversion to the old text; the main session's own
+  `--fn` re-check did not produce output before the step budget ran out — re-run it next session).
+- TWIN RUN (harness rebuilt from scratch in `scripts/harness/`; the S65 harness lived in a lost sandbox):
+  **root_downed TWIN PASS** (385 trace lines, real downed.luau + mobileButtons.luau + dataStorage +
+  animator/shortcuts), deterministic across runs, and a deliberate mutation (two SetAttribute writes swapped)
+  is caught. Units for revive/continue/healthbars/secondary were NOT completed (world building per unit is the
+  bottleneck; the revive unit is blocked on a harness issue: `CollectionService:HasTag(character,"alive")`
+  reads false in the mock although the tag was added). **These 20 files are backed by static checks only —
+  the owner must test them in game before relying on them** (see guide).
+- Harness facts worth keeping: the Luau CLI freezes `_G` (no globals can be installed) -> every generated module
+  declares the Roblox globals as locals taken from the mock (`build.py` + `globals.txt`); CLI `require` needs
+  paths WITHOUT `.luau` and relative to the calling file, never above the CWD; `--coverage` works on generated
+  module files; `__eq` is not supported (datatype `==` cannot be intercepted); `os` is read-only (proxy table).
+- Commands: `scripts/check_static.sh <repo-relative-path>`; `scripts/harness/twin.sh <unit>` (`NEW_SRC=` for a
+  custom tree); units in `scripts/harness/units/` (root_downed, root_revive [WIP]).
+
+### 36.3 Findings preserved (behaviour, not fixed — owner decides)
+- downed/revive/continue: dead code kept (`checkForDownedTargets` in revive, never called); `continue.luau` errors
+  if no character tag matches (`survivorName` nil); mobile `regular.Visible` never set true in downed.
+- healthbars: dead `elseif "doubleChase"` branch; `HasTag("injured")` called with one argument in shortcuts
+  (would error in game); `debris:AddItem(tween, 1)` passes a Tween; `leftHandNudgeTween` always nil.
+- clientReplication/shortcuts (2.7k lines): `setBarrier` calls `barrier:AddTag('Blehhh')` (AddTag is not an
+  Instance method -> errors); `animator.requestHitAnimation/requestPushedAnimation` expect the module but
+  init passes the Animator instance; `replication.luau` calls `setEMPscreen/setEMPeffect/electricHitParticles`
+  which are not defined anywhere; `tweenFlashbangPosition` reads `p8[1].neon` but the server sends `{x,y,z}`.
+- objects.luau: two Destroying-connection variables are undeclared GLOBALS (`l_v37_0`, `l_v83_0`) shared by every
+  spring/ring; renamed to `springDestroyingConnection`/`ringDestroyingConnection` (still globals, same bug).
+  Check `grep -rn "l_v37_0\|l_v83_0"` stays empty in the rest of the repo (no other file reads them).
+- mechanics: prompt `KeyboardKeyCode` set to strings "R"/"ButtonY"; `createImage(..., 0.3)` passes a number
+  where a boolean is expected. playerList: `Enum.UserInputState.Begin == Enum.UserInputState.Begin` always true.
+
+### 36.4 Next steps (resume here)
+1. Owner: install the 22 files (guide `GUIA_INSTALACION_S66.md`), play one round testing downed/revive/continue,
+   healthbars (chase state, cooldown colours), player list, panic, ladders, map mechanics/objects, texts, head
+   rotation, and the replication effects (hits, shields, lasers, turrets). Report anything off.
+2. Finish the twin units (revive, continue, healthbars via the real init.setHealthbars, secondary, clientReplication
+   via init.setClientReplication) and re-run `twin.sh` on all 22; fix the HasTag mock issue first.
+3. Re-run `equivalence.py --fn` on the 12 function-form files to confirm STRICT in the main session.
+4. Cosmetic pass on the 33 S65 files (residual `vN` names) — optional, needs the kit twin units rebuilt.
+5. Block 2 on request, same method.

@@ -37,9 +37,9 @@ function hammerCounter.setHammerCounter(character, cooldowns, accessories, slots
 
 	-- the animation tracks come from init: hammerCounterStart, hammerCounterLoop, hammerCounterHit
 
-	function hammerCounter.hammerCounter(v10) -- v10 = UserInputState of the bound action
+	function hammerCounter.hammerCounter(inputState) -- inputState = UserInputState of the bound action
 		-- input + cooldown check (the hammer attack cooldown is reused for balance)
-		if v10 == Enum.UserInputState.Begin
+		if inputState == Enum.UserInputState.Begin
 			and shortcuts.checkForCooldowns(cooldowns, "amyHammerAttackCooldown") == false
 			and slots.hammerThrow[1]:GetAttribute("active") == false
 			and slots.hammerSpin[1]:GetAttribute("active") == false then

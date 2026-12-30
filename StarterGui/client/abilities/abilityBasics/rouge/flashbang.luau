@@ -1,35 +1,58 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    ROUGE THE BAT · FLASHBANG  (client side)
 
-local v0 = {}
-v0.setFlashbang = function(_, v2, _, v4, v5, v6, v7, v8, v9) --[[ Line: 3 ]] --[[ Name: setFlashbang ]]
-    -- upvalues: v0 (copy)
-    v0.flashbang = function(v10) --[[ Line: 6 ]] --[[ Name: flashbang ]]
-        -- upvalues: v8 (copy), v4 (copy), v9 (copy), v2 (copy), v7 (copy), v5 (copy)
-        if v10 == Enum.UserInputState.Begin and v8.checkForCooldowns(v4, "rougeFlashbangCooldown") == false then
-            local v11 = v8.requestRaycastParams(v9)
-            local v12 = workspace:Raycast(v2.Position, v2.CFrame.LookVector * 5 - Vector3.new(0, 40, 0, 0), v11)
-            if v12 ~= nil then
-                v8.secureLocalCooldowns(v4, "rougeFlashbangCooldown")
-                v7.flashbang:Play(0.1)
-                v5:FireServer("flashbang", v12.Position)
-            end
-        end
-    end
-    v0.cancelFlashbang = function() --[[ Line: 34 ]] --[[ Name: cancelFlashbang ]]
+    Wired by rouge/init.luau. The ability slot's input handler throws a flashbang through
+    the server: a short ray in front of the bat decides where it lands. The module also
+    mirrors the server's "activateFlashbang" / "deactivateFlashbang" messages on the slot's
+    "active" attribute.
 
-    end
-    local v13 = nil
-    v13 = v5.OnClientEvent:Connect(function(v14) --[[ Line: 41 ]]
-		-- upvalues: v6 (copy)
-        if v14 == "activateFlashbang" then
-            v6.flashbang[1]:SetAttribute("active", true)
-            return
-        else
-            if v14 == "deactivateFlashbang" then
-                v6.flashbang[1]:SetAttribute("active", false)
-            end
-            return
-        end
-    end)
+    setFlashbang(...) arguments (from the call in rouge/init.luau):
+      character          Model         the local player's character (not used here)
+      humanoidRootPart   Part          character.HumanoidRootPart (origin of the landing ray)
+      humanoid           Humanoid      character.Humanoid (not used here)
+      cooldowns          Folder        displayPlayers.<player>.cooldowns (local cooldown values)
+      abilitiesRemote    RemoteEvent   remotes.abilities (FireServer "flashbang"; OnClientEvent slot state)
+      slots              table         { flashbang = { regularSlot, mobileSlot } }
+      animations         table         { flashbang = AnimationTrack }
+      shortcuts          module        abilities/shortcuts (checkForCooldowns / requestRaycastParams / secureLocalCooldowns)
+      currentMap         Folder        hud.currentMap (filter for shortcuts.requestRaycastParams)
+]]
+local flashbang = {}
+
+function flashbang.setFlashbang(_, humanoidRootPart, _, cooldowns, abilitiesRemote, slots, animations, shortcuts, currentMap)
+	-- Begin only and outside the cooldown; the grenade lands where a short ray in front
+	-- of the bat hits something
+	function flashbang.flashbang(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and shortcuts.checkForCooldowns(cooldowns, "rougeFlashbangCooldown") == false then
+			local raycastParams = shortcuts.requestRaycastParams(currentMap)
+			local raycastHit = workspace:Raycast(
+				humanoidRootPart.Position,
+				humanoidRootPart.CFrame.LookVector * 5 - Vector3.new(0, 40, 0, 0),
+				raycastParams
+			)
+			if raycastHit ~= nil then
+				shortcuts.secureLocalCooldowns(cooldowns, "rougeFlashbangCooldown")
+				animations.flashbang:Play(0.1)
+				abilitiesRemote:FireServer("flashbang", raycastHit.Position)
+			end
+		end
+	end
+
+	function flashbang.cancelFlashbang() end
+
+	local _slotStateConnection = nil
+	_slotStateConnection = abilitiesRemote.OnClientEvent:Connect(function(message)
+		if message == "activateFlashbang" then
+			slots.flashbang[1]:SetAttribute("active", true)
+			return
+		else
+			if message == "deactivateFlashbang" then
+				slots.flashbang[1]:SetAttribute("active", false)
+			end
+			return
+		end
+	end)
 end
-return v0
+
+return flashbang

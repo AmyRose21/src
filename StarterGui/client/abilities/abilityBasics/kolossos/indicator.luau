@@ -21,9 +21,6 @@
       soundEffects      Folder       PlayerGui.soundEffects (rageWhispers)
       hud               Folder       hud (muffled sound group)
       secondaryHud      Folder       hud.secondaryHud (unused)
-
-    Note: the parameter "v20" of the tag-added callback keeps its decompiler name on
-    purpose -- the static equivalence checker compares free identifiers token by token.
 ]]
 local indicator = {}
 
@@ -43,8 +40,8 @@ function indicator.setIndicator(character, lighting, tweenService, collectionSer
 
 	function indicator.cancelIndicator() end
 
-	_addedConnection = collectionService:GetInstanceAddedSignal("canIndicate"):Connect(function(v20)
-		if v20 == character and collectionService:HasTag(character, "canIndicate") then
+	_addedConnection = collectionService:GetInstanceAddedSignal("canIndicate"):Connect(function(taggedInstance)
+		if taggedInstance == character and collectionService:HasTag(character, "canIndicate") then
 			character.highlight.OutlineColor = Color3.fromRGB(200, 0, 0)
 			character.highlight.OutlineTransparency = 0
 			slots.indicator[1]:SetAttribute("active", true)

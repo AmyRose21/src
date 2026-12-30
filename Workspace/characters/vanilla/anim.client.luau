@@ -1,213 +1,157 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    VANILLA EXE · ANIMATION  (client side)
 
--- Decompiled with Bunni.lol Decompiler
+    Decompiled copy of the classic Roblox R6 "Animate" LocalScript, kept
+    behaviour-identical and only renamed. It drives the vanilla EXE rig
+    (script.Parent, an R6 model with a Torso and a Humanoid): it builds the
+    animation sets (idle, walk, run, jump, fall, climb, sit, tool and emote
+    animations) from the ids below or from child containers of the same name,
+    plays them through the Humanoid, animates the shoulder / hip joints while the
+    rig is dead, getting up, falling down, seated or platform standing, plays
+    the tool animations, and reacts to the chat emotes (/e dance, /e wave ...).
 
-local v_u_parent = script.Parent
-local v_torso = v_u_parent:WaitForChild("Torso")
-local v_u_right_shoulder = v_torso:WaitForChild("Right Shoulder")
-local v_u_left_shoulder = v_torso:WaitForChild("Left Shoulder")
-local v_u_right_hip = v_torso:WaitForChild("Right Hip")
-local v_u_left_hip = v_torso:WaitForChild("Left Hip")
-v_torso:WaitForChild("Neck")
-local v_u_humanoid = v_u_parent:WaitForChild("Humanoid")
-local v_u1 = {}
-local v_u2 = {
+    Runs without parameters. This script exists as two byte-identical copies
+    (keep them identical):
+      Workspace/characters/vanilla/anim.client.luau
+      ReplicatedStorage/dummies/continue/vanillaexe/anim.client.luau
+]]
+local figure = script.Parent
+local torso = figure:WaitForChild("Torso")
+local rightShoulder = torso:WaitForChild("Right Shoulder")
+local leftShoulder = torso:WaitForChild("Left Shoulder")
+local rightHip = torso:WaitForChild("Right Hip")
+local leftHip = torso:WaitForChild("Left Hip")
+torso:WaitForChild("Neck")
+local humanoid = figure:WaitForChild("Humanoid")
+local animTable = {}
+local animNames = {
 	["idle"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=180435571",
-			["weight"] = 9
-		},
-		{
-			["id"] = "http://www.roblox.com/asset/?id=180435792",
-			["weight"] = 1
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=180435571", ["weight"] = 9 },
+		{ ["id"] = "http://www.roblox.com/asset/?id=180435792", ["weight"] = 1 }
 	},
 	["walk"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=180426354",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=180426354", ["weight"] = 10 }
 	},
 	["run"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=252557606",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=252557606", ["weight"] = 10 }
 	},
 	["jump"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=125750702",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=125750702", ["weight"] = 10 }
 	},
 	["fall"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=180436148",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=180436148", ["weight"] = 10 }
 	},
 	["climb"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=180436334",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=180436334", ["weight"] = 10 }
 	},
 	["sit"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=178130996",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=178130996", ["weight"] = 10 }
 	},
 	["toolnone"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182393478",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=182393478", ["weight"] = 10 }
 	},
 	["toolslash"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=129967390",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=129967390", ["weight"] = 10 }
 	},
 	["toollunge"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=129967478",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=129967478", ["weight"] = 10 }
 	},
 	["wave"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=128777973",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=128777973", ["weight"] = 10 }
 	},
 	["point"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=128853357",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=128853357", ["weight"] = 10 }
 	},
 	["dance1"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182435998",
-			["weight"] = 10
-		},
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182491037",
-			["weight"] = 10
-		},
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182491065",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=182435998", ["weight"] = 10 },
+		{ ["id"] = "http://www.roblox.com/asset/?id=182491037", ["weight"] = 10 },
+		{ ["id"] = "http://www.roblox.com/asset/?id=182491065", ["weight"] = 10 }
 	},
 	["dance2"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182436842",
-			["weight"] = 10
-		},
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182491248",
-			["weight"] = 10
-		},
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182491277",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=182436842", ["weight"] = 10 },
+		{ ["id"] = "http://www.roblox.com/asset/?id=182491248", ["weight"] = 10 },
+		{ ["id"] = "http://www.roblox.com/asset/?id=182491277", ["weight"] = 10 }
 	},
 	["dance3"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182436935",
-			["weight"] = 10
-		},
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182491368",
-			["weight"] = 10
-		},
-		{
-			["id"] = "http://www.roblox.com/asset/?id=182491423",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=182436935", ["weight"] = 10 },
+		{ ["id"] = "http://www.roblox.com/asset/?id=182491368", ["weight"] = 10 },
+		{ ["id"] = "http://www.roblox.com/asset/?id=182491423", ["weight"] = 10 }
 	},
 	["laugh"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=129423131",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=129423131", ["weight"] = 10 }
 	},
 	["cheer"] = {
-		{
-			["id"] = "http://www.roblox.com/asset/?id=129423030",
-			["weight"] = 10
-		}
+		{ ["id"] = "http://www.roblox.com/asset/?id=129423030", ["weight"] = 10 }
 	}
 }
-function configureAnimationSet(arg1, arg2)
-	-- upvalues: (copy) v_u1
-	if v_u1[arg1] ~= nil then
-		for _, v1 in pairs(v_u1[arg1].connections) do
-			v1:disconnect()
+
+-- Fills animTable[name]: the Animation children of a child of this script called
+-- `name` (each one optionally with a Weight child, default weight 1), or the
+-- default `fileList` ({ id, weight } entries) when there is none.
+function configureAnimationSet(name, fileList)
+	if animTable[name] ~= nil then
+		for _, connection in pairs(animTable[name].connections) do
+			connection:disconnect()
 		end
 	end
-	v_u1[arg1] = {}
-	v_u1[arg1].count = 0
-	v_u1[arg1].totalWeight = 0
-	v_u1[arg1].connections = {}
-	local v2 = script:FindFirstChild(arg1)
-	if v2 ~= nil then
-		table.insert(v_u1[arg1].connections, v2.ChildAdded:connect(function(_)
-			-- upvalues: (copy) arg1, (copy) arg2
-			configureAnimationSet(arg1, arg2)
+	animTable[name] = {}
+	animTable[name].count = 0
+	animTable[name].totalWeight = 0
+	animTable[name].connections = {}
+	local config = script:FindFirstChild(name)
+	if config ~= nil then
+		-- any change of the container or of one of its animations rebuilds the set
+		table.insert(animTable[name].connections, config.ChildAdded:connect(function(_)
+			configureAnimationSet(name, fileList)
 		end))
-		table.insert(v_u1[arg1].connections, v2.ChildRemoved:connect(function(_)
-			-- upvalues: (copy) arg1, (copy) arg2
-			configureAnimationSet(arg1, arg2)
+		table.insert(animTable[name].connections, config.ChildRemoved:connect(function(_)
+			configureAnimationSet(name, fileList)
 		end))
-		local v3 = 1
-		for _, v4 in pairs(v2:GetChildren()) do
-			if v4:IsA("Animation") then
-				table.insert(v_u1[arg1].connections, v4.Changed:connect(function(_)
-					-- upvalues: (copy) arg1, (copy) arg2
-					configureAnimationSet(arg1, arg2)
+		local idx = 1
+		for _, childPart in pairs(config:GetChildren()) do
+			if childPart:IsA("Animation") then
+				table.insert(animTable[name].connections, childPart.Changed:connect(function(_)
+					configureAnimationSet(name, fileList)
 				end))
-				v_u1[arg1][v3] = {}
-				v_u1[arg1][v3].anim = v4
-				local v_weight = v4:FindFirstChild("Weight")
-				if v_weight == nil then
-					v_u1[arg1][v3].weight = 1
+				animTable[name][idx] = {}
+				animTable[name][idx].anim = childPart
+				local weightObject = childPart:FindFirstChild("Weight")
+				if weightObject == nil then
+					animTable[name][idx].weight = 1
 				else
-					v_u1[arg1][v3].weight = v_weight.Value
+					animTable[name][idx].weight = weightObject.Value
 				end
-				v_u1[arg1].count = v_u1[arg1].count + 1
-				v_u1[arg1].totalWeight = v_u1[arg1].totalWeight + v_u1[arg1][v3].weight
-				v3 = v3 + 1
+				animTable[name].count = animTable[name].count + 1
+				animTable[name].totalWeight = animTable[name].totalWeight + animTable[name][idx].weight
+				idx = idx + 1
 			end
 		end
 	end
-	if v_u1[arg1].count <= 0 then
-		for v5, v6 in pairs(arg2) do
-			v_u1[arg1][v5] = {}
-			v_u1[arg1][v5].anim = Instance.new("Animation")
-			v_u1[arg1][v5].anim.Name = arg1
-			v_u1[arg1][v5].anim.AnimationId = v6.id
-			v_u1[arg1][v5].weight = v6.weight
-			v_u1[arg1].count = v_u1[arg1].count + 1
-			v_u1[arg1].totalWeight = v_u1[arg1].totalWeight + v6.weight
+	if animTable[name].count <= 0 then
+		for idx, anim in pairs(fileList) do
+			animTable[name][idx] = {}
+			animTable[name][idx].anim = Instance.new("Animation")
+			animTable[name][idx].anim.Name = name
+			animTable[name][idx].anim.AnimationId = anim.id
+			animTable[name][idx].weight = anim.weight
+			animTable[name].count = animTable[name].count + 1
+			animTable[name].totalWeight = animTable[name].totalWeight + anim.weight
 		end
 	end
 end
-function scriptChildModified(arg1)
-	-- upvalues: (copy) v_u2
-	local v1 = v_u2[arg1.Name]
-	if v1 ~= nil then
-		configureAnimationSet(arg1.Name, v1)
+
+-- a child of this script named like an animation set was added or removed
+function scriptChildModified(child)
+	local fileList = animNames[child.Name]
+	if fileList ~= nil then
+		configureAnimationSet(child.Name, fileList)
 	end
 end
 script.ChildAdded:connect(scriptChildModified)
 script.ChildRemoved:connect(scriptChildModified)
-local v_u3 = 0
-local v_u4 = {
+local userSpeed = 0
+-- emotes that loop while played are true; the others (false) fall back to "idle"
+local emotesNames = {
 	["wave"] = false,
 	["point"] = false,
 	["dance1"] = true,
@@ -216,317 +160,317 @@ local v_u4 = {
 	["laugh"] = false,
 	["cheer"] = false
 }
-local v_u5 = nil
-local v_u6 = nil
-local v_u7 = nil
-local v_u8 = 1
-local v_u9 = { "dance1", "dance2", "dance3" }
-local v_u_standing = "Standing"
-local v_u10 = ""
-for v11, v12 in pairs(v_u2) do
-	configureAnimationSet(v11, v12)
+local currentAnimInstance = nil
+local currentAnimKeyframeHandler = nil
+local currentAnimTrack = nil
+local currentAnimSpeed = 1
+local emoteNames = { "dance1", "dance2", "dance3" }
+local pose = "Standing"
+local currentAnim = ""
+for name, fileList in pairs(animNames) do
+	configureAnimationSet(name, fileList)
 end
-local v_u_none = "None"
-local v_u13 = 0
-local v_u14 = 0
+local toolAnim = "None"
+local toolAnimTime = 0
+local jumpAnimTime = 0
+
+-- stops the current animation and returns the set to play next (a non-looping
+-- emote is replaced by "idle")
 function stopAllAnimations()
-	-- upvalues: (ref) v_u10, (copy) v_u4, (ref) v_u5, (ref) v_u6, (ref) v_u7
-	local v1 = v_u10
-	local v2 = v_u4[v1] ~= nil and v_u4[v1] == false and "idle" or v1
-	v_u10 = ""
-	v_u5 = nil
-	if v_u6 ~= nil then
-		v_u6:disconnect()
+	local anim = currentAnim
+	local animName = emotesNames[anim] ~= nil and emotesNames[anim] == false and "idle" or anim
+	currentAnim = ""
+	currentAnimInstance = nil
+	if currentAnimKeyframeHandler ~= nil then
+		currentAnimKeyframeHandler:disconnect()
 	end
-	if v_u7 ~= nil then
-		v_u7:Stop()
-		v_u7:Destroy()
-		v_u7 = nil
+	if currentAnimTrack ~= nil then
+		currentAnimTrack:Stop()
+		currentAnimTrack:Destroy()
+		currentAnimTrack = nil
 	end
-	return v2
+	return animName
 end
-function setAnimationSpeed(arg1)
-	-- upvalues: (ref) v_u8, (ref) v_u7
-	if arg1 ~= v_u8 then
-		v_u7:AdjustSpeed(arg1)
+function setAnimationSpeed(speed)
+	if speed ~= currentAnimSpeed then
+		currentAnimTrack:AdjustSpeed(speed)
 	end
 end
-function keyFrameReachedFunc(arg1)
-	-- upvalues: (ref) v_u10, (copy) v_u4, (ref) v_u8, (copy) v_u_humanoid
-	if arg1 == "End" then
-		local v1 = v_u10
-		playAnimation(v_u4[v1] ~= nil and v_u4[v1] == false and "idle" or v1, 0, v_u_humanoid)
-		setAnimationSpeed(v_u8)
+
+-- the end of a non-looping emote goes back to "idle" at the normal speed
+function keyFrameReachedFunc(frameName)
+	if frameName == "End" then
+		local anim = currentAnim
+		playAnimation(emotesNames[anim] ~= nil and emotesNames[anim] == false and "idle" or anim, 0, humanoid)
+		setAnimationSpeed(currentAnimSpeed)
 	end
 end
-function playAnimation(arg1, arg2, arg3)
-	-- upvalues: (copy) v_u1, (ref) v_u5, (ref) v_u7, (ref) v_u8, (ref) v_u10, (ref) v_u6
-	local v_random = math.random(1, v_u1[arg1].totalWeight)
-	local v1 = 1
-	while v_u1[arg1][v1].weight < v_random do
-		v_random = v_random - v_u1[arg1][v1].weight
-		v1 = v1 + 1
+
+-- plays a random animation of the set `animName`, chosen by weight
+function playAnimation(animName, transitionTime, humanoid)
+	local randomWeight = math.random(1, animTable[animName].totalWeight)
+	local animIndex = 1
+	while animTable[animName][animIndex].weight < randomWeight do
+		randomWeight = randomWeight - animTable[animName][animIndex].weight
+		animIndex = animIndex + 1
 	end
-	local v_anim = v_u1[arg1][v1].anim
-	if v_anim ~= v_u5 then
-		if v_u7 ~= nil then
-			v_u7:Stop(arg2)
-			v_u7:Destroy()
+	local anim = animTable[animName][animIndex].anim
+	if anim ~= currentAnimInstance then
+		if currentAnimTrack ~= nil then
+			currentAnimTrack:Stop(transitionTime)
+			currentAnimTrack:Destroy()
 		end
-		v_u8 = 1
-		v_u7 = arg3:LoadAnimation(v_anim)
-		v_u7.Priority = Enum.AnimationPriority.Core
-		v_u7:Play(arg2)
-		v_u10 = arg1
-		v_u5 = v_anim
-		if v_u6 ~= nil then
-			v_u6:disconnect()
+		currentAnimSpeed = 1
+		currentAnimTrack = humanoid:LoadAnimation(anim)
+		currentAnimTrack.Priority = Enum.AnimationPriority.Core
+		currentAnimTrack:Play(transitionTime)
+		currentAnim = animName
+		currentAnimInstance = anim
+		if currentAnimKeyframeHandler ~= nil then
+			currentAnimKeyframeHandler:disconnect()
 		end
-		v_u6 = v_u7.KeyframeReached:connect(keyFrameReachedFunc)
+		currentAnimKeyframeHandler = currentAnimTrack.KeyframeReached:connect(keyFrameReachedFunc)
 	end
 end
-local v_u15 = ""
-local v_u16 = nil
-local v_u17 = nil
-local v_u18 = nil
-function toolKeyFrameReachedFunc(arg1)
-	-- upvalues: (ref) v_u15, (copy) v_u_humanoid
-	if arg1 == "End" then
-		playToolAnimation(v_u15, 0, v_u_humanoid)
+local toolAnimName = ""
+local toolAnimTrack = nil
+local toolAnimInstance = nil
+local toolAnimKeyframeHandler = nil
+function toolKeyFrameReachedFunc(frameName)
+	if frameName == "End" then
+		playToolAnimation(toolAnimName, 0, humanoid)
 	end
 end
-function playToolAnimation(arg1, arg2, arg3, arg4)
-	-- upvalues: (copy) v_u1, (ref) v_u17, (ref) v_u16, (ref) v_u15, (ref) v_u18
-	local v_random = math.random(1, v_u1[arg1].totalWeight)
-	local v1 = 1
-	while v_u1[arg1][v1].weight < v_random do
-		v_random = v_random - v_u1[arg1][v1].weight
-		v1 = v1 + 1
+
+-- plays a random animation of the set `animName` (chosen by weight) as a tool
+-- animation with the given priority
+function playToolAnimation(animName, transitionTime, humanoid, priority)
+	local randomWeight = math.random(1, animTable[animName].totalWeight)
+	local animIndex = 1
+	while animTable[animName][animIndex].weight < randomWeight do
+		randomWeight = randomWeight - animTable[animName][animIndex].weight
+		animIndex = animIndex + 1
 	end
-	local v_anim = v_u1[arg1][v1].anim
-	if v_u17 ~= v_anim then
-		if v_u16 ~= nil then
-			v_u16:Stop()
-			v_u16:Destroy()
-			arg2 = 0
+	local anim = animTable[animName][animIndex].anim
+	if toolAnimInstance ~= anim then
+		if toolAnimTrack ~= nil then
+			toolAnimTrack:Stop()
+			toolAnimTrack:Destroy()
+			transitionTime = 0
 		end
-		v_u16 = arg3:LoadAnimation(v_anim)
-		if arg4 then
-			v_u16.Priority = arg4
+		toolAnimTrack = humanoid:LoadAnimation(anim)
+		if priority then
+			toolAnimTrack.Priority = priority
 		end
-		v_u16:Play(arg2)
-		v_u15 = arg1
-		v_u17 = v_anim
-		v_u18 = v_u16.KeyframeReached:connect(toolKeyFrameReachedFunc)
+		toolAnimTrack:Play(transitionTime)
+		toolAnimName = animName
+		toolAnimInstance = anim
+		toolAnimKeyframeHandler = toolAnimTrack.KeyframeReached:connect(toolKeyFrameReachedFunc)
 	end
 end
+
+-- stops the tool animation and returns the tool animation name that was playing
 function stopToolAnimations()
-	-- upvalues: (ref) v_u15, (ref) v_u18, (ref) v_u17, (ref) v_u16
-	local v1 = v_u15
-	if v_u18 ~= nil then
-		v_u18:disconnect()
+	local animName = toolAnimName
+	if toolAnimKeyframeHandler ~= nil then
+		toolAnimKeyframeHandler:disconnect()
 	end
-	v_u15 = ""
-	v_u17 = nil
-	if v_u16 ~= nil then
-		v_u16:Stop()
-		v_u16:Destroy()
-		v_u16 = nil
+	toolAnimName = ""
+	toolAnimInstance = nil
+	if toolAnimTrack ~= nil then
+		toolAnimTrack:Stop()
+		toolAnimTrack:Destroy()
+		toolAnimTrack = nil
 	end
-	return v1
+	return animName
 end
-function onRunning(arg1)
-	-- upvalues: (ref) v_u3, (copy) v_u_humanoid, (ref) v_u5, (ref) v_u_standing, (copy) v_u4, (ref) v_u10
-	v_u3 = arg1
-	if arg1 > 0.01 then
-		if arg1 > 20 then
-			playAnimation("run", 0.1, v_u_humanoid)
+function onRunning(speed)
+	userSpeed = speed
+	if speed > 0.01 then
+		if speed > 20 then
+			playAnimation("run", 0.1, humanoid)
 		else
-			playAnimation("walk", 0.1, v_u_humanoid)
+			playAnimation("walk", 0.1, humanoid)
 		end
-		if v_u5 and (v_u5.AnimationId == "http://www.roblox.com/asset/?id=180426354" or v_u5.AnimationId == "http://www.roblox.com/asset/?id=252557606") then
-			if arg1 > 20 then
-				setAnimationSpeed(arg1 / 29)
+		-- the default walk / run animations follow the real speed of the character
+		if currentAnimInstance
+			and (currentAnimInstance.AnimationId == "http://www.roblox.com/asset/?id=180426354"
+				or currentAnimInstance.AnimationId == "http://www.roblox.com/asset/?id=252557606") then
+			if speed > 20 then
+				setAnimationSpeed(speed / 29)
 			else
-				setAnimationSpeed(arg1 / 14.5)
+				setAnimationSpeed(speed / 14.5)
 			end
 		end
-		v_u_standing = "Running"
-	elseif v_u4[v_u10] == nil then
-		playAnimation("idle", 0.1, v_u_humanoid)
-		v_u_standing = "Standing"
+		pose = "Running"
+	elseif emotesNames[currentAnim] == nil then
+		playAnimation("idle", 0.1, humanoid)
+		pose = "Standing"
 	end
 end
 function onDied()
-	-- upvalues: (ref) v_u_standing
-	v_u_standing = "Dead"
+	pose = "Dead"
 end
 function onJumping()
-	-- upvalues: (copy) v_u_humanoid, (ref) v_u14, (ref) v_u_standing
-	playAnimation("jump", 0.1, v_u_humanoid)
-	v_u14 = 0.3
-	v_u_standing = "Jumping"
+	playAnimation("jump", 0.1, humanoid)
+	jumpAnimTime = 0.3
+	pose = "Jumping"
 end
-function onClimbing(arg1)
-	-- upvalues: (copy) v_u_humanoid, (ref) v_u_standing
-	playAnimation("climb", 0.1, v_u_humanoid)
-	setAnimationSpeed(arg1 / 12)
-	v_u_standing = "Climbing"
+function onClimbing(speed)
+	playAnimation("climb", 0.1, humanoid)
+	setAnimationSpeed(speed / 12)
+	pose = "Climbing"
 end
 function onGettingUp()
-	-- upvalues: (ref) v_u_standing
-	v_u_standing = "GettingUp"
+	pose = "GettingUp"
 end
 function onFreeFall()
-	-- upvalues: (ref) v_u14, (copy) v_u_humanoid, (ref) v_u_standing
-	if v_u14 <= 0 then
-		playAnimation("fall", 0.3, v_u_humanoid)
+	if jumpAnimTime <= 0 then
+		playAnimation("fall", 0.3, humanoid)
 	end
-	v_u_standing = "FreeFall"
+	pose = "FreeFall"
 end
 function onFallingDown()
-	-- upvalues: (ref) v_u_standing
-	v_u_standing = "FallingDown"
+	pose = "FallingDown"
 end
 function onSeated()
-	-- upvalues: (ref) v_u_standing
-	v_u_standing = "Seated"
+	pose = "Seated"
 end
 function onPlatformStanding()
-	-- upvalues: (ref) v_u_standing
-	v_u_standing = "PlatformStanding"
+	pose = "PlatformStanding"
 end
-function onSwimming(arg1)
-	-- upvalues: (ref) v_u_standing
-	if arg1 > 0 then
-		v_u_standing = "Running"
+function onSwimming(speed)
+	if speed > 0 then
+		pose = "Running"
 	else
-		v_u_standing = "Standing"
+		pose = "Standing"
 	end
 end
 function getTool()
-	-- upvalues: (copy) v_u_parent
-	for _, v1 in ipairs(v_u_parent:GetChildren()) do
-		if v1.className == "Tool" then
-			return v1
+	for _, child in ipairs(figure:GetChildren()) do
+		if child.className == "Tool" then
+			return child
 		end
 	end
 	return nil
 end
-function getToolAnim(arg1)
-	for _, v1 in ipairs(arg1:GetChildren()) do
-		if v1.Name == "toolanim" and v1.className == "StringValue" then
-			return v1
+function getToolAnim(tool)
+	for _, child in ipairs(tool:GetChildren()) do
+		if child.Name == "toolanim" and child.className == "StringValue" then
+			return child
 		end
 	end
 	return nil
 end
 function animateTool()
-	-- upvalues: (ref) v_u_none, (copy) v_u_humanoid
-	if v_u_none == "None" then
-		playToolAnimation("toolnone", 0.1, v_u_humanoid, Enum.AnimationPriority.Idle)
+	if toolAnim == "None" then
+		playToolAnimation("toolnone", 0.1, humanoid, Enum.AnimationPriority.Idle)
 		return
-	elseif v_u_none == "Slash" then
-		playToolAnimation("toolslash", 0, v_u_humanoid, Enum.AnimationPriority.Action)
+	elseif toolAnim == "Slash" then
+		playToolAnimation("toolslash", 0, humanoid, Enum.AnimationPriority.Action)
 		return
-	elseif v_u_none == "Lunge" then
-		playToolAnimation("toollunge", 0, v_u_humanoid, Enum.AnimationPriority.Action)
+	elseif toolAnim == "Lunge" then
+		playToolAnimation("toollunge", 0, humanoid, Enum.AnimationPriority.Action)
 	end
 end
 function moveSit()
-	-- upvalues: (copy) v_u_right_shoulder, (copy) v_u_left_shoulder, (copy) v_u_right_hip, (copy) v_u_left_hip
-	v_u_right_shoulder.MaxVelocity = 0.15
-	v_u_left_shoulder.MaxVelocity = 0.15
-	v_u_right_shoulder:SetDesiredAngle(1.57)
-	v_u_left_shoulder:SetDesiredAngle(-1.57)
-	v_u_right_hip:SetDesiredAngle(1.57)
-	v_u_left_hip:SetDesiredAngle(-1.57)
+	rightShoulder.MaxVelocity = 0.15
+	leftShoulder.MaxVelocity = 0.15
+	rightShoulder:SetDesiredAngle(1.57)
+	leftShoulder:SetDesiredAngle(-1.57)
+	rightHip:SetDesiredAngle(1.57)
+	leftHip:SetDesiredAngle(-1.57)
 end
-local v_u19 = 0
-function move(arg1)
-	-- upvalues: (ref) v_u19, (ref) v_u14, (ref) v_u_standing, (copy) v_u_humanoid, (ref) v_u3, (copy) v_u_right_shoulder, (copy) v_u_left_shoulder, (copy) v_u_right_hip, (copy) v_u_left_hip, (ref) v_u_none, (ref) v_u13, (ref) v_u17
-	local v1 = 1
-	local v2 = 1
-	local v3 = arg1 - v_u19
-	v_u19 = arg1
-	local v4 = false
-	if v_u14 > 0 then
-		v_u14 = v_u14 - v3
+local currentAnimTime = 0
+
+-- called every 0.1 s with the current time: keeps the pose animation playing,
+-- swings the joints while the rig cannot animate, and drives the tool animations
+function move(time)
+	local amplitude = 1
+	local frequency = 1
+	local deltaTime = time - currentAnimTime
+	currentAnimTime = time
+	local mustAnimate = false
+	if jumpAnimTime > 0 then
+		jumpAnimTime = jumpAnimTime - deltaTime
 	end
-	if v_u_standing == "FreeFall" and v_u14 <= 0 then
-		playAnimation("fall", 0.3, v_u_humanoid)
+	if pose == "FreeFall" and jumpAnimTime <= 0 then
+		playAnimation("fall", 0.3, humanoid)
 	else
-		if v_u_standing == "Seated" then
-			playAnimation("sit", 0.5, v_u_humanoid)
+		if pose == "Seated" then
+			playAnimation("sit", 0.5, humanoid)
 			return
 		end
-		if v_u_standing == "Running" then
-			if v_u3 > 20 then
-				playAnimation("run", 0.1, v_u_humanoid)
+		if pose == "Running" then
+			if userSpeed > 20 then
+				playAnimation("run", 0.1, humanoid)
 			else
-				playAnimation("walk", 0.1, v_u_humanoid)
+				playAnimation("walk", 0.1, humanoid)
 			end
-		elseif v_u_standing == "Dead" or (v_u_standing == "GettingUp" or (v_u_standing == "FallingDown" or (v_u_standing == "Seated" or v_u_standing == "PlatformStanding"))) then
+		elseif pose == "Dead"
+			or (pose == "GettingUp"
+				or (pose == "FallingDown"
+					or (pose == "Seated" or pose == "PlatformStanding"))) then
 			stopAllAnimations()
-			v4 = true
-			v2 = 1
-			v1 = 0.1
+			mustAnimate = true
+			frequency = 1
+			amplitude = 0.1
 		end
 	end
-	if v4 then
-		local v5 = v1 * math.sin(arg1 * v2)
-		v_u_right_shoulder:SetDesiredAngle(v5 + 0)
-		v_u_left_shoulder:SetDesiredAngle(v5 - 0)
-		v_u_right_hip:SetDesiredAngle(-v5)
-		v_u_left_hip:SetDesiredAngle(-v5)
+	if mustAnimate then
+		local desiredAngle = amplitude * math.sin(time * frequency)
+		rightShoulder:SetDesiredAngle(desiredAngle + 0)
+		leftShoulder:SetDesiredAngle(desiredAngle - 0)
+		rightHip:SetDesiredAngle(-desiredAngle)
+		leftHip:SetDesiredAngle(-desiredAngle)
 	end
-	local v6 = getTool()
-	if v6 and v6:FindFirstChild("Handle") then
-		local v7 = getToolAnim(v6)
-		if v7 then
-			v_u_none = v7.Value
-			v7.Parent = nil
-			v_u13 = arg1 + 0.3
+	local tool = getTool()
+	if tool and tool:FindFirstChild("Handle") then
+		local animStringValue = getToolAnim(tool)
+		if animStringValue then
+			toolAnim = animStringValue.Value
+			animStringValue.Parent = nil
+			toolAnimTime = time + 0.3
 		end
-		if v_u13 < arg1 then
-			v_u13 = 0
-			v_u_none = "None"
+		if toolAnimTime < time then
+			toolAnimTime = 0
+			toolAnim = "None"
 		end
 		animateTool()
 	else
 		stopToolAnimations()
-		v_u_none = "None"
-		v_u17 = nil
-		v_u13 = 0
+		toolAnim = "None"
+		toolAnimInstance = nil
+		toolAnimTime = 0
 	end
 end
-v_u_humanoid.Died:connect(onDied)
-v_u_humanoid.Running:connect(onRunning)
-v_u_humanoid.Jumping:connect(onJumping)
-v_u_humanoid.Climbing:connect(onClimbing)
-v_u_humanoid.GettingUp:connect(onGettingUp)
-v_u_humanoid.FreeFalling:connect(onFreeFall)
-v_u_humanoid.FallingDown:connect(onFallingDown)
-v_u_humanoid.Seated:connect(onSeated)
-v_u_humanoid.PlatformStanding:connect(onPlatformStanding)
-v_u_humanoid.Swimming:connect(onSwimming)
-game:GetService("Players").LocalPlayer.Chatted:connect(function(arg1)
-	-- upvalues: (copy) v_u9, (ref) v_u_standing, (copy) v_u4, (copy) v_u_humanoid
-	local v1 = ""
-	if arg1 == "/e dance" then
-		v1 = v_u9[math.random(1, #v_u9)]
-	elseif string.sub(arg1, 1, 3) == "/e " then
-		v1 = string.sub(arg1, 4)
-	elseif string.sub(arg1, 1, 7) == "/emote " then
-		v1 = string.sub(arg1, 8)
+humanoid.Died:connect(onDied)
+humanoid.Running:connect(onRunning)
+humanoid.Jumping:connect(onJumping)
+humanoid.Climbing:connect(onClimbing)
+humanoid.GettingUp:connect(onGettingUp)
+humanoid.FreeFalling:connect(onFreeFall)
+humanoid.FallingDown:connect(onFallingDown)
+humanoid.Seated:connect(onSeated)
+humanoid.PlatformStanding:connect(onPlatformStanding)
+humanoid.Swimming:connect(onSwimming)
+game:GetService("Players").LocalPlayer.Chatted:connect(function(message)
+	local emote = ""
+	if message == "/e dance" then
+		emote = emoteNames[math.random(1, #emoteNames)]
+	elseif string.sub(message, 1, 3) == "/e " then
+		emote = string.sub(message, 4)
+	elseif string.sub(message, 1, 7) == "/emote " then
+		emote = string.sub(message, 8)
 	end
-	if v_u_standing == "Standing" and v_u4[v1] ~= nil then
-		playAnimation(v1, 0.1, v_u_humanoid)
+	if pose == "Standing" and emotesNames[emote] ~= nil then
+		playAnimation(emote, 0.1, humanoid)
 	end
 end)
-playAnimation("idle", 0.1, v_u_humanoid)
+playAnimation("idle", 0.1, humanoid)
+-- dead: duplicate initialiser of the pose ("Standing"); pose is already declared above
 local _ = "Standing"
-while v_u_parent.Parent ~= nil do
-	local _, v20 = wait(0.1)
-	move(v20)
+while figure.Parent ~= nil do
+	local _, time = wait(0.1)
+	move(time)
 end

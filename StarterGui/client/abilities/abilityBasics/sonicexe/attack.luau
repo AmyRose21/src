@@ -64,8 +64,8 @@ function attack.setAttack(torso, character, humanoid, humanoidRootPart, collecti
 	end
 
 	-- a knockback child on the root ends the lunge and stops the swing
-	humanoidRootPart.ChildAdded:Connect(function(v26)
-		if v26.Name == "knockback" then
+	humanoidRootPart.ChildAdded:Connect(function(child)
+		if child.Name == "knockback" then
 			if humanoidRootPart:FindFirstChild("lunge") then
 				humanoidRootPart.lunge:Destroy()
 			elseif humanoidRootPart:FindFirstChild("lungeSlowdown") then
@@ -76,8 +76,8 @@ function attack.setAttack(torso, character, humanoid, humanoidRootPart, collecti
 	end)
 
 	-- being stunned does the same
-	collectionService:GetInstanceAddedSignal("stunned"):Connect(function(v27)
-		if v27 == character then
+	collectionService:GetInstanceAddedSignal("stunned"):Connect(function(taggedInstance)
+		if taggedInstance == character then
 			if humanoidRootPart:FindFirstChild("lunge") then
 				humanoidRootPart.lunge:Destroy()
 			elseif humanoidRootPart:FindFirstChild("lungeSlowdown") then
@@ -87,9 +87,9 @@ function attack.setAttack(torso, character, humanoid, humanoidRootPart, collecti
 		end
 	end)
 
-	-- v28 = the input state of the bound key (name kept from the decompiler for the static checker)
-	function attack.attack(v28)
-		if v28 == Enum.UserInputState.Begin
+	-- inputState = the input state of the bound key
+	function attack.attack(inputState)
+		if inputState == Enum.UserInputState.Begin
 		and shortcuts.checkForCooldowns(cooldowns, "sonicExeAttackCooldown") == false
 		and not displayFolder:FindFirstChild("grappled") then
 			-- only from a clean state: no swing playing, no other ability active, no hit / knockback
@@ -182,14 +182,14 @@ function attack.setAttack(torso, character, humanoid, humanoidRootPart, collecti
 				end)
 
 				-- a successful hit (the "canHit" tag leaving the character) ends the active state
-				canHitRemovedConn = collectionService:GetInstanceRemovedSignal("canHit"):Connect(function(v33)
-					if v33 == character then
+				canHitRemovedConn = collectionService:GetInstanceRemovedSignal("canHit"):Connect(function(untaggedInstance)
+					if untaggedInstance == character then
 						slots.attack[1]:SetAttribute("active", false)
 					end
 				end)
 				return
 			end
-		elseif v28 == Enum.UserInputState.End and isAttacking == true then
+		elseif inputState == Enum.UserInputState.End and isAttacking == true then
 			-- releasing the key: end the charge and lunge forwards
 			animatorModule.stopJumpingAnimation()
 			animatorModule.stopAllLandingAnimations()

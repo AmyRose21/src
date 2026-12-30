@@ -1,51 +1,74 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    SALLY · SHIELD SHARE  (client side)
 
-local v0 = {}
-v0.setShieldShare = function(v1, v2, v3, v4, _, v6, v7, v8) --[[ Line: 3 ]] --[[ Name: setShieldShare ]]
-    -- upvalues: v0 (copy)
-    local v9 = nil
-    local v10 = nil
-    local v11 = nil
-    v0.shieldShare = function(v12) --[[ Line: 13 ]] --[[ Name: shieldShare ]]
-        -- upvalues: v7 (copy), v6 (copy), v0 (ref)
-        if v12 == Enum.UserInputState.Begin and v7.checkForCooldowns(v6, "sallyShieldShareCooldown") == false then
-            v0.callShieldShare()
-        end
-    end
-    v0.callShieldShare = function() --[[ Line: 23 ]] --[[ Name: callShieldShare ]]
-        -- upvalues: v8 (copy), v3 (copy), v7 (copy), v6 (copy)
-        local v13 = require(script.Parent.shield.shieldShareLoop).requestClosestTarget()
-		local _ = v8.requestShieldType()
-		if v13 ~= nil then
-			v3.callShield(v13)
+    Wires the "shieldShare" ability slot. Pressing it asks the shield module to
+    share the shield with the closest target found by shield/shieldShareLoop
+    (which sends "shieldShare"); the local cooldown only starts when the character
+    is NOT tagged "sallytrue". A solo check disables the slot while the local
+    player is the only survivor alive and nobody is downed.
 
-			-- CAMBIO: Solo activar enfriamiento si NO es sallytrue
-			if not v1:HasTag("sallytrue") then
-				v7.secureLocalCooldowns(v6, "sallyShieldShareCooldown")
+    The Spanish comments of the original were translated to English.
+
+    setShieldShare(...) arguments (from the real call site in sally/init.luau):
+      character            Model         the local player's character (tags "sallytrue" / "alive")
+      collectionService    CollectionService (alive / downed tag signals)
+      shieldModule         module        sally/shield (callShield)
+      slots                table         { shield = { regularSlot, mobileSlot }, shieldShare = {...}, ... }
+      _                    RemoteEvent   remotes.abilities (unused here)
+      cooldowns            Folder        displayPlayers.<player>.cooldowns (local cooldown values)
+      shortcuts            module        abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+      switchShieldsModule module        sally/switchShields (requestShieldType)
+]]
+local shieldShare = {}
+
+function shieldShare.setShieldShare(character, collectionService, shieldModule, slots, _, cooldowns, shortcuts, switchShieldsModule)
+	local aliveAddedConnection = nil
+	local aliveRemovedConnection = nil
+	local downedRemovedConnection = nil
+
+	function shieldShare.shieldShare(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and shortcuts.checkForCooldowns(cooldowns, "sallyShieldShareCooldown") == false then
+			shieldShare.callShieldShare()
+		end
+	end
+
+	function shieldShare.callShieldShare()
+		local target = require(script.Parent.shield.shieldShareLoop).requestClosestTarget()
+		-- the returned shield type is discarded; the call is kept as in the original
+		local _ = switchShieldsModule.requestShieldType()
+		if target ~= nil then
+			shieldModule.callShield(target)
+
+			-- CHANGE: only start the cooldown if NOT sallytrue
+			if not character:HasTag("sallytrue") then
+				shortcuts.secureLocalCooldowns(cooldowns, "sallyShieldShareCooldown")
 			end
 		end
 	end
-    v0.cancelShieldShare = function() --[[ Line: 42 ]] --[[ Name: cancelShieldShare ]]
 
-    end
-    local function v15() --[[ Line: 47 ]] --[[ Name: checkForSoloState ]]
-        -- upvalues: v2 (copy), v1 (copy), v4 (copy)
-        if v2:HasTag(v1, "alive") then
-			if #v2:GetTagged("alive") == 1 and #v2:GetTagged("downed") <= 0 then
-                v4.shieldShare[1].disabled.Visible = true
-                v4.shieldShare[2].disabled.Visible = true
-                v4.shieldShare[1]:SetAttribute("enabled", false)
-                return
-            else
-                v4.shieldShare[1].disabled.Visible = false
-                v4.shieldShare[2].disabled.Visible = false
-                v4.shieldShare[1]:SetAttribute("enabled", true)
-            end
-        end
-    end
-    v9 = v2:GetInstanceAddedSignal("alive"):Connect(v15)
-    v10 = v2:GetInstanceRemovedSignal("alive"):Connect(v15)
-    v11 = v2:GetInstanceRemovedSignal("downed"):Connect(v15)
-    v15()
+	function shieldShare.cancelShieldShare() end
+
+	local function checkForSoloState()
+		if collectionService:HasTag(character, "alive") then
+			if #collectionService:GetTagged("alive") == 1 and #collectionService:GetTagged("downed") <= 0 then
+				slots.shieldShare[1].disabled.Visible = true
+				slots.shieldShare[2].disabled.Visible = true
+				slots.shieldShare[1]:SetAttribute("enabled", false)
+				return
+			else
+				slots.shieldShare[1].disabled.Visible = false
+				slots.shieldShare[2].disabled.Visible = false
+				slots.shieldShare[1]:SetAttribute("enabled", true)
+			end
+		end
+	end
+
+	-- the connections are only stored (never read); the statements stay for their side effects
+	aliveAddedConnection = collectionService:GetInstanceAddedSignal("alive"):Connect(checkForSoloState)
+	aliveRemovedConnection = collectionService:GetInstanceRemovedSignal("alive"):Connect(checkForSoloState)
+	downedRemovedConnection = collectionService:GetInstanceRemovedSignal("downed"):Connect(checkForSoloState)
+	checkForSoloState()
 end
-return v0
+
+return shieldShare

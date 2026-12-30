@@ -25,11 +25,6 @@
       hitRegRemote      RemoteEvent  remotes.hitReg (FireServer with the hit character)
       playerGui         PlayerGui    (unused)
       clientReplication ModuleScript client.secondary.clientReplication (its shortcuts submodule)
-
-    Note: "v21", "v35", "v36", "v49" and "l_Parent_0" keep their decompiler names on
-    purpose: they are passed to FireServer / compared by the static equivalence checker
-    token by token (v35 = raycast 2 studs ahead, v36 = raycast 12 studs ahead,
-    l_Parent_0 = character that owns the hit part).
 ]]
 local charge = {}
 
@@ -61,9 +56,9 @@ function charge.setCharge(character, rootPart, stats, cooldowns, abilitiesRemote
 		return rootPart.CFrame.LookVector
 	end
 
-	function charge.charge(v21)
+	function charge.charge(inputState)
 		-- Begin only: outside the cooldown, no other main ability running, not knocked back
-		if v21 == Enum.UserInputState.Begin and shortcuts.checkForCooldowns(cooldowns, "kolossosChargeCooldown") == false and slots.attack[1]:GetAttribute("active") == false and slots.grab[1]:GetAttribute("active") == false and slots.block[1]:GetAttribute("active") == false and rootPart:FindFirstChild("knockback") == nil then
+		if inputState == Enum.UserInputState.Begin and shortcuts.checkForCooldowns(cooldowns, "kolossosChargeCooldown") == false and slots.attack[1]:GetAttribute("active") == false and slots.grab[1]:GetAttribute("active") == false and slots.block[1]:GetAttribute("active") == false and rootPart:FindFirstChild("knockback") == nil then
 			charge.callCharge()
 			shortcuts.secureLocalCooldowns(cooldowns, "kolossosChargeCooldown")
 			abilitiesRemote:FireServer("charge")
@@ -128,14 +123,14 @@ function charge.setCharge(character, rootPart, stats, cooldowns, abilitiesRemote
 			local touchingParts = workspace:GetPartsInPart(body.torso.chargeHitbox)
 			for _, part in pairs(touchingParts) do
 				if character:IsAncestorOf(part) == false and part.Parent.Parent then
-					local l_Parent_0 = part.Parent.Parent
-					if (part.Name == "collision" or part.Name == "blockHitbox" and collectionService:HasTag(l_Parent_0, "blocking")) and (collectionService:HasTag(l_Parent_0, "alive") and not collectionService:HasTag(l_Parent_0, "iframes") or collectionService:HasTag(l_Parent_0, "turret")) and table.find(hitTargets, l_Parent_0) == nil then
-						table.insert(hitTargets, l_Parent_0)
+					local hitModel = part.Parent.Parent
+					if (part.Name == "collision" or part.Name == "blockHitbox" and collectionService:HasTag(hitModel, "blocking")) and (collectionService:HasTag(hitModel, "alive") and not collectionService:HasTag(hitModel, "iframes") or collectionService:HasTag(hitModel, "turret")) and table.find(hitTargets, hitModel) == nil then
+						table.insert(hitTargets, hitModel)
 						screenEffects.shakeScreen(6, 5, 15)
 
 						-- a hit player gets temporary iframes and a speed boost to escape
-						if collectionService:HasTag(l_Parent_0, "alive") then
-							local hitPlayer = collectionService:GetPlayerFromCharacter(l_Parent_0)
+						if collectionService:HasTag(hitModel, "alive") then
+							local hitPlayer = collectionService:GetPlayerFromCharacter(hitModel)
 							if hitPlayer and hitPlayer.Character then
 								hitPlayer.Character:AddTag("iframes")
 								hitPlayer.Character:AddTag("invincibility")
@@ -158,7 +153,7 @@ function charge.setCharge(character, rootPart, stats, cooldowns, abilitiesRemote
 							end
 						end
 
-						hitRegRemote:FireServer(l_Parent_0)
+						hitRegRemote:FireServer(hitModel)
 					end
 				end
 			end
@@ -181,14 +176,14 @@ function charge.setCharge(character, rootPart, stats, cooldowns, abilitiesRemote
 					orientation.CFrame = targetCFrame
 				end
 
-				local v35 = workspace:Raycast(rootPart.Position, currentChargeDir * 2, raycastParams)
-				local v36 = workspace:Raycast(rootPart.Position, currentChargeDir * 12, raycastParams)
+				local nearRaycastResult = workspace:Raycast(rootPart.Position, currentChargeDir * 2, raycastParams)
+				local farRaycastResult = workspace:Raycast(rootPart.Position, currentChargeDir * 12, raycastParams)
 
-				if v35 ~= nil or v36 ~= nil then
-					if v36 ~= nil and v36.Instance.Transparency == 1 then
+				if nearRaycastResult ~= nil or farRaycastResult ~= nil then
+					if farRaycastResult ~= nil and farRaycastResult.Instance.Transparency == 1 then
 						-- invisible wall (map boundary): stop and knock the Kolossos back
 						animations.stop:Play(0.2, nil, 1.5)
-						abilitiesRemote:FireServer("chargeImpact", v36.Position, v36.Instance, false)
+						abilitiesRemote:FireServer("chargeImpact", farRaycastResult.Position, farRaycastResult.Instance, false)
 
 						local knockbackVelocity = Instance.new("LinearVelocity")
 						local knockbackDirection = currentChargeDir
@@ -211,17 +206,17 @@ function charge.setCharge(character, rootPart, stats, cooldowns, abilitiesRemote
 						require(clientReplication.shortcuts).setSmokeCharge(character)
 						chargeVelocity:Destroy()
 						debris:AddItem(knockbackVelocity, 0.7)
-					elseif v35 ~= nil and v35.Instance.Transparency ~= 1 then
+					elseif nearRaycastResult ~= nil and nearRaycastResult.Instance.Transparency ~= 1 then
 						-- solid wall: hit effect and a real knockback
 						animations.chargeHit:Play(0.2, nil, 1)
 						screenEffects.shakeScreen(6, 10, 20)
 
-						if v35 ~= nil then
-							require(clientReplication.shortcuts).setChargeEffect(character, { v35.Position, v35.Instance })
-							abilitiesRemote:FireServer("chargeImpact", v35.Position, v35.Instance, true)
+						if nearRaycastResult ~= nil then
+							require(clientReplication.shortcuts).setChargeEffect(character, { nearRaycastResult.Position, nearRaycastResult.Instance })
+							abilitiesRemote:FireServer("chargeImpact", nearRaycastResult.Position, nearRaycastResult.Instance, true)
 						else
-							require(clientReplication.shortcuts).setChargeEffect(character, { v36.Position, v36.Instance })
-							abilitiesRemote:FireServer("chargeImpact", v36.Position, v36.Instance, true)
+							require(clientReplication.shortcuts).setChargeEffect(character, { farRaycastResult.Position, farRaycastResult.Instance })
+							abilitiesRemote:FireServer("chargeImpact", farRaycastResult.Position, farRaycastResult.Instance, true)
 						end
 
 						local hitKnockbackDirection = currentChargeDir
@@ -338,8 +333,8 @@ function charge.setCharge(character, rootPart, stats, cooldowns, abilitiesRemote
 		end
 	end
 
-	_knockbackAddedConnection = rootPart.ChildAdded:Connect(function(v49)
-		if v49.Name == "knockback" then
+	_knockbackAddedConnection = rootPart.ChildAdded:Connect(function(child)
+		if child.Name == "knockback" then
 			charge.cancelCharge(true)
 		end
 	end)

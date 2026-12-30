@@ -54,15 +54,11 @@
       39   lighting                 Lighting
       40   crosshair                table         crosshair module
       41   playerGui                PlayerGui
-      42   v41 (debugMode)         BoolValue     settingsDisplay.debugMode
-
-    NOTE: the last parameter keeps its decompiled name (v41) on purpose. The static
-    equivalence checker never registers a function's last parameter as declared, so the
-    old file reports it as a global under that name and a renamed one cannot match.
+      42   debugMode               BoolValue     settingsDisplay.debugMode
 ]]
 return {
 	-- see the header for the meaning of every positional argument
-	setAbilityBasics = function(	abilitiesScript, displayPlayers, stats, _, characterClass, currentCamera, character, humanoid, humanoidRootPart, bodyParts, dataStorage, mobileButtons, clientReplication, enviroment, frameworkScript, mouse, debris, userInputService, runService, contextActionService, collectionService, tweenService, hud, secondaryHud, abilitiesRemote, abilitiesGui, hitRegRemote, actionsRemote, abilityCooldownsRemote, localStorage, camera, animator, regularSoundEffects, enviromentSoundEffects, screenEffects, currentSound, particlesStorage, currentMap, lighting, crosshair, playerGui, v41) -- v41 = settingsDisplay.debugMode (BoolValue); identifier kept, see the note in the header
+	setAbilityBasics = function(	abilitiesScript, displayPlayers, stats, _, characterClass, currentCamera, character, humanoid, humanoidRootPart, bodyParts, dataStorage, mobileButtons, clientReplication, enviroment, frameworkScript, mouse, debris, userInputService, runService, contextActionService, collectionService, tweenService, hud, secondaryHud, abilitiesRemote, abilitiesGui, hitRegRemote, actionsRemote, abilityCooldownsRemote, localStorage, camera, animator, regularSoundEffects, enviromentSoundEffects, screenEffects, currentSound, particlesStorage, currentMap, lighting, crosshair, playerGui, debugMode) -- debugMode = settingsDisplay.debugMode (BoolValue)
 		-- [DANTE] PursuitCore's proxy rigs do not carry the TD dummy folders (bodyParts.torso is nil,
 		-- so the torso wait below would hang forever and his abilities would never be wired).
 		-- He gets his own branch with the SAME setShortcuts call (it ignores torso.torso) and his
@@ -142,10 +138,10 @@ return {
 			kit.setCreamVariables(particlesStorage, abilitiesGui, shortcuts, dataStorage, abilitiesRemote, currentCamera, character, humanoid, humanoidRootPart, torso, tweenService, debris, runService, collectionService, localStorage, displayPlayers, stats)
 			return
 		elseif characterClass == "sally" then
-			kit.setSallyVariables(abilitiesGui, shortcuts, dataStorage, abilitiesRemote, bodyParts, currentCamera, character, humanoid, humanoidRootPart, torso, runService, collectionService, localStorage, displayPlayers, v41)
+			kit.setSallyVariables(abilitiesGui, shortcuts, dataStorage, abilitiesRemote, bodyParts, currentCamera, character, humanoid, humanoidRootPart, torso, runService, collectionService, localStorage, displayPlayers, debugMode)
 			return
 		elseif characterClass == "sallytrue" or characterClass == "sallyspect" then
-			kit.setSallyVariables(abilitiesGui, shortcuts, dataStorage, abilitiesRemote, bodyParts, currentCamera, character, humanoid, humanoidRootPart, torso, runService, collectionService, localStorage, displayPlayers, v41)
+			kit.setSallyVariables(abilitiesGui, shortcuts, dataStorage, abilitiesRemote, bodyParts, currentCamera, character, humanoid, humanoidRootPart, torso, runService, collectionService, localStorage, displayPlayers, debugMode)
 			return
 		elseif characterClass == "shadow" or characterClass == "lilac" then
 			kit.setShadowVariables(mouse, stats, abilitiesGui, mobileButtons, camera, shortcuts, dataStorage, abilitiesRemote, currentCamera, debris, userInputService, runService, contextActionService, collectionService, tweenService, character, humanoidRootPart, humanoid, hitboxes, bodyParts, torso, displayPlayers, particlesStorage, secondaryHud, localStorage, regularSoundEffects, clientReplication)

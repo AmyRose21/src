@@ -1,68 +1,103 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    EGGMAN · JETPACK  (client side)
 
-local v0 = {}
-v0.setJetpack = function(v1, _, v3, v4, v5, _, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18)
-    local l_bar_0 = v15:WaitForChild("bar")
-    local l_bind_0 = l_bar_0:WaitForChild("bind")
-    local l_stains_0 = l_bar_0.stains
-    local l_charge_0 = l_bar_0.bar.charge
-    local v23 = TweenInfo.new(0.03, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v24 = nil
-    local v25 = false
-    local v26 = 0
-    local v27 = false
-    local v28 = nil
-    local v29 = nil
-    local v30 = nil
-    local v31 = nil
-    local v32 = nil
+    Wires Eggman's jetpack. The "jetpack" action asks the server to start the jetpack
+    (the ability slot is marked active and that mark is cleared again 4 seconds later).
+    While the server's "jetpackTimer" value exists in the player's display folder its
+    number is shown on the slot; when the timer is destroyed the slot is deactivated
+    again. Set up once by eggman/init.luau (setJetpack).
 
-    v0.jetpack = function(v33)
-        if v33 == Enum.UserInputState.Begin and v14.checkForCooldowns(v9, "eggmanJetpackCooldown") == false and v12.turret[1]:GetAttribute("active") == false and not v13.turretPlaced.IsPlaying then
-            v14.secureLocalCooldowns(v9, "eggmanJetpackCooldown")
-            v0.callJetpack()
-        end
-    end
-    
-    v0.callJetpack = function()
-        v12.jetpack[1]:SetAttribute("active", true)
-        v11:FireServer("jetpack")
-        
-        task.delay(4, function()
-            v12.jetpack[1]:SetAttribute("active", false)
-        end)
-    end
-    
-    v0.useJetpack = function() end
-    
-    v0.cancelJetpack = function() 
-        v12.jetpack[1]:SetAttribute("active", false)
-    end
+    setJetpack(...) arguments (from the real call site in eggman/init.luau):
+      humanoid             Humanoid       character.Humanoid (Died unbinds the "useJetpack" action)
+      _                    Folder         bodyParts.torso (not used here)
+      _                    Part           character.HumanoidRootPart (not used here)
+      _                    Debris         (not used here)
+      contextActionService ContextActionService (UnbindAction)
+      _                    UserInputService (not used here)
+      _                    TweenService   (not used here)
+      _                    RunService     (not used here)
+      cooldowns            Folder         displayPlayers.<player>.cooldowns (local cooldown values)
+      _                    Folder         PlayerGui.stats (not used here)
+      abilitiesRemote      RemoteEvent    remotes.abilities (FireServer "jetpack")
+      slots                table          { turret, jetpack, zapper } = { regularSlot, mobileSlot }
+      animations           table          the kit's animation tracks (turretPlaced is checked here)
+      shortcuts            module         abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+      secondaryHud         Folder         hud.secondaryHud (its bar / bind children are only waited for here)
+      displayFolder        Folder         displayPlayers.<player> (its "jetpackTimer" child drives the slot text)
+      _                    module         client dataStorage (not used here)
+      _                    module         client mobileButtons (not used here)
+]]
+local jetpack = {}
 
-    v29 = v16.ChildAdded:Connect(function(v45)
-        if v45.Name == "jetpackTimer" and v45.Parent ~= nil then
-            local v46 = nil
-            local v47 = nil
-            v12.jetpack[1].abilityText.Text = v45.Value
-            v46 = v45:GetPropertyChangedSignal("Value"):Connect(function()
-                v12.jetpack[1].abilityText.Text = v45.Value
-            end)
-            local l_v46_0, l_v47_0 = v46, v47
-            l_v47_0 = v45.Destroying:Connect(function()
-                l_v47_0:Disconnect()
-                l_v47_0 = nil
-                l_v46_0:Disconnect()
-                l_v46_0 = nil
-                if v25 == false then
-                    v0.cancelJetpack()
-                end
-                v12.jetpack[1].abilityText.Text = ""
-            end)
-        end
-    end)
+function jetpack.setJetpack(humanoid, _, _, _, contextActionService, _, _, _, cooldowns, _, abilitiesRemote, slots, animations, shortcuts, secondaryHud, displayFolder, _, _)
+	local bar = secondaryHud:WaitForChild("bar")
+	-- WaitForChild yields, so the statement stays although bind is never read
+	local bind = bar:WaitForChild("bind")
+	-- The slots below are declared but never read by the original. They are kept (as `_`)
+	-- so the order and number of local declarations stays identical to the decompiled file.
+	local _ = bar.stains
+	local _ = bar.bar.charge
+	local _ = TweenInfo.new(0.03, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local _ = nil
+	-- never set to true anywhere in the original, so the timer's destruction always cancels the jetpack
+	local cancelSuppressed = false
+	local _ = 0
+	local _ = false
+	local _ = nil
+	local childAddedConnection = nil
+	local _ = nil
+	local _ = nil
+	local diedConnection = nil
 
-    v32 = v1.Died:Connect(function()
-        v5:UnbindAction("useJetpack")
-    end)
+	-- Begin only: legal while the turret is idle and not being placed, and outside the cooldown
+	function jetpack.jetpack(inputState)
+		if inputState == Enum.UserInputState.Begin and shortcuts.checkForCooldowns(cooldowns, "eggmanJetpackCooldown") == false and slots.turret[1]:GetAttribute("active") == false and not animations.turretPlaced.IsPlaying then
+			shortcuts.secureLocalCooldowns(cooldowns, "eggmanJetpackCooldown")
+			jetpack.callJetpack()
+		end
+	end
+
+	function jetpack.callJetpack()
+		slots.jetpack[1]:SetAttribute("active", true)
+		abilitiesRemote:FireServer("jetpack")
+
+		task.delay(4, function()
+			slots.jetpack[1]:SetAttribute("active", false)
+		end)
+	end
+
+	function jetpack.useJetpack() end
+
+	function jetpack.cancelJetpack()
+		slots.jetpack[1]:SetAttribute("active", false)
+	end
+
+	childAddedConnection = displayFolder.ChildAdded:Connect(function(jetpackTimer)
+		if jetpackTimer.Name == "jetpackTimer" and jetpackTimer.Parent ~= nil then
+			local valueConnectionRegister = nil
+			local destroyingConnectionRegister = nil
+			slots.jetpack[1].abilityText.Text = jetpackTimer.Value
+			valueConnectionRegister = jetpackTimer:GetPropertyChangedSignal("Value"):Connect(function()
+				slots.jetpack[1].abilityText.Text = jetpackTimer.Value
+			end)
+			-- the decompiler split each connection variable into an outer register and the copy the
+			-- Destroying callback closes over; both halves are kept
+			local valueConnection, destroyingConnection = valueConnectionRegister, destroyingConnectionRegister
+			destroyingConnection = jetpackTimer.Destroying:Connect(function()
+				destroyingConnection:Disconnect()
+				destroyingConnection = nil
+				valueConnection:Disconnect()
+				valueConnection = nil
+				if cancelSuppressed == false then
+					jetpack.cancelJetpack()
+				end
+				slots.jetpack[1].abilityText.Text = ""
+			end)
+		end
+	end)
+
+	diedConnection = humanoid.Died:Connect(function()
+		contextActionService:UnbindAction("useJetpack")
+	end)
 end
-return v0
+return jetpack

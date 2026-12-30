@@ -1,75 +1,98 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: METAL SONIC
-    
-    v0  : Character (Model)
-    v1  : Hitbox (Posible)
-    v3  : HumanoidRootPart
-    v4  : GUI/HUD
-    v5  : AbilityRemote (FireServer)
-    v6  : RunService
-    v7  : SoundEffects
-    v8  : Debris
-    v9  : CollectionService
-    v11 : UserInputService
-    v12 : Player
-    v13 : Stats (Atributos)
-    v14 : ShortcutsModule
-    v17 : DataStorage (Animaciones)
-    v18 : CooldownsModule
-    v21 : DisplayPlayers
-]]
+    METAL SONIC · KIT WIRING  (client side)
 
+    Runs once when the local player morphs into Metal Sonic: abilityBasics/init.luau
+    calls setMetalSonicVariables with the framework objects. This module builds the
+    tables every Metal Sonic ability shares (HUD slots, animations, cooldown list),
+    requires the three ability modules (grapple, push, selfDestruct), hands each one
+    the objects it needs in its own order and finally registers the cooldown icons
+    through the shortcuts module.
+
+    setMetalSonicVariables(...) arguments (from the real call site in abilityBasics/init.luau):
+      stats                Folder        PlayerGui.stats (re-passed to setGrapple / setPush)
+      hitboxes             table         { mainHitbox, secondaryHitbox } hitbox registry (only re-passed to setPush)
+      bodyParts            table         { arm1, arm2, leg1, leg2, head, torso } (only re-passed to setPush)
+      currentCamera        Camera        workspace.CurrentCamera (re-passed to setGrapple / setPush)
+      mouse                Mouse         (only re-passed to setGrapple)
+      abilitiesRemote      RemoteEvent   remotes.abilities
+      hitRegRemote         RemoteEvent   remotes.hitReg (re-passed to setGrapple, unused there)
+      tweenService         TweenService  (only re-passed to setPush)
+      collectionService    CollectionService
+      userInputService     UserInputService (only re-passed to setGrapple)
+      contextActionService ContextActionService (only re-passed to setGrapple)
+      debris               Debris        (re-passed to setGrapple (unused) / setPush)
+      character            Model         the local player's character
+      humanoidRootPart     Part          character.HumanoidRootPart
+      humanoid             Humanoid      character.Humanoid
+      abilitiesGui         ScreenGui     hud.abilities (parent of abilitiesScreen)
+      crosshair            module        client secondary/crosshair (only re-passed to setGrapple)
+      dataStorage          module        client dataStorage (ability animations; re-passed to setGrapple)
+      shortcuts            module        abilities/shortcuts
+      camera               module        client secondary/camera (only re-passed to setGrapple)
+      mobileButtons        module        client mobileButtons (only re-passed to setGrapple)
+      displayPlayers       Folder        ReplicatedStorage.displayPlayers
+      currentMap           Folder        hud.currentMap (only re-passed to setGrapple)
+      clientReplication    ModuleScript  secondary/clientReplication (only re-passed to setGrapple)
+      secondaryHud         Folder        hud.secondaryHud (only re-passed to setGrapple)
+      _                    ModuleScript  the abilities module (script); unused here
+]]
 return {
-    setMetalSonicVariables = function(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, _) --[[ Line: 3 ]] --[[ Name: setMetalSonicVariables ]]
-        local l_abilitiesScreen_0 = v15.abilitiesScreen
-        local l_regular_0 = l_abilitiesScreen_0.regular
-        local l_mobile_0 = l_abilitiesScreen_0.mobile
-        local v29 = {
-            grapple = {
-                l_regular_0:WaitForChild("grapple"), 
-                l_mobile_0:WaitForChild("grapple")
-            }, 
-            push = {
-                l_regular_0:WaitForChild("push"), 
-                l_mobile_0:WaitForChild("push")
-            }, 
-            selfDestruct = {
-                l_regular_0:WaitForChild("selfDestruct"), 
-                l_mobile_0:WaitForChild("selfDestruct")
-            }
-        }
-        local v30 = {
-            push = v17.createAnimation(v17.requestAsset("abilityAnimations", "metalsonicPush")), 
-            grapple = v17.createAnimation(v17.requestAsset("abilityAnimations", "tailsCannonShoot")), 
-            grappleStruggle = v17.createAnimation(129905384227419), 
-            grappleIdle = v17.createAnimation(v17.requestAsset("abilityAnimations", "metalSonicGrappleIdle"))
-        }
-        local v31 = {
-            {
-                "grapple", 
-                "metalsonicGrappleCooldown"
-            }, 
-            {
-                "push", 
-                "metalsonicPushCooldown"
-            }, 
-            {
-                "selfDestruct", 
-                "metalsonicSelfDestructCooldown"
-            }
-        }
-        local v32 = v21:WaitForChild(v12.Name)
-        local _ = v32:WaitForChild("health")
-        local l_blood_0 = v32:WaitForChild("blood")
-        local l_cooldowns_0 = v32:WaitForChild("cooldowns")
-        local v36 = require(script.grapple)
-        local v37 = require(script.push)
-        local v38 = require(script.selfDestruct)
-        v36.setGrapple(l_cooldowns_0, v0, v12, v14, v13, v3, v4, v5, v6, v9, v10, v8, v11, v18, v17, v19, v16, v20, v30, v29, v22, v23, v24, v32)
-        v37.setPush(v12, v3, l_cooldowns_0, v13, v14, v11, v8, v7, v30, v29, v5, v18, v1, v2, v0)
-        v38.setSelfDestruct(v12, v29, v8, l_blood_0, v5)
-        v18.setAbilityCooldowns(v32, l_cooldowns_0, v29, v31, script, nil)
-    end
+	setMetalSonicVariables = function(stats, hitboxes, bodyParts, currentCamera, mouse, abilitiesRemote, hitRegRemote, tweenService, collectionService, userInputService, contextActionService, debris, character, humanoidRootPart, humanoid, abilitiesGui, crosshair, dataStorage, shortcuts, camera, mobileButtons, displayPlayers, currentMap, clientReplication, secondaryHud, _)
+		local abilitiesScreen = abilitiesGui.abilitiesScreen
+		local regular = abilitiesScreen.regular
+		local mobile = abilitiesScreen.mobile
+
+		-- one entry per ability: [1] = PC slot, [2] = mobile slot
+		local slots = {
+			grapple = {
+				regular:WaitForChild("grapple"),
+				mobile:WaitForChild("grapple")
+			},
+			push = {
+				regular:WaitForChild("push"),
+				mobile:WaitForChild("push")
+			},
+			selfDestruct = {
+				regular:WaitForChild("selfDestruct"),
+				mobile:WaitForChild("selfDestruct")
+			}
+		}
+		local animations = {
+			push = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "metalsonicPush")),
+			grapple = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "tailsCannonShoot")),
+			grappleStruggle = dataStorage.createAnimation(129905384227419),
+			grappleIdle = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "metalSonicGrappleIdle"))
+		}
+		-- ability slot name, cooldown value name: read by shortcuts.setAbilityCooldowns
+		local cooldownList = {
+			{
+				"grapple",
+				"metalsonicGrappleCooldown"
+			},
+			{
+				"push",
+				"metalsonicPushCooldown"
+			},
+			{
+				"selfDestruct",
+				"metalsonicSelfDestructCooldown"
+			}
+		}
+		local displayFolder = displayPlayers:WaitForChild(character.Name)
+		-- the result is never read; the call stays because WaitForChild waits for the folder (as in the original)
+		local health = displayFolder:WaitForChild("health")
+		local blood = displayFolder:WaitForChild("blood")
+		local cooldowns = displayFolder:WaitForChild("cooldowns")
+
+		local grappleModule = require(script.grapple)
+		local pushModule = require(script.push)
+		local selfDestructModule = require(script.selfDestruct)
+
+		grappleModule.setGrapple(cooldowns, stats, character, humanoid, humanoidRootPart, currentCamera, mouse, abilitiesRemote, hitRegRemote, userInputService, contextActionService, collectionService, debris, shortcuts, dataStorage, camera, crosshair, mobileButtons, animations, slots, currentMap, clientReplication, secondaryHud, displayFolder)
+		pushModule.setPush(character, currentCamera, cooldowns, humanoidRootPart, humanoid, debris, collectionService, tweenService, animations, slots, abilitiesRemote, shortcuts, hitboxes, bodyParts, stats)
+		selfDestructModule.setSelfDestruct(character, slots, collectionService, blood, abilitiesRemote)
+
+		-- the cooldown icons on the slots count down from the values in the cooldowns folder
+		shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script, nil)
+	end
 }

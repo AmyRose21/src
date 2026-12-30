@@ -1,15 +1,43 @@
-local v0 = {}
+--[[
+    SONIC · DROP DASH  (client side)
+
+    Wired by sonic/init.luau. Pressing the dropDash slot (not already rolling, outside its
+    cooldown and while the peel out is neither active nor charging) starts callDropDash():
+    the slot goes active, the dropDash animation plays, footsteps are muted and the server is
+    told ("sonicDropDashStart"). A "DropDashVel" LinearVelocity drives the character: the
+    first jump (or any JumpRequest while rolling on the ground) launches it, a hard landing
+    bounces ("spindashDrop" sound), hitting an EXE / minion / decoy model bounces off it and
+    reports "sonicDropDashHit" (the third hit ends the dash), the mesh fades 6 s after
+    landing ("sonicDropDashFade") and the dash ends 7 s after landing. cancelDropDash()
+    disconnects everything, restores the slot, the footsteps and the mouse and reports
+    "sonicDropDashEnd".
+
+    setDropDash(...) arguments (from the call in sonic/init.luau):
+      character          Model         the local player's character (raycast filter, parent / stunned tag checks)
+      humanoidRootPart   Part          character.HumanoidRootPart (raycasts, DropDashVel, aim)
+      humanoid           Humanoid      character.Humanoid (Health, ChangeState)
+      cooldownsFolder    Folder        displayPlayers.<player>.cooldowns
+      abilityRemote      RemoteEvent   remotes.abilities
+      abilitiesUI        table         { dropDash = { regularSlot, mobileSlot }, peelOut = { regularSlot, mobileSlot } }
+      animationsTable    table         { dropDash = AnimationTrack, peelOutRun = AnimationTrack }
+      shortcuts          module        abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+      _                  Debris        unused here
+      stats              Folder        PlayerGui.stats (muteFootstepSounds)
+
+    Spanish comments of the decompiled file were translated to English.
+]]
+local dropDash = {}
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local Debris = game:GetService("Debris")
-local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris") -- fetched but never used here (kept from the original)
+local TweenService = game:GetService("TweenService") -- fetched but never used here (kept from the original)
 
-v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemote, abilitiesUI, animationsTable, shortcuts, debris, stats)
+function dropDash.setDropDash(character, humanoidRootPart, humanoid, cooldownsFolder, abilityRemote, abilitiesUI, animationsTable, shortcuts, _, stats)
 	local isRolling = false
 	local isBouncing = false
 	local hasLanded = false
 	local isJumping = false
-	local bodyVel = nil
+	local bodyVelocity = nil
 	local physicsConnection = nil
 	local jumpConnection = nil
 
@@ -17,13 +45,13 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.FilterDescendantsInstances = {character}
+	rayParams.FilterDescendantsInstances = { character }
 
 	local function GetSlopeData()
-		local downRay = workspace:Raycast(hrp.Position, Vector3.new(0, -6, 0), rayParams)
+		local downRay = workspace:Raycast(humanoidRootPart.Position, Vector3.new(0, -6, 0), rayParams)
 		if downRay then
 			local surfaceNormal = downRay.Normal
-			local forwardVector = hrp.CFrame.LookVector
+			local forwardVector = humanoidRootPart.CFrame.LookVector
 			local rightVector = forwardVector:Cross(surfaceNormal)
 			local slopeForward = surfaceNormal:Cross(rightVector)
 			return slopeForward, surfaceNormal, downRay.Distance
@@ -33,16 +61,20 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 		return camDir, nil, nil
 	end
 
-	v0.dropDash = function(inputState)
+	function dropDash.dropDash(inputState)
 		if inputState == Enum.UserInputState.Begin then
-			if not isRolling and shortcuts.checkForCooldowns(cooldownsFolder, "sonicDropDashCooldown") == false and abilitiesUI.peelOut[1]:GetAttribute("active") == false and abilitiesUI.peelOut[1]:GetAttribute("charging") == false then
+			if not isRolling
+				and shortcuts.checkForCooldowns(cooldownsFolder, "sonicDropDashCooldown") == false
+				and abilitiesUI.peelOut[1]:GetAttribute("active") == false
+				and abilitiesUI.peelOut[1]:GetAttribute("charging") == false then
+
 				shortcuts.secureLocalCooldowns(cooldownsFolder, "sonicDropDashCooldown")
-				v0.callDropDash()
+				dropDash.callDropDash()
 			end
 		end
 	end
 
-	v0.callDropDash = function()
+	function dropDash.callDropDash()
 		isRolling = true
 		isBouncing = false
 		isJumping = false
@@ -53,7 +85,7 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 		animationsTable.dropDash:Play(0.5)
 		stats:SetAttribute("muteFootstepSounds", true)
 
-		-- Notificar al servidor para activar efectos y ocultar cuerpo
+		-- Tell the server to enable the effects and hide the body
 		abilityRemote:FireServer("sonicDropDashStart")
 
 		isFadingMesh = false
@@ -61,32 +93,32 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 		local startTime = tick()
 		local MAX_SPEED = 65
 		local currentScalarSpeed = 20
-		local ACCELERATION = 43.3      
-		local TURN_DECEL = 45          
-		local MIN_DRIFT_SPEED = 25     
-		local TRACTION = 4.5           
+		local ACCELERATION = 43.3
+		local TURN_DECEL = 45
+		local MIN_DRIFT_SPEED = 25
+		local TRACTION = 4.5
 
-		local currentVelocityVector = hrp.CFrame.LookVector * currentScalarSpeed
+		local currentVelocityVector = humanoidRootPart.CFrame.LookVector * currentScalarSpeed
 		local hitCount = 0
 
-		-- FÍSICAS MODERNAS (Iguales a las del EXE para evitar fricción y rebotes)
-		bodyVel = Instance.new("LinearVelocity")
-		bodyVel.Name = "DropDashVel"
-		bodyVel.Attachment0 = hrp:FindFirstChildOfClass("Attachment") or Instance.new("Attachment", hrp)
-		bodyVel.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-		bodyVel.MaxAxesForce = Vector3.new(0, 0, 0)
-		bodyVel.Parent = hrp
+		-- MODERN PHYSICS (the same as the EXE's, to avoid friction and bounces)
+		bodyVelocity = Instance.new("LinearVelocity")
+		bodyVelocity.Name = "DropDashVel"
+		bodyVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment") or Instance.new("Attachment", humanoidRootPart)
+		bodyVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		bodyVelocity.MaxAxesForce = Vector3.new(0, 0, 0)
+		bodyVelocity.Parent = humanoidRootPart
 
 		local _, normal, dist = GetSlopeData()
 		if (normal ~= nil) or (dist and dist < 5) then
 			isJumping = true
 			humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-			hrp.CFrame = hrp.CFrame + Vector3.new(0, 1, 0)
-			currentVelocityVector = hrp.CFrame.LookVector * MAX_SPEED
-			hrp.AssemblyLinearVelocity = Vector3.new(currentVelocityVector.X, 60, currentVelocityVector.Z)
+			humanoidRootPart.CFrame = humanoidRootPart.CFrame + Vector3.new(0, 1, 0)
+			currentVelocityVector = humanoidRootPart.CFrame.LookVector * MAX_SPEED
+			humanoidRootPart.AssemblyLinearVelocity = Vector3.new(currentVelocityVector.X, 60, currentVelocityVector.Z)
 			task.delay(0.35, function() isJumping = false end)
 		else
-			currentVelocityVector = hrp.CFrame.LookVector * MAX_SPEED
+			currentVelocityVector = humanoidRootPart.CFrame.LookVector * MAX_SPEED
 		end
 
 		jumpConnection = UserInputService.JumpRequest:Connect(function()
@@ -94,8 +126,8 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 				local _, jNormal, jDist = GetSlopeData()
 				if (jNormal or (jDist and jDist < 6)) and not isJumping then
 					isJumping = true
-					hrp.AssemblyLinearVelocity = Vector3.new(currentVelocityVector.X, 70, currentVelocityVector.Z)
-					if bodyVel then bodyVel.MaxAxesForce = Vector3.new(0, 0, 0) end
+					humanoidRootPart.AssemblyLinearVelocity = Vector3.new(currentVelocityVector.X, 70, currentVelocityVector.Z)
+					if bodyVelocity then bodyVelocity.MaxAxesForce = Vector3.new(0, 0, 0) end
 					task.delay(0.3, function() isJumping = false end)
 				end
 			end
@@ -103,20 +135,20 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 
 		physicsConnection = RunService.Heartbeat:Connect(function(dt)
 			if not isRolling or not character.Parent or humanoid.Health <= 0 or character:HasTag("stunned") then
-				v0.cancelDropDash()
+				dropDash.cancelDropDash()
 				return
 			end
 
 			local elapsedTime = tick() - startTime
 
-			-- Desvanecer mesh al segundo 6
+			-- Fade the mesh at second 6
 			if hasLanded and elapsedTime > 6 and not isFadingMesh then
 				isFadingMesh = true
 				abilityRemote:FireServer("sonicDropDashFade")
 			end
 
 			if hasLanded and (elapsedTime > 7) then
-				v0.cancelDropDash()
+				dropDash.cancelDropDash()
 				return
 			end
 
@@ -126,32 +158,33 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 			local lookDir = Vector3.new(camLook.X, 0, camLook.Z).Unit
 
 			local isGrounded = (surfaceNormal ~= nil) and (distToGround and distToGround < 4)
-			if hrp.AssemblyLinearVelocity.Y < 0 then
-				lastYVelocity = hrp.AssemblyLinearVelocity.Y
+			-- lastYVelocity is NOT declared anywhere: it is a global, kept exactly as in the original
+			if humanoidRootPart.AssemblyLinearVelocity.Y < 0 then
+				lastYVelocity = humanoidRootPart.AssemblyLinearVelocity.Y
 			end
 
 			if not hasLanded then
-				if hrp.AssemblyLinearVelocity.Y > 5 then
-					if bodyVel then bodyVel.MaxAxesForce = Vector3.new(0, 0, 0) end
-					local targetCFrame = CFrame.lookAt(hrp.Position, hrp.Position + lookDir)
-					hrp.CFrame = hrp.CFrame:Lerp(targetCFrame, 0.5)
-					currentVelocityVector = hrp.AssemblyLinearVelocity * Vector3.new(1,0,1)
+				if humanoidRootPart.AssemblyLinearVelocity.Y > 5 then
+					if bodyVelocity then bodyVelocity.MaxAxesForce = Vector3.new(0, 0, 0) end
+					local targetCFrame = CFrame.lookAt(humanoidRootPart.Position, humanoidRootPart.Position + lookDir)
+					humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(targetCFrame, 0.5)
+					currentVelocityVector = humanoidRootPart.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
 					return
 				end
 
 				if isGrounded and not isJumping then
 					if lastYVelocity < -40 then
 						local bouncePower = math.abs(lastYVelocity) * 0.35
-						hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, bouncePower, hrp.AssemblyLinearVelocity.Z)
+						humanoidRootPart.AssemblyLinearVelocity = Vector3.new(humanoidRootPart.AssemblyLinearVelocity.X, bouncePower, humanoidRootPart.AssemblyLinearVelocity.Z)
 						abilityRemote:FireServer("playSpindashSound", "spindashDrop")
 						lastYVelocity = 0
 						return
 					else
 						hasLanded = true
 						startTime = tick()
-						if bodyVel then bodyVel.MaxAxesForce = Vector3.new(100000, 0, 100000) end
+						if bodyVelocity then bodyVelocity.MaxAxesForce = Vector3.new(100000, 0, 100000) end
 
-						local landVel = hrp.AssemblyLinearVelocity * Vector3.new(1,0,1)
+						local landVel = humanoidRootPart.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
 						if landVel.Magnitude > 20 then
 							currentVelocityVector = landVel
 							currentScalarSpeed = landVel.Magnitude
@@ -160,23 +193,23 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 						end
 					end
 				else
-					if bodyVel then bodyVel.MaxAxesForce = Vector3.new(0, 0, 0) end
-					local targetCFrame = CFrame.lookAt(hrp.Position, hrp.Position + lookDir)
-					hrp.CFrame = hrp.CFrame:Lerp(targetCFrame, 0.5)
+					if bodyVelocity then bodyVelocity.MaxAxesForce = Vector3.new(0, 0, 0) end
+					local targetCFrame = CFrame.lookAt(humanoidRootPart.Position, humanoidRootPart.Position + lookDir)
+					humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(targetCFrame, 0.5)
 					return
 				end
 			end
 
-			-- [FIX] ELIMINADO EL FORZADO DE ESTADO RUNNING EN EL SUELO (Causa del tembleque vertical)
+			-- [FIX] The forced RUNNING state on the ground was removed (it caused the vertical jitter)
 
-			if isBouncing and bodyVel then
-				bodyVel.MaxAxesForce = Vector3.new(100000, 0, 100000)
+			if isBouncing and bodyVelocity then
+				bodyVelocity.MaxAxesForce = Vector3.new(100000, 0, 100000)
 				return
 			end
 
 			local moveDirNorm = currentVelocityVector.Unit
-			if moveDirNorm.Magnitude == 0 then moveDirNorm = hrp.CFrame.LookVector end
-			local hitRay = workspace:Raycast(hrp.Position, moveDirNorm * 3.5, rayParams)
+			if moveDirNorm.Magnitude == 0 then moveDirNorm = humanoidRootPart.CFrame.LookVector end
+			local hitRay = workspace:Raycast(humanoidRootPart.Position, moveDirNorm * 3.5, rayParams)
 
 			if hitRay and hitRay.Instance and not isBouncing then
 				local targetModel = hitRay.Instance:FindFirstAncestorOfClass("Model")
@@ -187,15 +220,15 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 						abilityRemote:FireServer("sonicDropDashHit", targetModel)
 
 						if hitCount >= 3 then
-							if bodyVel then bodyVel:Destroy() bodyVel = nil end
-							hrp.Velocity = (moveDirNorm * -60) + Vector3.new(0, 35, 0)
-							v0.cancelDropDash()
+							if bodyVelocity then bodyVelocity:Destroy() bodyVelocity = nil end
+							humanoidRootPart.Velocity = (moveDirNorm * -60) + Vector3.new(0, 35, 0)
+							dropDash.cancelDropDash()
 							return
 						else
-							if bodyVel then
-								bodyVel.MaxAxesForce = Vector3.new(100000, 0, 100000)
-								bodyVel.VectorVelocity = -moveDirNorm * 45
-								hrp.AssemblyLinearVelocity = Vector3.new(0, 25, 0)
+							if bodyVelocity then
+								bodyVelocity.MaxAxesForce = Vector3.new(100000, 0, 100000)
+								bodyVelocity.VectorVelocity = -moveDirNorm * 45
+								humanoidRootPart.AssemblyLinearVelocity = Vector3.new(0, 25, 0)
 							end
 							currentScalarSpeed = currentScalarSpeed * 0.8
 							currentVelocityVector = -moveDirNorm * 45
@@ -206,8 +239,8 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 				end
 			end
 
-			if bodyVel and not isBouncing and hasLanded then
-				bodyVel.MaxAxesForce = Vector3.new(100000, 0, 100000)
+			if bodyVelocity and not isBouncing and hasLanded then
+				bodyVelocity.MaxAxesForce = Vector3.new(100000, 0, 100000)
 
 				local currentDir = currentVelocityVector.Unit
 				if currentVelocityVector.Magnitude < 1 then currentDir = lookDir end
@@ -226,34 +259,34 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 
 				currentVelocityVector = currentVelocityVector:Lerp(targetVector, lerpAlpha)
 
-				-- Estabilizar alineación de CFrame recta (Como el EXE)
-				local targetCFrame = CFrame.lookAt(hrp.Position, Vector3.new(hrp.Position.X + lookDir.X, hrp.Position.Y, hrp.Position.Z + lookDir.Z))
-				hrp.CFrame = hrp.CFrame:Lerp(targetCFrame, 0.8)
+				-- Keep the CFrame aligned straight (like the EXE)
+				local targetCFrame = CFrame.lookAt(humanoidRootPart.Position, Vector3.new(humanoidRootPart.Position.X + lookDir.X, humanoidRootPart.Position.Y, humanoidRootPart.Position.Z + lookDir.Z))
+				humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(targetCFrame, 0.8)
 
-				local wallRay = workspace:Raycast(hrp.Position, currentVelocityVector.Unit * 3.5, rayParams)
+				local wallRay = workspace:Raycast(humanoidRootPart.Position, currentVelocityVector.Unit * 3.5, rayParams)
 				local isHittingWall = false
 				if wallRay and wallRay.Instance and wallRay.Instance.CanCollide and math.abs(wallRay.Normal.Y) < 0.5 then
 					isHittingWall = true
 				end
 
 				if isHittingWall then
-					bodyVel.VectorVelocity = Vector3.zero
+					bodyVelocity.VectorVelocity = Vector3.zero
 					currentVelocityVector = Vector3.zero
-					currentScalarSpeed = 0 
+					currentScalarSpeed = 0
 				else
-					bodyVel.VectorVelocity = currentVelocityVector
+					bodyVelocity.VectorVelocity = currentVelocityVector
 				end
 			end
 		end)
 	end
 
-	v0.cancelDropDash = function()
+	function dropDash.cancelDropDash()
 		if not isRolling then return end
 		isRolling = false
 
 		if physicsConnection then physicsConnection:Disconnect() physicsConnection = nil end
 		if jumpConnection then jumpConnection:Disconnect() jumpConnection = nil end
-		if bodyVel then bodyVel:Destroy() bodyVel = nil end
+		if bodyVelocity then bodyVelocity:Destroy() bodyVelocity = nil end
 
 		abilitiesUI.dropDash[1]:SetAttribute("active", false)
 		animationsTable.dropDash:Stop(0.2)
@@ -264,4 +297,4 @@ v0.setDropDash = function(character, hrp, humanoid, cooldownsFolder, abilityRemo
 	end
 end
 
-return v0
+return dropDash

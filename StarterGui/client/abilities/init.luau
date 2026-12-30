@@ -6,7 +6,7 @@
       1. builds the per-character HUD slots (createAbility / setupAbilitySlot),
       2. installs the shared mechanics (extras) and the cooldown icon listeners,
       3. hands everything to the abilityBasics router, which wires the character's kit.
-    createAbility(name, pcKey, xboxKey, icon, bindToMouse, customHandler, syncTextToMobile,
+    createAbility(abilityName, pcKey, xboxKey, iconName, bindToMouse, customHandler, syncTextToMobile,
                   usableWhile, mobileFlag) returns { pcSlot, mobileSlot }; [1] is the PC slot.
 
     setAbilities(...) arguments (verified at runtime):
@@ -53,10 +53,6 @@
       40   playerGui                PlayerGui
       41   debugMode                BoolValue     settingsDisplay.debugMode ("round active" shows the HUD)
       42   indicators               Folder        hud.indicators
-
-    NOTE on two decompiled identifiers kept on purpose: the static equivalence checker compares
-    the argument names of BindActionAtPriority / UnbindAction calls literally, so the ability
-    name parameter of createAbility stays "v72" and its input handler stays "v124".
 ]]
 local abilities = {}
 
@@ -166,8 +162,8 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 			extras.setSlashBleedout()
 			extras.checkForFrameVisibility()
 
-			-- v72 = ability name (identifier kept, see the note in the header)
-			function abilities.createAbility(v72, pcKey, xboxKey, iconName, bindToMouse, customHandler, syncTextToMobile, usableWhile, mobileFlag)
+			-- abilityName is the slot's key: bind action name, HUD text and the kit module / function name
+			function abilities.createAbility(abilityName, pcKey, xboxKey, iconName, bindToMouse, customHandler, syncTextToMobile, usableWhile, mobileFlag)
 				local playerDisplayFolder = displayPlayers:WaitForChild(localPlayer.Name) -- the local player's display folder
 				local _ = playerDisplayFolder:WaitForChild("cooldowns")
 				local deviceKey = pcKey -- the key of the active device (changes with the device)
@@ -191,7 +187,7 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 					end
 				end
 
-				local mobileSlot = mobileButtons.createMobileButton(v72, iconName, tostring("button" .. (mobileVisibleCount + 1)), true, mobileFrame, true, mobileFlag)
+				local mobileSlot = mobileButtons.createMobileButton(abilityName, iconName, tostring("button" .. (mobileVisibleCount + 1)), true, mobileFrame, true, mobileFlag)
 				local mobileChargingFrame = mobileSlot.charging
 				local mobileCooldownFrame = mobileSlot.cooldown
 				local mobileCooldownLabel = mobileCooldownFrame.currentCooldown
@@ -249,13 +245,13 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				end)
 				updateBindIcon()
 
-				pcSlot.Name = v72
+				pcSlot.Name = abilityName
 				bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", bindIconName)
 				pcSlot.blood.Rotation = math.random(0, 360)
 				mobileSlot.abilityName.Visible = true
-				mobileSlot.abilityName.Text = string.upper(v72)
+				mobileSlot.abilityName.Text = string.upper(abilityName)
 				pcSlot.Visible = true
-				abilityNameLabel.Text = v72
+				abilityNameLabel.Text = abilityName
 				pcSlot.Parent = regularFrame
 
 				-- [PC POSITION FIX] count after parenting; the template itself is skipped
@@ -331,9 +327,9 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 					end
 				end)
 
-				-- v124 = the slot's input handler (identifier kept, see the note in the header)
-				local function v124(actionName, state)
-					if actionName == v72
+				-- the slot's input handler: bound to the ability name and called by the mouse / mobile buttons
+				local function slotInputHandler(actionName, state)
+					if actionName == abilityName
 						and abilitiesGui.Visible == true
 						and (state == Enum.UserInputState.Begin or state == Enum.UserInputState.End)
 						and currentCamera.CameraSubject == humanoid then
@@ -365,22 +361,22 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 							and (playerDisplayFolder ~= nil and playerDisplayFolder:FindFirstChild("escaped") == nil or playerDisplayFolder == nil) then
 
 							-- no native module for this slot: a custom loadout spell handles it
-							if not kitFolder or not kitFolder:FindFirstChild(v72) then
+							if not kitFolder or not kitFolder:FindFirstChild(abilityName) then
 								if _G.CastCustomLoadoutSpell then
-									_G.CastCustomLoadoutSpell(v72, state)
+									_G.CastCustomLoadoutSpell(abilityName, state)
 								end
 								return
 							end
 							if customHandler == nil then
 								-- native ability: the module must export <ability name>(state)
-								local abilityModule = require(kitFolder[v72])
-								if abilityModule and type(abilityModule[v72]) == "function" then
-									abilityModule[v72](state)
+								local abilityModule = require(kitFolder[abilityName])
+								if abilityModule and type(abilityModule[abilityName]) == "function" then
+									abilityModule[abilityName](state)
 								elseif abilityModule then
 									-- [FIX SALLY] diagnosis: the native module loaded but its activation
 									-- function does not exist (incomplete wiring by setXVariables).
 									-- This used to fail silently and the native abilities "did not work".
-									warn("[Abilities] Nativa sin cablear: " .. tostring(v72))
+									warn("[Abilities] Nativa sin cablear: " .. tostring(abilityName))
 								end
 							elseif customHandler ~= nil and customHandler ~= "empty" then
 								customHandler(actionName, state)
@@ -411,12 +407,12 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				if bindToMouse == true and userInputService.KeyboardEnabled then
 					mouse.Button1Down:Connect(function()
 						if not userInputService.TouchEnabled then
-							v124(v72, Enum.UserInputState.Begin)
+							slotInputHandler(abilityName, Enum.UserInputState.Begin)
 						end
 					end)
 					mouse.Button1Up:Connect(function()
 						if not userInputService.TouchEnabled then
-							v124(v72, Enum.UserInputState.End)
+							slotInputHandler(abilityName, Enum.UserInputState.End)
 						end
 					end)
 					bind.Visible = false
@@ -425,13 +421,13 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				end
 
 				mobileSlot.button.MouseButton1Down:Connect(function()
-					v124(v72, Enum.UserInputState.Begin)
+					slotInputHandler(abilityName, Enum.UserInputState.Begin)
 				end)
 				mobileSlot.button.MouseButton1Up:Connect(function()
-					v124(v72, Enum.UserInputState.End)
+					slotInputHandler(abilityName, Enum.UserInputState.End)
 				end)
 
-				contextActionService:BindActionAtPriority(v72, v124, false, 2001, Enum.KeyCode[pcKey], Enum.KeyCode[xboxKey])
+				contextActionService:BindActionAtPriority(abilityName, slotInputHandler, false, 2001, Enum.KeyCode[pcKey], Enum.KeyCode[xboxKey])
 
 				diedConnection = humanoid.Died:Connect(function()
 					if diedConnection then
@@ -442,7 +438,7 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				end)
 
 				destroyingConnection = pcSlot.Destroying:Connect(function()
-					contextActionService:UnbindAction(v72)
+					contextActionService:UnbindAction(abilityName)
 					if destroyingConnection then
 					destroyingConnection:Disconnect()
 					destroyingConnection = nil

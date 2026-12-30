@@ -30,10 +30,6 @@
       shortcuts        module       abilities/shortcuts
       mobileButtons    module       mobileButtons (createMobileButton)
       hitboxes         table        { mainHitbox, secondaryHitbox } (syncHitboxes bookkeeping)
-
-    Note: "v33" (input state) and "v39" (the grabPunch action handler) keep their
-    decompiler names on purpose: the static equivalence checker compares the arguments
-    of BindActionAtPriority and the free identifiers token by token.
 ]]
 local grab = {}
 
@@ -143,8 +139,8 @@ function grab.setGrab(secondaryHud, torso, mouse, character, rootPart, humanoid,
 		task.delay(0.1, function() isCancelling = false end)
 	end
 
-	function grab.grab(v33)
-		if v33 == Enum.UserInputState.Begin then
+	function grab.grab(inputState)
+		if inputState == Enum.UserInputState.Begin then
 			-- Begin only: no other main ability running, outside the cooldown, not knocked
 			-- back or grabbed by someone else
 			if slots.grab[1]:GetAttribute("active") == false and slots.attack[1]:GetAttribute("active") == false and slots.charge[1]:GetAttribute("active") == false and slots.block[1]:GetAttribute("active") == false and shortcuts.checkForCooldowns(cooldowns, "kolossosGrabCooldown") == false and rootPart:FindFirstChild("knockback") == nil and not displayFolder:FindFirstChild("grappled") then
@@ -241,7 +237,7 @@ function grab.setGrab(secondaryHud, torso, mouse, character, rootPart, humanoid,
 	end
 
 	-- ContextAction handler for the "grabPunch" action
-	local function v39(actionName, inputState)
+	local function grabPunchHandler(actionName, inputState)
 		if actionName == "grabPunch" then
 			attemptPunch(inputState)
 		end
@@ -311,7 +307,7 @@ function grab.setGrab(secondaryHud, torso, mouse, character, rootPart, humanoid,
 				end)
 			end)
 
-			contextActionService:BindActionAtPriority("grabPunch", v39, false, 2002, Enum.KeyCode.F, Enum.KeyCode.ButtonR2)
+			contextActionService:BindActionAtPriority("grabPunch", grabPunchHandler, false, 2002, Enum.KeyCode.F, Enum.KeyCode.ButtonR2)
 			-- mobile: the dedicated punch button
 			mobilePunchConnection = punchMobileButton.button.MouseButton1Click:Connect(function()
 				attemptPunch(Enum.UserInputState.Begin)
@@ -341,9 +337,9 @@ function grab.setGrab(secondaryHud, torso, mouse, character, rootPart, humanoid,
 			return
 		end
 
-		local v50_stoppedConn, v51_endConn, v52_steppedConn
-		local v53_hasReachedEnd = false
-		local v54_currentSpeed = 65
+		local stoppedConnection, endMarkerConnection, steppedConnection
+		local hasReachedEnd = false
+		local currentSpeed = 65
 
 		if rootPart:FindFirstChild("lunge") then
 			rootPart.lunge:Destroy()
@@ -358,23 +354,23 @@ function grab.setGrab(secondaryHud, torso, mouse, character, rootPart, humanoid,
 		lungeVelocity.MaxAxesForce = Vector3.new(45000, 0, 45000)
 		lungeVelocity.Parent = rootPart
 
-		v52_steppedConn = runService.Stepped:Connect(function()
+		steppedConnection = runService.Stepped:Connect(function()
 			if stats:GetAttribute("isRunning") == true and humanoid.MoveDirection.Magnitude > 0.1 then
-				if v53_hasReachedEnd then
-					if v54_currentSpeed < 85 then
-						v54_currentSpeed = v54_currentSpeed + 1
+				if hasReachedEnd then
+					if currentSpeed < 85 then
+						currentSpeed = currentSpeed + 1
 					end
 				end
-				lungeVelocity.VectorVelocity = humanoid.MoveDirection * v54_currentSpeed
+				lungeVelocity.VectorVelocity = humanoid.MoveDirection * currentSpeed
 			else
 				lungeVelocity.VectorVelocity = Vector3.zero
 			end
 		end)
 
-		v50_stoppedConn = animations.grab.Stopped:Connect(function()
-			if v50_stoppedConn then v50_stoppedConn:Disconnect(); v50_stoppedConn = nil end
-			if v51_endConn then v51_endConn:Disconnect(); v51_endConn = nil end
-			if v52_steppedConn then v52_steppedConn:Disconnect(); v52_steppedConn = nil end
+		stoppedConnection = animations.grab.Stopped:Connect(function()
+			if stoppedConnection then stoppedConnection:Disconnect(); stoppedConnection = nil end
+			if endMarkerConnection then endMarkerConnection:Disconnect(); endMarkerConnection = nil end
+			if steppedConnection then steppedConnection:Disconnect(); steppedConnection = nil end
 
 			if lungeVelocity and lungeVelocity.Parent then
 				lungeVelocity:Destroy()
@@ -391,9 +387,9 @@ function grab.setGrab(secondaryHud, torso, mouse, character, rootPart, humanoid,
 			end)
 		end)
 
-		v51_endConn = animations.grab:GetMarkerReachedSignal("end"):Connect(function()
-			v53_hasReachedEnd = true
-			if v51_endConn then v51_endConn:Disconnect(); v51_endConn = nil end
+		endMarkerConnection = animations.grab:GetMarkerReachedSignal("end"):Connect(function()
+			hasReachedEnd = true
+			if endMarkerConnection then endMarkerConnection:Disconnect(); endMarkerConnection = nil end
 		end)
 	end)
 

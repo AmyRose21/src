@@ -1,57 +1,80 @@
 --!strict
-local v0 = {}
+--[[
+    METAL SONIC · SELF REPAIR  (client side)  -- NOT WIRED
 
-v0.setSelfRepair = function(v1, v2, v3, v4, v5, v6, v7)
-    -- v1: displayPlayers, v2: abilities (ui), v3: remote, v4: userInput, v5: cooldowns folder, v6: mobile buttons, v7: gui module
-    
-    -- Crear botón móvil (reutilizamos template, posición 3 o 4 según preferencia, aquí usamos una custom)
-    local mobileBtn = v6.createMobileButton("selfRepair", "metalsonicGrapple", "button3", false, nil, true)
-    
-    -- Configurar UI de PC (Tercer botón, letra C)
-    local buttonUI = v2.selfRepair[1]
-    
-    -- Usamos una animación genérica o reutilizamos una existente para el cliente
-    -- (La lógica visual fuerte está en el servidor/replication)
-    
-    v0.selfRepair = function(inputState)
-        if inputState == Enum.UserInputState.Begin then
-            -- Verificar cooldowns y estados bloqueantes
-            if v5:FindFirstChild("metalsonicSelfRepairCooldown") == nil 
-               and v2.grapple[1]:GetAttribute("active") == false 
-               and v2.push[1]:GetAttribute("active") == false then
-                
-                v3:FireServer("selfRepair")
-                -- No aplicamos cooldown local inmediato aquí porque el servidor valida la salud
-            end
-        end
-    end
-    
-    -- Conectar Input
-    v4:BindActionAtPriority("selfRepair", function(_, state, _)
-        v0.selfRepair(state)
-    end, false, 2003, Enum.KeyCode.C, Enum.KeyCode.ButtonL1)
-    
-    -- Conectar Botón Móvil
-    mobileBtn.button.MouseButton1Click:Connect(function()
-        v0.selfRepair(Enum.UserInputState.Begin)
-    end)
-    
-    -- Ocultar/Mostrar según dispositivo (Gestionado por init, pero aseguramos visibilidad si es mobile)
-    if v4.TouchEnabled then
-        mobileBtn.Visible = true
-    end
-    
-    -- [VISUAL] Escuchar evento para saber cuándo activar el UI de "Active"
-    local connection
-    connection = v3.OnClientEvent:Connect(function(action, status)
-        if action == "selfRepairState" then
-            if status == true then
-                v2.selfRepair[1]:SetAttribute("active", true)
-            else
-                v2.selfRepair[1]:SetAttribute("active", false)
-            end
-        end
-    end)
+    Nothing requires this module: metalsonic/init.luau only wires grapple, push and
+    selfDestruct (its slots table has no "selfRepair" entry) and no script calls
+    setSelfRepair. The code is kept exactly as it was.
+
+    When called, setSelfRepair creates the mobile "selfRepair" button, binds the input
+    ("selfRepair": C / L1, priority 2003) and the button click to selfRepair(inputState),
+    which reports "selfRepair" to the server while no "metalsonicSelfRepairCooldown" value
+    exists and the grapple and push slots are inactive; "selfRepairState" from the server
+    toggles the slot's "active" attribute.
+
+    setSelfRepair(...) arguments (NO call site exists: the roles below come from the body
+    and from the old parameter dictionary, which agree wherever the body reads the value):
+      _                  ?              old dictionary: displayPlayers -- never read (role not verified)
+      slots              table          { selfRepair, grapple, push = { regularSlot, mobileSlot } } (old dictionary: "abilities (ui)")
+      abilitiesRemote    RemoteEvent     remotes.abilities (FireServer "selfRepair", OnClientEvent)
+      userInputService   UserInputService (BindActionAtPriority, TouchEnabled)
+      cooldowns          Folder          displayPlayers.<player>.cooldowns (old dictionary: "cooldowns folder")
+      mobileButtons      module          client mobileButtons (createMobileButton)
+      _                  ?              old dictionary: gui module -- never read (role not verified)
+
+    Spanish comments of the decompiled file were translated to English.
+]]
+local selfRepair = {}
+
+function selfRepair.setSelfRepair(_, slots, abilitiesRemote, userInputService, cooldowns, mobileButtons, _)
+	-- Create the mobile button (the template is reused; position 3 or 4 depending on preference, a custom one is used here)
+	local mobileButton = mobileButtons.createMobileButton("selfRepair", "metalsonicGrapple", "button3", false, nil, true)
+
+	-- PC UI (third button, letter C). buttonUI is never read; the index itself stays as in the original
+	local buttonUI = slots.selfRepair[1]
+
+	-- A generic or an existing animation is reused for the client
+	-- (the heavy visual logic lives on the server / replication)
+
+	function selfRepair.selfRepair(inputState)
+		if inputState == Enum.UserInputState.Begin then
+			-- Check cooldowns and blocking states
+			if cooldowns:FindFirstChild("metalsonicSelfRepairCooldown") == nil
+				and slots.grapple[1]:GetAttribute("active") == false
+				and slots.push[1]:GetAttribute("active") == false then
+
+				abilitiesRemote:FireServer("selfRepair")
+				-- No local cooldown is applied right away because the server validates health
+			end
+		end
+	end
+
+	-- Bind the input
+	userInputService:BindActionAtPriority("selfRepair", function(_, state, _)
+		selfRepair.selfRepair(state)
+	end, false, 2003, Enum.KeyCode.C, Enum.KeyCode.ButtonL1)
+
+	-- Connect the mobile button
+	mobileButton.button.MouseButton1Click:Connect(function()
+		selfRepair.selfRepair(Enum.UserInputState.Begin)
+	end)
+
+	-- Hide / show per device (managed by init, but visibility is ensured on mobile)
+	if userInputService.TouchEnabled then
+		mobileButton.Visible = true
+	end
+
+	-- [VISUAL] Listen for the event that tells when to activate the "Active" UI
+	local connection
+	connection = abilitiesRemote.OnClientEvent:Connect(function(action, status)
+		if action == "selfRepairState" then
+			if status == true then
+				slots.selfRepair[1]:SetAttribute("active", true)
+			else
+				slots.selfRepair[1]:SetAttribute("active", false)
+			end
+		end
+	end)
 end
 
-return v0
+return selfRepair

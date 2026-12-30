@@ -4619,3 +4619,138 @@ request; the harness built this session is the safety net for it.
 3. Re-run `equivalence.py --fn` on the 12 function-form files to confirm STRICT in the main session.
 4. Cosmetic pass on the 33 S65 files (residual `vN` names) — optional, needs the kit twin units rebuilt.
 5. Block 2 on request, same method.
+
+## 37. SESSION 67 (2026-12-30) — S67: BLOCK 2 KITS + CLIENT CORE (rewrite of every remaining decompiled client file)
+
+### 37.1 Scope (measured after fetching: HEAD `3881d57` = S66 published by the owner)
+Remaining decompiled client code: 83 files / 17,426 lines in two groups:
+- **Kits (45 files / 5,893 lines):** tails, knuckles, amylegacy, eggman, shadow, rouge, cream (+overheal), blaze,
+  silver, metalsonic, sally, sallytrue. ALL REWRITTEN this session.
+- **Client core (38 files / ~11,400 lines):** `init.client.luau`, `default.luau`, `animator/*` (5),
+  `animator/playerSounds/*` (2), `buttons/*` (3), `buttons/spectate/*` (4), `indicators/*` (3),
+  `indicators/detectors/*` (9), `enviroment/*` (3), `selection/*` (2). Status in 37.2.
+Not decompiled (untouched): `metalsonic/selfRepair.luau`, `amylegacy/{amyBoost,hammerAttack,hammerSpin,hammerThrow}.luau` (stubs),
+`animator/init.luau`, `indicators` hand-written blocks, every `init.luau` of folders that was already hand-written.
+
+### 37.2 Verification (rule 6)
+- **Kits: DONE.** `scripts/verify_all.sh` (compile + analyzer kind/message diff + `equivalence.py --fn` + leftover
+  grep): 46 OK, `silver/orb.luau` differs only by 3 renamed undeclared globals (`v30`, `l_v57_0`, `v32` ->
+  `orbTimerConnection`, `orbTimerDestroyingConnection`, `diedConnection`; still globals, same sharing).
+  Load test (`twin.sh load_modules`, unit `units/load_modules.luau`, list in `/tmp/s66/load_kits.txt`): the 45
+  rewritten modules load under the mock exactly like the originals (TWIN PASS, 49 lines; the only 2 errors are
+  identical in both variants and sit in two untouched hand-written stubs).
+  NOT done: in-game behaviour of the abilities (the S65 kit twin units were not rebuilt) — the owner tests.
+- **Client core (33 files): REWRITTEN and verified the same way.** `verify_all.sh`: 31 OK; `animator/runEffects.luau`
+  differs only by one renamed undeclared global (`v13` -> `updateRunningBobble`, in unreachable code);
+  `animator/updateAnimations.luau` keeps the literal `"[syncAnimation] called with invalid v15 value:"` (a string).
+  Load test (`/tmp/s66/load_core.txt`): TWIN PASS, 30 modules load exactly like the originals (the 2 errors are
+  identical in both variants: mock members still missing for `playerSounds/init` and the freeCam ContextActionModule).
+  `init.client.luau` + `default.luau`: STRICT; every setter call's argument count checked against its setter
+  (10, 25, 24, 12, 19, 17, 13, 28, 37, 28 ...); `default.luau` marker comments intact (only their indentation
+  changed from 8 spaces to tabs). NOT done: a twin run of the bootstrap itself (it needs the complete HUD tree) —
+  the owner tests in game. Two shadowing bugs in first drafts were caught by the STRICT check and fixed before
+  delivery (a top-level `replicationRemote` in init.client, `hud`/`mobileButtonPositions` in default.luau).
+- **Result of S67: every decompiled client file is rewritten (78 files this session; 133 since S65).** Only
+  cosmetic `vN` names remain inside 5 already-rewritten S65 files (amy/hammerThrow, kolossos/charge,
+  sonicexe/attack, abilities/shortcuts, abilities/extras). Two delivery zips: `TD_S67_Bloque2_kits.zip` (install
+  first) and `TD_S67_nucleo.zip` (install second).
+
+### 37.3 Findings preserved in the kits (behaviour, not fixed)
+- tails: `armCannon` `hitChar = if HasTag then model else model` (identical branches); `Vector3.new(20000,0,20000,0)`
+  4 args; glide's `Died` handler only resets a flag; `turretRepair` RenderStepped callbacks yield with `task.wait`.
+- knuckles: `punch` calls the server before the local cooldown; `blockUsed` animation is created and never used.
+- eggman/shadow: turret slot text subtracts the turret count twice; `homingAttack` reuses the Shady tracking
+  connection variable for `Humanoid.Died` (first cancel kills the death handler); `boost` raycast filter has a
+  nested table; Shadow's homing animation is loaded from the `"sonicExeSpindash"` asset; `zapper` identical-branch
+  conditional; several `if Enum.UserInputState.Begin == Enum.UserInputState.Begin`.
+- rouge/cream/blaze: `slide` secures the cooldown after the call and fires `"cancelSlide"` on every slide-up end;
+  `overheal` cancels on a health drop of 5+, `cancelOverheal` never messages the server; `heatWave` team check
+  hits every "exe" for a team-less Blaze; `fireTornado` prunes a list with `table.remove` inside `pairs`.
+- silver/metalsonic/sally: `orb` checks the "SilverHolding" tag on the CAMERA (three places); `orb`/`grapple` send
+  the scaled ray direction when the ray hits nothing; `sally/shield/init` checks `"sallytrue"` on the camera;
+  `sallytrue/switchShields` requires `debugMode.detectors` but receives the debugMode BoolValue (would error);
+  the `sallytrue` folder is unreachable: the router maps "sallytrue"/"sallyspect" to `script.sally`.
+- Stale "DICCIONARIO" header comments in every kit init contradicted the real call site; replaced by tables
+  derived from `abilityBasics/init.luau`.
+
+### 37.4 Findings preserved in the client core (behaviour, not fixed)
+- `init.client.luau`: `module.setClientReplication()` is a dead hand-written stub (never called; its names are
+  undeclared globals in the original too — top-level locals were deliberately NOT named `shortcuts`, `dataStorage`,
+  `displayStats`, `character`, `humanoidRootPart`, `humanoid`, `stats`, `hud` so the stub stays equally dead).
+  Seven required modules are never used (blink, chase, bloodPool, cutscene, intro, info) but the `require` order
+  is kept. `secondary/gameOver.luau` (hand-written) defines `setGameOverSystem()` without parameters while init
+  passes 16 arguments (harmless).
+- `default.luau`: `setPerformanceStats` keeps the previous colour between 20 and 30 FPS; many connection locals
+  are never read.
+- `buttons/settings.luau`: `savedLayout ~= ""` compares an Instance with a string (always true); the
+  `mobileButtonPositions` ChildAdded handler tests the settings frame instead of the added child.
+- `buttons/spectate/init.luau`: when game over becomes true the free camera is marked active but not started;
+  internal key `currentSpectateTargetConnections.v4Visible` kept because member names are the API.
+- freeCam: `Spring.Reset` writes `.Position/.Velocity` while `Spring.Update` reads `.P/.V`; three locals are
+  reused for unrelated values (documented in the header). ContextActionModule: `buttonShaders` is never filled.
+- `indicators`: `exeDetector` compares the removed "decoy" instance with the local character (decoy tags never
+  cleaned); `indicatedDetector`'s hand-written block calls `shortcuts.hideTarget`, which that module does not
+  define; `morphedDetector` never checks the "morphed" tag; `downedDetector` compares a stored colour with the
+  same Highlight's outline (always true / errors without one); `abilityDetector` keeps a ~60-line dead function.
+- `animator`: `updateAnimations.playIdle` stops `invisibleIdle` twice instead of `injuredIdle`; the speed passed
+  to `Play`/`AdjustSpeed` is a string; `runEffects.setRunningBobble` returns immediately (whole body dead);
+  `movement.lockClimbingMovement` reads the old state in `StateChanged`; `playerSounds` keeps connections in
+  `_G.ActiveAudioConns`.
+- `selection/init.luau`: timer colour check compares `Text` with a Color3 (always true); a run-tween condition
+  ends in `or Enum.PlaybackState.Completed` (always true). `enviroment`: escape branch calls `changeCurrentAudio`
+  twice; a SoundId listener compares against `"rbxassetid://" .. currentId` (never fires).
+
+### 37.5 Next steps (resume here)
+1. Owner: install the kits zip, test every character; then the core zip and play a full round (selection, HUD,
+   indicators, spectate/free cam, settings, AFK, animator sounds, map environments).
+2. Twin units still to build for real behaviour coverage: kit units (S65 had them), bootstrap/selection/buttons.
+   The mock needs `PreloadAsync` (done), the members missing for `playerSounds/init` and ContextActionModule.
+3. Cosmetic `vN` pass on the 5 S65 files (needs the kit twin units).
+4. Server tree (164 files) and `Workspace`/`ReplicatedStorage` decompiled stubs were never in scope; ask.
+
+## 38. SESSION 68 (2026-12-30) — S68: THE LAST CLIENT FILES (decompiler-style leftovers · vanilla EXE anim · cosmetic vN pass)
+
+### 38.1 What was left and what was done (HEAD `3881d57`; the S67 zips are still unpushed by the owner)
+A whole-tree scan for decompiler markers (`scripts/residual_vn.py` = tokenizer based, ignores comments/strings)
+separated three real groups from false positives (hand-written files using names like `v6`, version comments):
+1. **Decompiler-style files without the header (9 files):** `abilityBasics/sonic/{init,peelOut,dropDash}`,
+   `abilityBasics/vanilla/{init,grab}`, `abilityBasics/metalsonic/selfRepair`, `animator/animationTables`,
+   `gui/camera/LocalScript.client`, one parameter in `secondary/intro/shortcuts`. REWRITTEN.
+2. **Decompressed client scripts outside StarterGui/client (4 files, 2 identical pairs):**
+   `Workspace/characters/vanilla/anim.client` = `ReplicatedStorage/dummies/continue/vanillaexe/anim.client`
+   (the vanilla EXE's Animate script, 531 lines) and `Workspace/characters/maria/Footstep.client` =
+   `ReplicatedStorage/dummies/selection/maria dummy/Footstep.client`. REWRITTEN (copies kept byte-identical).
+3. **Residual `vN` identifiers in already-rewritten files (22 files, 489 + ~40 identifiers):** the S65 framework
+   (`abilities/extras|init|shortcuts`, `abilityBasics/init`, kolossos/*, sonicexe/*, tailsdoll/*, amy/*) and the
+   hand-written Dante kit (`dante/init|quickSwing|wingbeat`, header dictionary updated). RENAMED ONLY.
+
+### 38.2 Verification (rule 6)
+- `verify_all.sh` on the 35 files: all compile; all `EQUIVALENT STRICT` under `--fn`; no new analyzer diagnostics;
+  the only "leftover" is `dante/wingbeat` quoting `v5/v7/v2` in three COMMENTS (names of the original dump).
+- Group 3 has a stronger proof: `equivalence.py` WITHOUT `--fn` is `EQUIVALENT STRICT` against HEAD for all 22 —
+  every local reference still binds to the same declaration (STRICT numbering), nothing else changed.
+- Load test: the 8 module-loadable files of groups 1-2 load under the mock exactly like the originals (TWIN PASS).
+- NOT done: in-game behaviour of Sonic/Vanilla/Dante abilities, the vanilla EXE animation, the lobby camera, and
+  the whole S65 framework after the rename (pure rename + STRICT proof; twin kit units still not rebuilt).
+- Not rewritable: 9 stubs whose source was lost ("Decompiling is disabled"): `Workspace/SSCHARA/*` (7),
+  `ReplicatedStorage/dummies/selection/dante dummy/Animate.client`, `ReplicatedStorage/Sonic Clasico/Body/self.Collider`.
+- Not client (left as is): `Workspace/game/donations/donationsHandler/shortcuts.luau` (server, disabled script),
+  `Workspace/SSCHARA/StarterCharacterScripts.server.luau` (server).
+- Client tree status after S68: 0 decompiler-named identifiers in code (only comment quotes); files rewritten since
+  S65: 33 (S65) + 22 (S66) + 78 (S67) + 13 (S68) = 146, plus the 22 cosmetic rewrites.
+
+### 38.3 Findings preserved (behaviour, not fixed)
+- sonic/peelOut: the framework cancels a slot with `require(script[slot.Name])["cancel" .. Name]()` -> expects
+  `cancelPeelOut`, this module defines `cancelDash` (cancel during the dash would error). sonic/dropDash:
+  `lastYVelocity` is an undeclared global never reset between dashes. Both fetch TweenService/Debris unused.
+- vanilla/grab: every `setGrab` call creates a new "vanillaPunch" mobile button without removing the old one.
+- metalsonic/selfRepair: unwired (nothing requires it); would error on `slots.selfRepair` if wired as is.
+- vanilla anim.client: dead `moveSit()`, deprecated `Humanoid:LoadAnimation` / lowercase `:connect` kept.
+  Footstep: missing materials (incl. Air) fall back to the plastic sound; initial material applied on first change.
+- abilityBasics/init.luau caller comment above the vanilla call still says "currentCamera = displayPlayers" (wrong).
+
+### 38.4 Next steps (resume here)
+1. Owner: install S68, test the listed characters/screens; push S67 + S68 to GitHub when happy.
+2. Open debt: behaviour twin units (kits, bootstrap, selection, buttons) in `scripts/harness`; the mock still
+   lacks a few members for `playerSounds/init` and the freeCam ContextActionModule.
+3. Outside the client: the Server tree is hand-written (not in scope); ask before touching Workspace scripts.

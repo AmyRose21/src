@@ -1,228 +1,275 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    METAL SONIC · GRAPPLE  (client side)
 
-local v0 = {}
-v0.setGrapple = function(v1, v2, v3, v4, v5, v6, v7, v8, _, v10, v11, v12, _, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24) --[[ Line: 3 ]] --[[ Name: setGrapple ]]
-    -- upvalues: v0 (copy)
+    Wires the "grapple" ability slot. Pressing it asks the server to equip the
+    grapple ("equipGrapple"), plays the idle animation, locks running / jumping and
+    binds the shot (left click / R2 on PC and consoles, a tap on mobile) and the
+    cancel (Q / B). shootGrapple() raycasts from the mouse, the tap or the
+    crosshair, resolves an EXE target behind "collision" parts, builds the laser
+    projectile through clientReplication.shortcuts.setGrappleProjectile (its return
+    value goes to shortcuts.checkForTargetsInTheWay, which may correct the target,
+    after which the projectile is built a second time) and finally sends "grapple".
+    When the server adds a "grappling" child to the display folder the look-at-mouse
+    mode follows the grappled model.
+
+    Note: when nothing is hit, the position sent to the server is the ray DIRECTION
+    scaled by 100 (not a point); that is how the original is written.
+
+    setGrapple(...) arguments (from the real call site in metalsonic/init.luau):
+      cooldowns            Folder        displayPlayers.<player>.cooldowns (local cooldown values)
+      stats                Folder        PlayerGui.stats ("currentActiveDevice" attribute, canRun / canJump)
+      character            Model         the local player's character (shooter of the projectile)
+      humanoid             Humanoid      (CameraSubject check, Died)
+      humanoidRootPart     Part          character.HumanoidRootPart (distance origin)
+      currentCamera        Camera        workspace.CurrentCamera (rays)
+      mouse                Mouse         (UnitRay / Button1Down)
+      abilitiesRemote      RemoteEvent   remotes.abilities (FireServer "equipGrapple" / "cancelGrapple" / "grapple")
+      _                    RemoteEvent   remotes.hitReg (unused here)
+      userInputService     UserInputService (TouchTapInWorld on mobile)
+      contextActionService ContextActionService (BindActionAtPriority / UnbindAction)
+      collectionService    CollectionService (HasTag "exe" / "stunned" / "kolossos")
+      _                    Debris        (unused here)
+      shortcuts            module        abilities/shortcuts (checkForCooldowns / verifyTap / requestRaycastParams / checkForTargetsInTheWay)
+      dataStorage          module        client dataStorage (requestAsset "bindIcons")
+      camera               module        client secondary/camera (look-at-mouse and shift lock helpers)
+      crosshair            module        client secondary/crosshair (createCrosshair / destroyAllCrosshairs)
+      mobileButtons        module        client mobileButtons (createMobileButton)
+      animations           table         { grapple, grappleStruggle, grappleIdle } built by metalsonic/init.luau
+      slots                table         { grapple = { regularSlot, mobileSlot }, push = {...}, ... }
+      currentMap           Folder        hud.currentMap (passed to shortcuts.requestRaycastParams)
+      clientReplication    ModuleScript  secondary/clientReplication (require(clientReplication.shortcuts))
+      secondaryHud         Folder        hud.secondaryHud (actionText / hintText; its parent holds the crosshair)
+      displayFolder        Folder        displayPlayers.<player> (ChildAdded "grappling")
+]]
+local grapple = {}
+
+function grapple.setGrapple(cooldowns, stats, character, humanoid, humanoidRootPart, currentCamera, mouse, abilitiesRemote, _, userInputService, contextActionService, collectionService, _, shortcuts, dataStorage, camera, crosshair, mobileButtons, animations, slots, currentMap, clientReplication, secondaryHud, displayFolder)
 	local hasFired = false
-    local v25 = nil
-    local v26 = nil
-    local v27 = nil
-    local v28 = v18.createMobileButton("cancelCannon", "metalsonicGrapple", "button3", false, nil, true)
-    local v29 = v18.createMobileButton("switchCannon", "tailsCannonSwitch", "button4", false, nil, true)
-    local l_actionText_0 = v23:WaitForChild("actionText")
-    local l_hintText_0 = v23:WaitForChild("hintText")
-    local v32 = nil
-    local v33 = nil
-    v28.button.message.Text = "CANCEL"
-    v29.button.message.Text = "SWITCH"
-    v0.grapple = function(v34) --[[ Line: 36 ]] --[[ Name: grapple ]]
-        -- upvalues: v20 (copy), v14 (copy), v1 (copy), v0 (ref)
-        if v34 == Enum.UserInputState.Begin and v20.push[1]:GetAttribute("active") == false and v20.grapple[1]:GetAttribute("active") == false and v14.checkForCooldowns(v1, "metalsonicGrappleCooldown") == false then
-            v14.secureLocalCooldowns(v1, "metalsonicGrappleCooldown")
-            v0.callGrapple()
-        end
-    end
-    v0.callGrapple = function() --[[ Line: 56 ]] --[[ Name: callGrapple ]]
-        -- upvalues: v8 (copy), v2 (copy), l_actionText_0 (copy), v15 (copy), v16 (copy), v19 (copy), v20 (copy), v11 (copy), v0 (ref), v25 (ref), v7 (copy), v32 (ref), v28 (copy), v29 (copy), l_hintText_0 (copy), v23 (copy), v33 (ref), v17 (copy), v10 (copy), v14 (copy)
+	local fireConnection = nil
+	local grapplingConnection = nil
+	local diedConnection = nil
+	local cancelGrappleButton = mobileButtons.createMobileButton("cancelCannon", "metalsonicGrapple", "button3", false, nil, true)
+	local switchCannonButton = mobileButtons.createMobileButton("switchCannon", "tailsCannonSwitch", "button4", false, nil, true)
+	local actionText = secondaryHud:WaitForChild("actionText")
+	local hintText = secondaryHud:WaitForChild("hintText")
+	local cancelButtonClickConnection = nil
+	local switchButtonClickConnection = nil
+	cancelGrappleButton.button.message.Text = "CANCEL"
+	switchCannonButton.button.message.Text = "SWITCH"
+
+	function grapple.grapple(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and slots.push[1]:GetAttribute("active") == false
+			and slots.grapple[1]:GetAttribute("active") == false
+			and shortcuts.checkForCooldowns(cooldowns, "metalsonicGrappleCooldown") == false then
+			shortcuts.secureLocalCooldowns(cooldowns, "metalsonicGrappleCooldown")
+			grapple.callGrapple()
+		end
+	end
+
+	function grapple.callGrapple()
 		hasFired = false
-        v8:FireServer("equipGrapple")
-        if v2:GetAttribute("currentActiveDevice") == "computer" then
-            l_actionText_0.Visible = true
-            l_actionText_0.bind.Image = "rbxassetid://" .. v15.requestAsset("bindIcons", "Q")
-        elseif v2:GetAttribute("currentActiveDevice") == "xbox" or v2:GetAttribute("currentActiveDevice") == "playstation" then
-            l_actionText_0.Visible = true
-            if v2:GetAttribute("currentActiveDevice") == "xbox" then
-                l_actionText_0.bind.Image = "rbxassetid://" .. v15.requestAsset("bindIcons", "ButtonB")
-            elseif v2:GetAttribute("currentActiveDevice") == "playstation" then
-                l_actionText_0.bind.Image = "rbxassetid://" .. v15.requestAsset("bindIcons", "ButtonCircle")
-            end
-        end
-        if v2:GetAttribute("currentActiveDevice") == "mobile" then
-            v16.activateShiftLock()
-        elseif v2:GetAttribute("currentActiveDevice") == "xbox" or v2:GetAttribute("currentActiveDevice") == "playstation" then
-            v16.activateShiftLock()
-        elseif v2:GetAttribute("currentActiveDevice") == "computer" then
-            v16.activateLookAtMouse()
-        end
-        v19.grappleIdle:Play(0.2)
-        v2:SetAttribute("canRun", false)
-        v2:SetAttribute("canJump", false)
-        v20.grapple[1]:SetAttribute("active", true)
-        v11:BindActionAtPriority("cancelGrapple", v0.cancelGrappleBind, false, 2002, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
-        if v2:GetAttribute("currentActiveDevice") == "computer" then
-            v25 = v7.Button1Down:Connect(function() --[[ Line: 119 ]]
-                -- upvalues: v0 (ref)
-                v0.shootGrapple("shootGrapple", Enum.UserInputState.Begin)
-            end)
-            return
-        elseif v2:GetAttribute("currentActiveDevice") == "xbox" or v2:GetAttribute("currentActiveDevice") == "playstation" then
-            v11:BindActionAtPriority("shootGrapple", v0.shootGrapple, false, 2002, Enum.KeyCode.ButtonR2)
-            return
-        else
-            if v2:GetAttribute("currentActiveDevice") == "mobile" then
-                v32 = v28.button.MouseButton1Click:Connect(function() --[[ Line: 135 ]]
-                    -- upvalues: v0 (ref)
-                    v0.cancelGrapple("cancelGrapple", Enum.UserInputState.Begin)
-                end)
-                v29.Visible = true
-                v28.Visible = true
-                l_hintText_0.Visible = true
-                if v23.Parent:FindFirstChild("crosshair") == nil then
-                    l_hintText_0.Text = "TAP TO SHOOT"
-                else
-                    l_hintText_0.Text = "TAP TO SHOOT (AT CROSSHAIR)"
-                end
-                v33 = v29.button.MouseButton1Click:Connect(function() --[[ Line: 159 ]]
-                    -- upvalues: v23 (ref), v17 (ref), l_hintText_0 (ref)
-                    if v23.Parent:FindFirstChild("crosshair") == nil then
-                        v17.createCrosshair("cannonCrosshair")
-                        l_hintText_0.Text = "TAP TO SHOOT (AT CROSSHAIR)"
-                        return
-                    else
-                        v17.destroyAllCrosshairs()
-                        l_hintText_0.Text = "TAP TO SHOOT"
-                        return
-                    end
-                end)
-                v25 = v10.TouchTapInWorld:Connect(function(v35, v36) --[[ Line: 177 ]]
-                    -- upvalues: v14 (ref), v0 (ref)
-                    if v14.verifyTap(v35, v36) ~= nil then
-                        v0.shootGrapple("shootGrapple", Enum.UserInputState.Begin, v35)
-                    end
-                end)
-            end
-            return
-        end
-    end
-    v0.cancelGrapple = function() --[[ Line: 192 ]] --[[ Name: cancelGrapple ]]
-        -- upvalues: v8 (copy), v17 (copy), v16 (copy), v33 (ref), v19 (copy), l_hintText_0 (copy), v29 (copy), v28 (copy), v2 (copy), v11 (copy), l_actionText_0 (copy), v25 (ref), v20 (copy)
-        v8:FireServer("cancelGrapple")
-        v17.destroyAllCrosshairs()
-        v16.deactivateLookAtMouse()
-        v16.deactivateShiftLock()
-        if v33 ~= nil then
-            v33:Disconnect()
-            v33 = nil
-        end
-        v19.grappleIdle:Stop(0.2)
-        l_hintText_0.Visible = false
-        v29.Visible = false
-        v28.Visible = false
-        v2:SetAttribute("canRun", true)
-        v2:SetAttribute("canJump", true)
-        v11:UnbindAction("cancelGrapple")
-        v11:UnbindAction("shootGrapple")
-        l_actionText_0.Visible = false
-        if v25 ~= nil then
-            v25:Disconnect()
-            v25 = nil
-        end
-        v20.grapple[1]:SetAttribute("active", false)
-        v11:UnbindAction("shoot")
-    end
-    v0.cancelGrappleBind = function(v37, v38) --[[ Line: 254 ]] --[[ Name: cancelGrappleBind ]]
-        -- upvalues: v0 (ref)
-        if v37 == "cancelGrapple" and v38 == Enum.UserInputState.Begin then
-            v0.cancelGrapple()
-        end
-    end
-    v0.shootGrapple = function(v39, v40, v41) --[[ Line: 265 ]] --[[ Name: shootGrapple ]]
-        -- upvalues: v6 (copy), v4 (copy), v25 (ref), v19 (copy), v14 (copy), v21 (copy), v2 (copy), v7 (copy), v5 (copy), v23 (copy), v12 (copy), v22 (copy), v3 (copy), v8 (copy), v0 (ref)
-        if v39 == "shootGrapple" and v40 == Enum.UserInputState.Begin and v6.CameraSubject == v4 then
-		
-			if hasFired then return end
-            hasFired = true
-			
-			
-            if v25 ~= nil then
-                v25:Disconnect()
-                v25 = nil
-            end
-            v19.grappleIdle:Stop(0.2)
-            v19.grapple:Play(0.1)
-            local v42 = nil
-            local v43 = v14.requestRaycastParams(v21)
-            v42 = if v41 ~= nil and v2:GetAttribute("currentActiveDevice") == "mobile" then v6:ViewportPointToRay(v41.X, v41.Y) else v7.UnitRay
-            local v44 = v42.Direction * 100
-            local v45 = Ray.new(v42.Origin, v44)
-            local v46 = workspace:Raycast(v42.Origin, v44, v43)
-            local l_Magnitude_0 = (v45.Direction * 100 - v5.Position).Magnitude
-            local v48 = nil
-            local v49 = nil
-            local l_Parent_0 = v23.Parent
-            if l_Parent_0:FindFirstChild("crosshair") then
-                local l_crosshair_0 = l_Parent_0.crosshair
-                local l_AbsolutePosition_0 = l_crosshair_0.AbsolutePosition
-                local v53 = l_crosshair_0.AbsoluteSize.X / 2
-                local v54 = l_crosshair_0.AbsoluteSize.Y / 2
-                local v55 = v6:ScreenPointToRay(l_AbsolutePosition_0.X + v53, l_AbsolutePosition_0.Y + v54)
-                local v56 = Ray.new(v55.Origin, v55.Direction * 100)
-                v42 = v55
-                v44 = v42.Direction * 100
-                v45 = v56
-                v46 = workspace:Raycast(v42.Origin, v44, v43)
-                l_Magnitude_0 = (v45.Direction * 100 - v5.Position).Magnitude
-            end
-            if v46 ~= nil then
-                v48 = v46.Position
-                l_Magnitude_0 = (v48 - v5.Position).Magnitude
-                local l_Instance_0 = v46.Instance
-                if l_Instance_0.Name == "collision" and l_Instance_0.Parent.Parent then
-                    local l_Parent_1 = l_Instance_0.Parent.Parent
-                    if v12:HasTag(l_Parent_1, "exe") and not v12:HasTag(l_Parent_1, "stunned") then
-                        v49 = l_Parent_1
-                    end
-                end
-            else
-                v48 = v45.Direction * 100
-            end
-            local v59 = require(v22.shortcuts).setGrappleProjectile(v3, v48, l_Magnitude_0, v49, true, true)
-            local v60 = v14.checkForTargetsInTheWay(v59)
-            if v60[1] ~= nil then
-                v49 = v60[1]
-                v48 = v60[2]
-                l_Magnitude_0 = v60[3]
-            end
-            v8:FireServer("grapple", v49, v48)
-            require(v22.shortcuts).setGrappleProjectile(v3, v48, l_Magnitude_0, v49, false, false)
-            v0.cancelGrapple("cancelGrapple", Enum.UserInputState.Begin)
-        end
-    end
-    v26 = v24.ChildAdded:Connect(function(v61) --[[ Line: 404 ]]
-        -- upvalues: v16 (copy), v12 (copy), v19 (copy)
-        if v61.Name == "grappling" then
-            if v61.Parent ~= nil then
-                local v62 = nil
-                local v63 = workspace:WaitForChild(v61.Value)
-                v16.activateLookAtMouse(v63)
-                if v12:HasTag(v63, "kolossos") then
-                    v19.grappleStruggle:Play(0.2)
-                else
-                    v19.grappleIdle:Play(0.2)
-                end
-                v62 = v61.Destroying:Connect(function() --[[ Line: 432 ]]
-                    -- upvalues: v19 (ref), v16 (ref), v62 (ref)
-                    v19.grappleIdle:Stop(0.2)
-                    v19.grappleStruggle:Stop(0.2)
-                    task.delay(1, function() --[[ Line: 440 ]]
-                        -- upvalues: v16 (ref)
-                        v16.deactivateLookAtMouse()
-                    end)
-                    v62:Disconnect()
-                    v62 = nil
-                end)
-                return
-            else
-                task.delay(1, function() --[[ Line: 454 ]]
-                    -- upvalues: v16 (ref)
-                    v16.deactivateLookAtMouse()
-                end)
-            end
-        end
-    end)
-    v27 = v4.Died:Connect(function() --[[ Line: 463 ]]
-        -- upvalues: v11 (copy)
-        v11:UnbindAction("cancelGrapple")
-    end)
+		abilitiesRemote:FireServer("equipGrapple")
+		if stats:GetAttribute("currentActiveDevice") == "computer" then
+			actionText.Visible = true
+			actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "Q")
+		elseif stats:GetAttribute("currentActiveDevice") == "xbox"
+			or stats:GetAttribute("currentActiveDevice") == "playstation" then
+			actionText.Visible = true
+			if stats:GetAttribute("currentActiveDevice") == "xbox" then
+				actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonB")
+			elseif stats:GetAttribute("currentActiveDevice") == "playstation" then
+				actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonCircle")
+			end
+		end
+		if stats:GetAttribute("currentActiveDevice") == "mobile" then
+			camera.activateShiftLock()
+		elseif stats:GetAttribute("currentActiveDevice") == "xbox"
+			or stats:GetAttribute("currentActiveDevice") == "playstation" then
+			camera.activateShiftLock()
+		elseif stats:GetAttribute("currentActiveDevice") == "computer" then
+			camera.activateLookAtMouse()
+		end
+		animations.grappleIdle:Play(0.2)
+		stats:SetAttribute("canRun", false)
+		stats:SetAttribute("canJump", false)
+		slots.grapple[1]:SetAttribute("active", true)
+		contextActionService:BindActionAtPriority("cancelGrapple", grapple.cancelGrappleBind, false, 2002, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
+		if stats:GetAttribute("currentActiveDevice") == "computer" then
+			fireConnection = mouse.Button1Down:Connect(function()
+				grapple.shootGrapple("shootGrapple", Enum.UserInputState.Begin)
+			end)
+			return
+		elseif stats:GetAttribute("currentActiveDevice") == "xbox"
+			or stats:GetAttribute("currentActiveDevice") == "playstation" then
+			contextActionService:BindActionAtPriority("shootGrapple", grapple.shootGrapple, false, 2002, Enum.KeyCode.ButtonR2)
+			return
+		else
+			if stats:GetAttribute("currentActiveDevice") == "mobile" then
+				cancelButtonClickConnection = cancelGrappleButton.button.MouseButton1Click:Connect(function()
+					grapple.cancelGrapple("cancelGrapple", Enum.UserInputState.Begin)
+				end)
+				switchCannonButton.Visible = true
+				cancelGrappleButton.Visible = true
+				hintText.Visible = true
+				if secondaryHud.Parent:FindFirstChild("crosshair") == nil then
+					hintText.Text = "TAP TO SHOOT"
+				else
+					hintText.Text = "TAP TO SHOOT (AT CROSSHAIR)"
+				end
+				switchButtonClickConnection = switchCannonButton.button.MouseButton1Click:Connect(function()
+					if secondaryHud.Parent:FindFirstChild("crosshair") == nil then
+						crosshair.createCrosshair("cannonCrosshair")
+						hintText.Text = "TAP TO SHOOT (AT CROSSHAIR)"
+						return
+					else
+						crosshair.destroyAllCrosshairs()
+						hintText.Text = "TAP TO SHOOT"
+						return
+					end
+				end)
+				fireConnection = userInputService.TouchTapInWorld:Connect(function(tapPosition, gameProcessed)
+					if shortcuts.verifyTap(tapPosition, gameProcessed) ~= nil then
+						grapple.shootGrapple("shootGrapple", Enum.UserInputState.Begin, tapPosition)
+					end
+				end)
+			end
+			return
+		end
+	end
+
+	function grapple.cancelGrapple()
+		abilitiesRemote:FireServer("cancelGrapple")
+		crosshair.destroyAllCrosshairs()
+		camera.deactivateLookAtMouse()
+		camera.deactivateShiftLock()
+		if switchButtonClickConnection ~= nil then
+			switchButtonClickConnection:Disconnect()
+			switchButtonClickConnection = nil
+		end
+		animations.grappleIdle:Stop(0.2)
+		hintText.Visible = false
+		switchCannonButton.Visible = false
+		cancelGrappleButton.Visible = false
+		stats:SetAttribute("canRun", true)
+		stats:SetAttribute("canJump", true)
+		contextActionService:UnbindAction("cancelGrapple")
+		contextActionService:UnbindAction("shootGrapple")
+		actionText.Visible = false
+		if fireConnection ~= nil then
+			fireConnection:Disconnect()
+			fireConnection = nil
+		end
+		slots.grapple[1]:SetAttribute("active", false)
+		contextActionService:UnbindAction("shoot")
+	end
+
+	-- bound action handler for "cancelGrapple" (Q / B)
+	function grapple.cancelGrappleBind(actionName, inputState)
+		if actionName == "cancelGrapple" and inputState == Enum.UserInputState.Begin then
+			grapple.cancelGrapple()
+		end
+	end
+
+	function grapple.shootGrapple(actionName, inputState, inputObject)
+		if actionName == "shootGrapple"
+			and inputState == Enum.UserInputState.Begin
+			and currentCamera.CameraSubject == humanoid then
+			if hasFired then
+				return
+			end
+			hasFired = true
+
+			if fireConnection ~= nil then
+				fireConnection:Disconnect()
+				fireConnection = nil
+			end
+			animations.grappleIdle:Stop(0.2)
+			animations.grapple:Play(0.1)
+			local ray = nil
+			local raycastParams = shortcuts.requestRaycastParams(currentMap)
+			ray = if inputObject ~= nil and stats:GetAttribute("currentActiveDevice") == "mobile"
+				then currentCamera:ViewportPointToRay(inputObject.X, inputObject.Y)
+				else mouse.UnitRay
+			local direction = ray.Direction * 100
+			local fallbackRay = Ray.new(ray.Origin, direction)
+			local result = workspace:Raycast(ray.Origin, direction, raycastParams)
+			local distance = (fallbackRay.Direction * 100 - humanoidRootPart.Position).Magnitude
+			local targetPosition = nil
+			local targetCharacter = nil
+			local secondaryHudParent = secondaryHud.Parent
+			if secondaryHudParent:FindFirstChild("crosshair") then
+				local crosshairFrame = secondaryHudParent.crosshair
+				local crosshairPosition = crosshairFrame.AbsolutePosition
+				local halfWidth = crosshairFrame.AbsoluteSize.X / 2
+				local halfHeight = crosshairFrame.AbsoluteSize.Y / 2
+				local crosshairRay = currentCamera:ScreenPointToRay(crosshairPosition.X + halfWidth, crosshairPosition.Y + halfHeight)
+				local crosshairFallbackRay = Ray.new(crosshairRay.Origin, crosshairRay.Direction * 100)
+				ray = crosshairRay
+				direction = ray.Direction * 100
+				fallbackRay = crosshairFallbackRay
+				result = workspace:Raycast(ray.Origin, direction, raycastParams)
+				distance = (fallbackRay.Direction * 100 - humanoidRootPart.Position).Magnitude
+			end
+			if result ~= nil then
+				targetPosition = result.Position
+				distance = (targetPosition - humanoidRootPart.Position).Magnitude
+				local hitInstance = result.Instance
+				if hitInstance.Name == "collision" and hitInstance.Parent.Parent then
+					local hitModel = hitInstance.Parent.Parent
+					if collectionService:HasTag(hitModel, "exe") and not collectionService:HasTag(hitModel, "stunned") then
+						targetCharacter = hitModel
+					end
+				end
+			else
+				targetPosition = fallbackRay.Direction * 100
+			end
+			local projectile = require(clientReplication.shortcuts).setGrappleProjectile(character, targetPosition, distance, targetCharacter, true, true)
+			local targetCheck = shortcuts.checkForTargetsInTheWay(projectile)
+			if targetCheck[1] ~= nil then
+				targetCharacter = targetCheck[1]
+				targetPosition = targetCheck[2]
+				distance = targetCheck[3]
+			end
+			abilitiesRemote:FireServer("grapple", targetCharacter, targetPosition)
+			require(clientReplication.shortcuts).setGrappleProjectile(character, targetPosition, distance, targetCharacter, false, false)
+			grapple.cancelGrapple("cancelGrapple", Enum.UserInputState.Begin)
+		end
+	end
+
+	-- the next two connections are only stored (never read); the statements stay for their side effects
+	grapplingConnection = displayFolder.ChildAdded:Connect(function(child)
+		if child.Name == "grappling" then
+			if child.Parent ~= nil then
+				local destroyingConnection = nil
+				local target = workspace:WaitForChild(child.Value)
+				camera.activateLookAtMouse(target)
+				if collectionService:HasTag(target, "kolossos") then
+					animations.grappleStruggle:Play(0.2)
+				else
+					animations.grappleIdle:Play(0.2)
+				end
+				destroyingConnection = child.Destroying:Connect(function()
+					animations.grappleIdle:Stop(0.2)
+					animations.grappleStruggle:Stop(0.2)
+					task.delay(1, function()
+						camera.deactivateLookAtMouse()
+					end)
+					destroyingConnection:Disconnect()
+					destroyingConnection = nil
+				end)
+				return
+			else
+				task.delay(1, function()
+					camera.deactivateLookAtMouse()
+				end)
+			end
+		end
+	end)
+
+	diedConnection = humanoid.Died:Connect(function()
+		contextActionService:UnbindAction("cancelGrapple")
+	end)
 end
-return v0
+
+return grapple

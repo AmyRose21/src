@@ -25,8 +25,8 @@ function roll.setRoll(humanoid, hrp, _, runService, cooldowns, abilitiesRemote, 
 		slots = newSlots
 	end
 
-	function roll.roll(v11) -- v11 = UserInputState of the bound action
-		if v11 == Enum.UserInputState.Begin
+	function roll.roll(inputState) -- inputState = UserInputState of the bound action
+		if inputState == Enum.UserInputState.Begin
 			and shortcuts.checkForCooldowns(cooldowns, "amyRollCooldown") == false
 			and humanoid.FloorMaterial ~= Enum.Material.Air then
 			roll.callRoll()

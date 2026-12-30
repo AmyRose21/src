@@ -1,67 +1,87 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    KNUCKLES · BLOCK  (client side)
 
-local v0 = {}
-v0.setBlock = function(v1, v2, v3, v4, v5, v6, v7, v8) --[[ Line: 3 ]] --[[ Name: setBlock ]]
-    -- upvalues: v0 (copy)
-    local v9 = nil
-    local v10 = nil
-    local v11 = nil
-    v0.block = function(v12) --[[ Line: 13 ]] --[[ Name: block ]]
-        -- upvalues: v6 (copy), v8 (copy), v4 (copy), v0 (ref)
-        if v12 == Enum.UserInputState.Begin and v6.punch[1]:GetAttribute("active") == false and v8.checkForCooldowns(v4, "knucklesBlockCooldown") == false then
-            v8.secureLocalCooldowns(v4, "knucklesBlockCooldown")
-            v0.callBlock()
-        end
-    end
-    v0.callBlock = function() --[[ Line: 32 ]] --[[ Name: callBlock ]]
-        -- upvalues: v5 (copy), v6 (copy), v7 (copy)
-        v5:FireServer("block")
-        v6.block[1]:SetAttribute("active", true)
-        v7.block:Play(0.1)
-    end
-    v0.cancelBlock = function() --[[ Line: 45 ]] --[[ Name: cancelBlock ]]
-        -- upvalues: v6 (copy), v7 (copy), v3 (copy), v1 (copy), v5 (copy)
-        v6.block[1]:SetAttribute("active", false)
-        v7.block:Stop(0.2)
-        if v3:HasTag(v1, "blocking") then
-            v5:FireServer("cancelBlock")
-        end
-    end
-    v9 = v7.block:GetMarkerReachedSignal("hit"):Connect(function() --[[ Line: 62 ]]
-        -- upvalues: v2 (copy)
-        v2.blocking:Play()
-    end)
-    v10 = v3:GetInstanceRemovedSignal("blocking"):Connect(function(v13) --[[ Line: 69 ]]
-        -- upvalues: v1 (copy), v0 (ref)
-        if v13 == v1 then
-            v0.cancelBlock()
-        end
-    end)
-    v11 = v4.ChildAdded:Connect(function(v14) --[[ Line: 79 ]]
-        -- upvalues: v0 (ref)
-        if v14.Name == "knucklesBlockCooldown" then
-            local v15 = nil
-            local v16 = nil
-            do
-                local l_v15_0, l_v16_0 = v15, v16
-                l_v15_0 = v14:GetPropertyChangedSignal("Value"):Connect(function() --[[ Line: 90 ]]
-                    -- upvalues: l_v15_0 (ref), l_v16_0 (ref), v0 (ref)
-                    l_v15_0:Disconnect()
-                    l_v15_0 = nil
-                    l_v16_0:Disconnect()
-                    l_v16_0 = nil
-                    v0.cancelBlock()
-                end)
-                l_v16_0 = v14.Destroying:Connect(function() --[[ Line: 107 ]]
-                    -- upvalues: l_v15_0 (ref), l_v16_0 (ref), v0 (ref)
-                    l_v15_0:Disconnect()
-                    l_v15_0 = nil
-                    l_v16_0:Disconnect()
-                    l_v16_0 = nil
-                    v0.cancelBlock()
-                end)
-            end
-        end
-    end)
+    Knuckles' block (the "block" slot). abilityBasics/knuckles/init.luau calls setBlock once
+    the character morphs. A press that starts outside the punch and the cooldown asks the
+    server for the block ("block"), marks the slot active and plays the block animation; its
+    "hit" marker plays torso.blocking. The block ends through cancelBlock, which is triggered
+    when the character loses its "blocking" tag, or when the
+    "knucklesBlockCooldown" value that appears in the cooldowns folder changes or is destroyed.
+
+    setBlock(...) arguments (from the call in abilityBasics/knuckles/init.luau):
+      character          Model              local player's character (tagged "blocking" while blocking)
+      torso              Part               bodyParts.torso.torso (torso.blocking is played on the hit marker)
+      collectionService  CollectionService  ("blocking" tag added / removed signals)
+      cooldowns          Folder             displayPlayers.<player>.cooldowns (ChildAdded)
+      abilitiesRemote    RemoteEvent        remotes.abilities (FireServer "block" / "cancelBlock")
+      slots              table              { punch = {...}, block = { regularSlot, mobileSlot } }
+      animations         table              animation tracks of the kit (block)
+      shortcuts          module             abilities/shortcuts
+]]
+local block = {}
+
+function block.setBlock(character, torso, collectionService, cooldowns, abilitiesRemote, slots, animations, shortcuts)
+	local hitMarkerConnection = nil
+	local blockingRemovedConnection = nil
+	local cooldownAddedConnection = nil
+
+	function block.block(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and slots.punch[1]:GetAttribute("active") == false
+			and shortcuts.checkForCooldowns(cooldowns, "knucklesBlockCooldown") == false then
+			shortcuts.secureLocalCooldowns(cooldowns, "knucklesBlockCooldown")
+			block.callBlock()
+		end
+	end
+
+	function block.callBlock()
+		abilitiesRemote:FireServer("block")
+		slots.block[1]:SetAttribute("active", true)
+		animations.block:Play(0.1)
+	end
+
+	function block.cancelBlock()
+		slots.block[1]:SetAttribute("active", false)
+		animations.block:Stop(0.2)
+		if collectionService:HasTag(character, "blocking") then
+			abilitiesRemote:FireServer("cancelBlock")
+		end
+	end
+
+	-- the "hit" marker of the block animation plays the torso's "blocking" sound
+	hitMarkerConnection = animations.block:GetMarkerReachedSignal("hit"):Connect(function()
+		torso.blocking:Play()
+	end)
+	blockingRemovedConnection = collectionService:GetInstanceRemovedSignal("blocking"):Connect(function(instance)
+		if instance == character then
+			block.cancelBlock()
+		end
+	end)
+	cooldownAddedConnection = cooldowns.ChildAdded:Connect(function(child)
+		if child.Name == "knucklesBlockCooldown" then
+			local valueChangedSlot = nil
+			local destroyingSlot = nil
+			do
+				-- the do block copies both slots into its own locals; the two callbacks below
+				-- capture the copies. Whichever fires first disconnects both and ends the block.
+				local valueChangedConnection, destroyingConnection = valueChangedSlot, destroyingSlot
+				valueChangedConnection = child:GetPropertyChangedSignal("Value"):Connect(function()
+					valueChangedConnection:Disconnect()
+					valueChangedConnection = nil
+					destroyingConnection:Disconnect()
+					destroyingConnection = nil
+					block.cancelBlock()
+				end)
+				destroyingConnection = child.Destroying:Connect(function()
+					valueChangedConnection:Disconnect()
+					valueChangedConnection = nil
+					destroyingConnection:Disconnect()
+					destroyingConnection = nil
+					block.cancelBlock()
+				end)
+			end
+		end
+	end)
 end
-return v0
+
+return block

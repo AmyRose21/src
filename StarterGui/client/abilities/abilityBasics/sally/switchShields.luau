@@ -1,51 +1,67 @@
-local v0 = {}
-local v3 = "shield"
+--[[
+    SALLY · SWITCH SHIELDS  (client side)
 
--- La función se define inmediatamente al cargar el módulo para evitar valores "nil"
-v0.requestShieldType = function()
-	return v3
+    Cycles Sally's shield type between "shield", "waterShield" and "fireShield"
+    every time the "switchShields" slot is pressed, mirrors the current type on the
+    slot text and forwards it to the ability detector (client indicators module)
+    so the live indicator shows the right shield. requestShieldType() is defined
+    as soon as the module loads and is what sally/shield reads before asking the
+    server for a shield.
+
+    The Spanish comments of the original were translated to English; the warning
+    text is a string literal and is kept as it was.
+
+    setSwitchShields(...) arguments (from the real call site in sally/init.luau):
+      slots                table         { switchShields = { regularSlot, mobileSlot }, ... }
+      _                    BoolValue     settingsDisplay.debugMode (unused here)
+]]
+local switchShields = {}
+local currentShieldType = "shield"
+
+-- defined immediately when the module loads so that it never returns nil
+function switchShields.requestShieldType()
+	return currentShieldType
 end
 
-v0.setSwitchShields = function(v1, v2)
-	v0.switchShields = function(v5)
-		if v5 == Enum.UserInputState.Begin then
-			v0.callSwitchShields()
+function switchShields.setSwitchShields(slots, _)
+	function switchShields.switchShields(inputState)
+		if inputState == Enum.UserInputState.Begin then
+			switchShields.callSwitchShields()
 		end
 	end
 
-	v0.callSwitchShields = function()
-		if v3 == "shield" then
-			v3 = "waterShield"
-		elseif v3 == "waterShield" then
-			v3 = "fireShield"
-		elseif v3 == "fireShield" then
-			v3 = "shield"
+	function switchShields.callSwitchShields()
+		if currentShieldType == "shield" then
+			currentShieldType = "waterShield"
+		elseif currentShieldType == "waterShield" then
+			currentShieldType = "fireShield"
+		elseif currentShieldType == "fireShield" then
+			currentShieldType = "shield"
 		end
 
-		if v1.switchShields and v1.switchShields[1] then
-			v1.switchShields[1].abilityText.Text = v3
+		if slots.switchShields and slots.switchShields[1] then
+			slots.switchShields[1].abilityText.Text = currentShieldType
 		end
 
-		-- CARGA SEGURA: Cargamos el detector de forma dinámica solo al presionar el botón.
-		-- Esto evita por completo cualquier congelamiento o yield al iniciar la partida.
+		-- SAFE LOAD: the detector is loaded dynamically, only when the button is pressed.
+		-- This completely avoids any freeze or yield when the round starts.
 		local success, detector = pcall(function()
 			local clientFolder = script.Parent.Parent.Parent.Parent
 			return require(clientFolder:WaitForChild("indicators"):WaitForChild("detectors"):WaitForChild("abilityDetector"))
 		end)
 
 		if success and detector then
-			detector.updateCurrentShieldType(v3)
+			detector.updateCurrentShieldType(currentShieldType)
 		else
 			warn("⚠️ [Sally Error]: No se pudo actualizar el tipo de escudo en el detector en vivo: ", detector)
 		end
 	end
 
-	if v1.switchShields and v1.switchShields[1] then
-		v1.switchShields[1].abilityText.Text = v3
+	if slots.switchShields and slots.switchShields[1] then
+		slots.switchShields[1].abilityText.Text = currentShieldType
 	end
 
-	v0.cancelSwitchShields = function()
-	end
+	function switchShields.cancelSwitchShields() end
 end
 
-return v0
+return switchShields

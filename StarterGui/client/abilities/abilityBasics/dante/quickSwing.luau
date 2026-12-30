@@ -26,7 +26,7 @@
       (ignore iframes / stunned)                      -> tags iframes/invincibility/stunned
 ]]
 
-local v0 = {}
+local quickSwing = {}
 
 -- constantes del dump
 local DELAY = 0.1               -- original: task.delay(0.1) antes del hitbox
@@ -43,7 +43,7 @@ local swing = 1                 -- original: alterna Swing1 <-> Swing2
 local scanning = false
 local cancelFlag = false
 
-v0.setQuickSwing = function(buttons, shared, shortcuts, cooldownsFolder, abilityRemote, character, stats, humanoid, hrp, collectionService)
+quickSwing.setQuickSwing = function(buttons, shared, shortcuts, cooldownsFolder, abilityRemote, character, stats, humanoid, hrp, collectionService)
         local Workspace = game:GetService("Workspace")
 
         -- animacion Swing1/Swing2 como CAPA (prio Action) sobre el cuerpo visible
@@ -152,7 +152,7 @@ v0.setQuickSwing = function(buttons, shared, shortcuts, cooldownsFolder, ability
                 scanning = false
         end
 
-        v0.quickSwing = function(inputState)
+        quickSwing.quickSwing = function(inputState)
                 if inputState ~= Enum.UserInputState.Begin then return end
                 if scanning then return end
                 -- original: no entra mientras Wingbeat esta en curso
@@ -164,10 +164,10 @@ v0.setQuickSwing = function(buttons, shared, shortcuts, cooldownsFolder, ability
                 elseif swing == 2 then
                         swing = 1
                 end
-                v0.callQuickSwing(swing)
+                quickSwing.callQuickSwing(swing)
         end
 
-        v0.callQuickSwing = function(swingNumber)
+        quickSwing.callQuickSwing = function(swingNumber)
                 buttons.quickSwing[1]:SetAttribute("active", true)
                 cancelFlag = false
                 setOverlay("swing" .. tostring(swingNumber))
@@ -177,10 +177,10 @@ v0.setQuickSwing = function(buttons, shared, shortcuts, cooldownsFolder, ability
 
         -- lo llama el framework del TD (setAbilityCooldowns) al quedar downed /
         -- dead / stunned / grabbed / escaped o si el boton se deshabilita
-        v0.cancelQuickSwing = function()
+        quickSwing.cancelQuickSwing = function()
                 cancelFlag = true
                 buttons.quickSwing[1]:SetAttribute("active", false)
         end
 end
 
-return v0
+return quickSwing

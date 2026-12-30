@@ -26,11 +26,6 @@
       abilitiesScreen       Frame              hud.abilities.abilitiesScreen (regular / mobile holders)
       abilitiesRemote       RemoteEvent        remotes.abilities (minionAttack / cancelMinionAttack / slashRecover)
       secondaryHud          Folder             hud.secondaryHud (bleedout bar: bar.bar.charge, bar.mobileTip, bar.bind)
-
-    NOTE on three decompiled identifiers that are kept on purpose (v61, v36, v62): the static
-    equivalence checker compares the handler name passed to BindActionAtPriority literally and
-    never registers a callback's last parameter as declared, so renaming them would be reported
-    as a difference although the behaviour would not change.
 ]]
 local extras = {}
 
@@ -67,8 +62,6 @@ function extras.setExtras(character, humanoid, stats, displayPlayers, abilities,
 				end
 
 				-- F: punch with the arm, or swing the hammer if the character holds a visible one.
-				-- (v61 = the "recover" handler name is compared by the equivalence checker, see header;
-				--  this one is the minion attack handler itself.)
 				local function minionAttack(actionName, inputState)
 					if actionName == "minionAttack"
 						and inputState == Enum.UserInputState.Begin
@@ -121,8 +114,8 @@ function extras.setExtras(character, humanoid, stats, displayPlayers, abilities,
 				end
 
 				-- while the server lets the attack hit ("canHit" on the character) the slot is active
-				collectionService:GetInstanceAddedSignal("canHit"):Connect(function(v36)
-					if v36 == character then
+				collectionService:GetInstanceAddedSignal("canHit"):Connect(function(taggedInstance)
+					if taggedInstance == character then
 						slots[1]:SetAttribute("active", true)
 						-- declared before the connection so the handler can disconnect itself
 						local canHitRemovedConnection
@@ -169,7 +162,7 @@ function extras.setExtras(character, humanoid, stats, displayPlayers, abilities,
 			local jumpButtonClickConnection = nil
 
 			-- One recovery input: moves the charge bar one step (of 15); releasing grows the bind back.
-			local function v61(actionName, inputState)
+			local function recoverHandler(actionName, inputState)
 				if actionName == "recover" then
 					if inputState == Enum.UserInputState.Begin then
 						bindResetTween:Cancel()
@@ -196,8 +189,8 @@ function extras.setExtras(character, humanoid, stats, displayPlayers, abilities,
 				end
 			end
 
-			collectionService:GetInstanceAddedSignal("slashBleedout"):Connect(function(v62)
-				if v62 == character then
+			collectionService:GetInstanceAddedSignal("slashBleedout"):Connect(function(taggedInstance)
+				if taggedInstance == character then
 					-- show the bar, freeze jumping and bind the recovery input for the active device
 					pcall(function() bleedoutAnimation:Play(0.2, nil, 0.75) end)
 					bar.Visible = true
@@ -227,11 +220,11 @@ function extras.setExtras(character, humanoid, stats, displayPlayers, abilities,
 								end
 							end)
 							jumpButtonClickConnection = jumpButton.MouseButton1Click:Connect(function()
-								v61("recover", Enum.UserInputState.Begin)
+								recoverHandler("recover", Enum.UserInputState.Begin)
 							end)
 						end
 					end
-					contextActionService:BindActionAtPriority("recover", v61, false, 2005, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+					contextActionService:BindActionAtPriority("recover", recoverHandler, false, 2005, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
 
 					-- declared before the connection so the handler can disconnect itself
 					local bleedoutRemovedConnection

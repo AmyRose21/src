@@ -1,214 +1,264 @@
-local v0 = {}
+--[[
+    ROUGE THE BAT · SLIDE  (client side)
 
--- [CONFIGURACIÓN ROUGE]
-local SLIDE_SPEED = 85 -- Velocidad Sónica
-local SLIDE_DURATION = 0.8 -- Duración
+    Wired by rouge/init.luau. Pressing the slot while grounded starts a forward slide: a
+    LinearVelocity ("slideBoost") and an AlignOrientation ("slideOrientation") on the root
+    part steer the bat towards her move direction (or her look direction when idle) for
+    SLIDE_DURATION seconds, with i-frame tags and muted footsteps while it lasts. When the
+    boost is destroyed the slide-up animation plays (if she could slide again), a short
+    "upBoost" is applied at its "up" marker and the server receives "cancelSlide".
 
--- Servicios Globales
+    setSlide(...) arguments (from the call in rouge/init.luau):
+      humanoid              Humanoid           character.Humanoid (FloorMaterial / MoveDirection)
+      humanoidRootPart      Part               character.HumanoidRootPart (boost / orientation live here)
+      torso                 Part               bodyParts.torso.torso (holds the "slide" sound)
+      debris                Debris             not used: the module reads game:GetService("Debris") itself
+      displayFolder         Folder             displayPlayers.<player> (its "grabbed" child blocks the slide)
+      stats                 Folder             PlayerGui.stats (isDowned / isDead / isStunned / muteFootstepSounds)
+      cooldowns             Folder             displayPlayers.<player>.cooldowns (local cooldown values)
+      abilitiesRemote       RemoteEvent        remotes.abilities (FireServer "slide" / "stopSlideSound" / "cancelSlide")
+      slots                 table              { slide = { regularSlot, mobileSlot } }
+      animations            table              { slide = AnimationTrack, slideUp = AnimationTrack, sensor = AnimationTrack }
+      shortcuts             module             abilities/shortcuts (checkForCooldowns / secureLocalCooldowns / disconnectStuff)
+
+    Spanish comments of the decompiled file were translated to English.
+]]
+local slide = {}
+
+-- [ROUGE CONFIGURATION]
+local SLIDE_SPEED = 85 -- Sonic speed
+local SLIDE_DURATION = 0.8 -- Duration
+
+-- Global services
 local RunService = game:GetService("RunService")
-local Debris = game:GetService("Debris") -- Usamos el servicio directamente para evitar errores de argumentos
+local Debris = game:GetService("Debris") -- we use the service directly to avoid argument errors
 
-v0.setSlide = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11) 
-    -- v1: Humanoid, v2: HRP, v3: Torso, v4: Ignored, v5: Display, v6: Stats, v7: Cooldowns...
+function slide.setSlide(humanoid, humanoidRootPart, torso, _, displayFolder, stats, cooldowns, abilitiesRemote, slots, animations, shortcuts)
+	local function checkCanSlide()
+		local canSlide = true
+		if stats:GetAttribute("isDowned") == true or stats:GetAttribute("isDead") == true then
+			return false
+		elseif slots.slide[1]:GetAttribute("enabled") == false then
+			return false
+		elseif stats:GetAttribute("isStunned") == true then
+			return false
+		elseif displayFolder:FindFirstChild("grabbed") then
+			return false
+		else
+			if humanoid.FloorMaterial == Enum.Material.Air then
+				canSlide = false
+			end
+			return canSlide
+		end
+	end
 
-    local function checkCanSlide() 
-        local canSlide = true
-        if v6:GetAttribute("isDowned") == true or v6:GetAttribute("isDead") == true then
-            return false
-        elseif v9.slide[1]:GetAttribute("enabled") == false then
-            return false
-        elseif v6:GetAttribute("isStunned") == true then
-            return false
-        elseif v5:FindFirstChild("grabbed") then
-            return false
-        else
-            if v1.FloorMaterial == Enum.Material.Air then
-                canSlide = false
-            end
-            return canSlide
-        end
-    end
+	function slide.slide(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and shortcuts.checkForCooldowns(cooldowns, "rougeSlideCooldown") == false
+			and humanoid.FloorMaterial ~= Enum.Material.Air then
+			slide.callSlide()
+			shortcuts.secureLocalCooldowns(cooldowns, "rougeSlideCooldown")
+			abilitiesRemote:FireServer("slide")
+		end
+	end
 
-    v0.slide = function(v14) 
-        if v14 == Enum.UserInputState.Begin and v11.checkForCooldowns(v7, "rougeSlideCooldown") == false and v1.FloorMaterial ~= Enum.Material.Air then
-            v0.callSlide()
-            v11.secureLocalCooldowns(v7, "rougeSlideCooldown")
-            v8:FireServer("slide")
-        end
-    end
+	function slide.callSlide()
+		if humanoid.FloorMaterial ~= Enum.Material.Air then
+			-- 1. Effects
+			animations.slide:Play(0.1)
+			animations.sensor:Stop(0.1)
+			if torso and torso:FindFirstChild("slide") then
+				torso.slide:Play()
+			end
+			slots.slide[1]:SetAttribute("active", true)
+			stats:SetAttribute("muteFootstepSounds", true)
 
-    v0.callSlide = function() 
-        if v1.FloorMaterial ~= Enum.Material.Air then
-            -- 1. Efectos
-            v10.slide:Play(0.1)
-            v10.sensor:Stop(0.1)
-            if v3 and v3:FindFirstChild("slide") then
-                 v3.slide:Play()
-            end
-            v9.slide[1]:SetAttribute("active", true)
-            v6:SetAttribute("muteFootstepSounds", true)
+			-- 2. I-Frames
+			local char = humanoidRootPart.Parent
+			if char then
+				char:AddTag("invincibility")
+				char:AddTag("iframes")
+			end
 
-            -- 2. I-Frames
-            local char = v2.Parent
-            if char then
-                char:AddTag("invincibility")
-                char:AddTag("iframes")
-            end
+			-- 3. Linear velocity
+			local slideVelocity = Instance.new("LinearVelocity")
+			slideVelocity.Name = "slideBoost"
+			slideVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+			slideVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+			slideVelocity.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
 
-            -- 3. Velocidad Lineal
-            local l_LinearVelocity_0 = Instance.new("LinearVelocity")
-            l_LinearVelocity_0.Name = "slideBoost"
-            l_LinearVelocity_0.Attachment0 = v2:FindFirstChildOfClass("Attachment")
-            l_LinearVelocity_0.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-            l_LinearVelocity_0.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
-            
-            -- Impulso inicial frontal
-            l_LinearVelocity_0.VectorVelocity = v2.CFrame.LookVector * SLIDE_SPEED
-            l_LinearVelocity_0.Parent = v2
+			-- Initial forward impulse
+			slideVelocity.VectorVelocity = humanoidRootPart.CFrame.LookVector * SLIDE_SPEED
+			slideVelocity.Parent = humanoidRootPart
 
-            -- 4. Orientación (FIX DIRECCIÓN)
-            local l_Attachment_0 = v2:FindFirstChildOfClass("Attachment")
-            local l_AlignOrientation_0 = Instance.new("AlignOrientation")
-            
-            -- [FIX] No invertimos la orientación. Usamos 0,0,0 para control absoluto.
-            l_Attachment_0.Orientation = Vector3.new(0,0,0) 
-            
-            l_AlignOrientation_0.Name = "slideOrientation"
-            l_AlignOrientation_0.Mode = Enum.OrientationAlignmentMode.OneAttachment
-            l_AlignOrientation_0.Attachment0 = l_Attachment_0
-            l_AlignOrientation_0.RigidityEnabled = true
-            
-            -- Establecer orientación inicial (hacia donde mira el personaje ahora)
-            l_AlignOrientation_0.CFrame = v2.CFrame 
-            l_AlignOrientation_0.Parent = v2
+			-- 4. Orientation (DIRECTION FIX)
+			local rootAttachment = humanoidRootPart:FindFirstChildOfClass("Attachment")
+			local slideOrientation = Instance.new("AlignOrientation")
 
-            local connectionSteering = nil
-            local connectionEnabled = nil
-            local connectionDestroy = nil
-            
-            -- [FIX] Loop de Dirección Correcta
-            connectionSteering = RunService.RenderStepped:Connect(function()
-                if not l_LinearVelocity_0 or not l_LinearVelocity_0.Parent then return end
-                
-                -- Si hay input de movimiento (WASD/Stick)
-                if v1.MoveDirection.Magnitude > 0.1 then
-                    -- Actualizar velocidad hacia donde apunta el input
-                    l_LinearVelocity_0.VectorVelocity = v1.MoveDirection * SLIDE_SPEED
-                    
-                    -- Actualizar rotación hacia donde apunta el input
-                    -- Usamos CFrame.lookAt para asegurar que la "cara" del personaje mire al destino
-                    local targetRotation = CFrame.lookAt(Vector3.zero, v1.MoveDirection)
-                    l_AlignOrientation_0.CFrame = targetRotation
-                else
-                    -- Si no hay input, seguir deslizándose hacia donde mira el modelo actualmente
-                    l_LinearVelocity_0.VectorVelocity = v2.CFrame.LookVector * SLIDE_SPEED
-                    l_AlignOrientation_0.CFrame = v2.CFrame
-                end
-            end)
+			-- [FIX] We do not invert the orientation. We use 0,0,0 for absolute control.
+			rootAttachment.Orientation = Vector3.new(0, 0, 0)
 
-            connectionEnabled = v9.slide[1]:GetAttributeChangedSignal("enabled"):Connect(function() 
-                if v9.slide[1]:GetAttribute("enabled") == false then
-                    l_LinearVelocity_0:Destroy()
-                    l_AlignOrientation_0:Destroy()
-                end
-            end)
+			slideOrientation.Name = "slideOrientation"
+			slideOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment
+			slideOrientation.Attachment0 = rootAttachment
+			slideOrientation.RigidityEnabled = true
 
-            connectionDestroy = l_LinearVelocity_0.Destroying:Connect(function() 
-                if connectionSteering then connectionSteering:Disconnect() connectionSteering = nil end
-                v11.disconnectStuff({ connectionEnabled, connectionDestroy })
+			-- Set the initial orientation (where the character is looking now)
+			slideOrientation.CFrame = humanoidRootPart.CFrame
+			slideOrientation.Parent = humanoidRootPart
 
-                if l_AlignOrientation_0 ~= nil then l_AlignOrientation_0:Destroy() end
+			local connectionSteering = nil
+			local connectionEnabled = nil
+			local connectionDestroy = nil
 
-                v8:FireServer("stopSlideSound")
-                if v3 and v3:FindFirstChild("slide") then v3.slide:Stop() end
-                v10.slide:Stop(0.1)
-                
-                if char then
-                    if char:HasTag("invincibility") then char:RemoveTag("invincibility") end
-                    if char:HasTag("iframes") then char:RemoveTag("iframes") end
-                end
+			-- [FIX] Correct direction loop
+			connectionSteering = RunService.RenderStepped:Connect(function()
+				if not slideVelocity or not slideVelocity.Parent then
+					return
+				end
 
-                if checkCanSlide() == true then
-                    v10.slideUp:Play(0.1)
-                    local connTouched, connFloor, connMarker, connStopped = nil, nil, nil, nil
+				-- If there is movement input (WASD / stick)
+				if humanoid.MoveDirection.Magnitude > 0.1 then
+					-- Update the velocity towards where the input points
+					slideVelocity.VectorVelocity = humanoid.MoveDirection * SLIDE_SPEED
 
-                    connTouched = v10.slideUp:GetMarkerReachedSignal("touchedGround"):Connect(function() 
-                        if connTouched then connTouched:Disconnect() end
-                        local l_land_0 = v2.land
-                        if l_land_0 then
-                            local l_Volume_0 = l_land_0.Volume
-                            local connEnded
-                            connEnded = l_land_0.Ended:Connect(function() 
-                                l_land_0.Volume = l_Volume_0
-                                if connEnded then connEnded:Disconnect() end
-                            end)
-                            l_land_0:Play()
-                            l_land_0.Volume = l_land_0.Volume * 0.4
-                        end
-                    end)
+					-- Update the rotation towards where the input points
+					-- We use CFrame.lookAt to make sure the character's "face" looks at the destination
+					local targetRotation = CFrame.lookAt(Vector3.zero, humanoid.MoveDirection)
+					slideOrientation.CFrame = targetRotation
+				else
+					-- Without input, keep sliding towards where the model is currently looking
+					slideVelocity.VectorVelocity = humanoidRootPart.CFrame.LookVector * SLIDE_SPEED
+					slideOrientation.CFrame = humanoidRootPart.CFrame
+				end
+			end)
 
-                    connFloor = v1:GetPropertyChangedSignal("FloorMaterial"):Connect(function() 
-                        if v1.FloorMaterial == Enum.Material.Air then
-                            v10.slideUp:Stop(0.1)
-                        end
-                    end)
+			connectionEnabled = slots.slide[1]:GetAttributeChangedSignal("enabled"):Connect(function()
+				if slots.slide[1]:GetAttribute("enabled") == false then
+					slideVelocity:Destroy()
+					slideOrientation:Destroy()
+				end
+			end)
 
-                    connMarker = v10.slideUp:GetMarkerReachedSignal("up"):Connect(function() 
-                        local l_LinearVelocity_1 = Instance.new("LinearVelocity")
-                        l_LinearVelocity_1.Name = "upBoost"
-                        l_LinearVelocity_1.Attachment0 = v2:FindFirstChildOfClass("Attachment")
-                        l_LinearVelocity_1.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-                        l_LinearVelocity_1.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
-                        l_LinearVelocity_1.VectorVelocity = v2.CFrame.LookVector * 25
-                        l_LinearVelocity_1.Parent = v2
-                        Debris:AddItem(l_LinearVelocity_1, 0.1)
-                    end)
+			connectionDestroy = slideVelocity.Destroying:Connect(function()
+				if connectionSteering then
+					connectionSteering:Disconnect()
+					connectionSteering = nil
+				end
+				shortcuts.disconnectStuff({ connectionEnabled, connectionDestroy })
 
-                    connStopped = v10.slideUp.Stopped:Connect(function() 
-                        v6:SetAttribute("muteFootstepSounds", false)
-                        v11.disconnectStuff({ connTouched, connFloor, connMarker, connStopped })
-                        v9.slide[1]:SetAttribute("active", false)
-                        v8:FireServer("cancelSlide")
-                        if v2:FindFirstChild("upBoost") then
-                            v2.upBoost:Destroy()
-                        end
-                    end)
-                    return
-                else
-                    v0.cancelSlide()
-                    v9.slide[1]:SetAttribute("active", false)
-                    return
-                end
-            end)
-            
-            task.delay(SLIDE_DURATION, function() 
-                if l_AlignOrientation_0 then l_AlignOrientation_0:Destroy() end
-                if l_LinearVelocity_0 then l_LinearVelocity_0:Destroy() end
-            end)
-            return
-        else
-            v0.cancelSlide()
-            return
-        end
-    end
+				if slideOrientation ~= nil then
+					slideOrientation:Destroy()
+				end
 
-    v0.cancelSlide = function() 
-        v6:SetAttribute("muteFootstepSounds", false)
-        v8:FireServer("cancelSlide")
-        
-        local char = v2.Parent
-        if char then
-            if char:HasTag("invincibility") then char:RemoveTag("invincibility") end
-            if char:HasTag("iframes") then char:RemoveTag("iframes") end
-        end
-        
-        if v2:FindFirstChild("slideBoost") then
-            v2.slideBoost:Destroy()
-        end
-        if v2:FindFirstChild("slideOrientation") then
-            v2.slideOrientation:Destroy()
-        end
-    end
+				abilitiesRemote:FireServer("stopSlideSound")
+				if torso and torso:FindFirstChild("slide") then
+					torso.slide:Stop()
+				end
+				animations.slide:Stop(0.1)
+
+				if char then
+					if char:HasTag("invincibility") then
+						char:RemoveTag("invincibility")
+					end
+					if char:HasTag("iframes") then
+						char:RemoveTag("iframes")
+					end
+				end
+
+				if checkCanSlide() == true then
+					animations.slideUp:Play(0.1)
+					local connTouched, connFloor, connMarker, connStopped = nil, nil, nil, nil
+
+					connTouched = animations.slideUp:GetMarkerReachedSignal("touchedGround"):Connect(function()
+						if connTouched then
+							connTouched:Disconnect()
+						end
+						local landSound = humanoidRootPart.land
+						if landSound then
+							local originalVolume = landSound.Volume
+							local connEnded
+							connEnded = landSound.Ended:Connect(function()
+								landSound.Volume = originalVolume
+								if connEnded then
+									connEnded:Disconnect()
+								end
+							end)
+							landSound:Play()
+							landSound.Volume = landSound.Volume * 0.4
+						end
+					end)
+
+					connFloor = humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+						if humanoid.FloorMaterial == Enum.Material.Air then
+							animations.slideUp:Stop(0.1)
+						end
+					end)
+
+					connMarker = animations.slideUp:GetMarkerReachedSignal("up"):Connect(function()
+						local upBoostVelocity = Instance.new("LinearVelocity")
+						upBoostVelocity.Name = "upBoost"
+						upBoostVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+						upBoostVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+						upBoostVelocity.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
+						upBoostVelocity.VectorVelocity = humanoidRootPart.CFrame.LookVector * 25
+						upBoostVelocity.Parent = humanoidRootPart
+						Debris:AddItem(upBoostVelocity, 0.1)
+					end)
+
+					connStopped = animations.slideUp.Stopped:Connect(function()
+						stats:SetAttribute("muteFootstepSounds", false)
+						shortcuts.disconnectStuff({ connTouched, connFloor, connMarker, connStopped })
+						slots.slide[1]:SetAttribute("active", false)
+						abilitiesRemote:FireServer("cancelSlide")
+						if humanoidRootPart:FindFirstChild("upBoost") then
+							humanoidRootPart.upBoost:Destroy()
+						end
+					end)
+					return
+				else
+					slide.cancelSlide()
+					slots.slide[1]:SetAttribute("active", false)
+					return
+				end
+			end)
+
+			task.delay(SLIDE_DURATION, function()
+				if slideOrientation then
+					slideOrientation:Destroy()
+				end
+				if slideVelocity then
+					slideVelocity:Destroy()
+				end
+			end)
+			return
+		else
+			slide.cancelSlide()
+			return
+		end
+	end
+
+	function slide.cancelSlide()
+		stats:SetAttribute("muteFootstepSounds", false)
+		abilitiesRemote:FireServer("cancelSlide")
+
+		local char = humanoidRootPart.Parent
+		if char then
+			if char:HasTag("invincibility") then
+				char:RemoveTag("invincibility")
+			end
+			if char:HasTag("iframes") then
+				char:RemoveTag("iframes")
+			end
+		end
+
+		if humanoidRootPart:FindFirstChild("slideBoost") then
+			humanoidRootPart.slideBoost:Destroy()
+		end
+		if humanoidRootPart:FindFirstChild("slideOrientation") then
+			humanoidRootPart.slideOrientation:Destroy()
+		end
+	end
 end
 
-return v0
+return slide

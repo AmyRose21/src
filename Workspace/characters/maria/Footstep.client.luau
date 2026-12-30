@@ -1,7 +1,18 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    MARIA · FOOTSTEPS  (client side)
 
--- https://lua.expert/
-local t = {
+    Footstep sound selection for the Maria character: whenever the material
+    under the character (Humanoid.FloorMaterial) changes, the "Running" sound
+    inside HumanoidRootPart gets the sound id mapped to that material in the
+    table below, or Roblox's default plastic footsteps when the material has no
+    entry.
+
+    Runs without parameters; script.Parent is the character model. This script
+    exists as two byte-identical copies (keep them identical):
+      Workspace/characters/maria/Footstep.client.luau
+      ReplicatedStorage/dummies/selection/maria dummy/Footstep.client.luau
+]]
+local footstepSoundIds = {
 	[Enum.Material.Grass] = "rbxassetid://507863105",
 	[Enum.Material.Metal] = "rbxassetid://944089664",
 	[Enum.Material.DiamondPlate] = "rbxassetid://944089664",
@@ -25,14 +36,14 @@ local t = {
 	[Enum.Material.Neon] = "rbxassetid://4981969796",
 	[Enum.Material.Slate] = "rbxassetid://944075408"
 }
-local v1 = script.Parent
-local Humanoid = v1:WaitForChild("Humanoid")
-local Running = v1:WaitForChild("HumanoidRootPart"):WaitForChild("Running")
-Humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function() --[[ Line: 32 | Upvalues: Humanoid (copy), t (copy), Running (copy) ]]
-	local v1 = t[Humanoid.FloorMaterial]
-	if v1 then
-		Running.SoundId = v1
+local character = script.Parent
+local humanoid = character:WaitForChild("Humanoid")
+local runningSound = character:WaitForChild("HumanoidRootPart"):WaitForChild("Running")
+humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+	local soundId = footstepSoundIds[humanoid.FloorMaterial]
+	if soundId then
+		runningSound.SoundId = soundId
 	else
-		Running.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
+		runningSound.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
 	end
 end)

@@ -22,10 +22,6 @@
       shortcuts        module      abilities/shortcuts
       animator         module      animator module (stop jumping / landing animations)
       body             table       { arm1, arm2, head, leg1, leg2, torso } (hitbox parts)
-
-    Note: "v27", "v28" and "v33" (input state / signal instances) keep their decompiler
-    names on purpose -- the static equivalence checker compares free identifiers token by
-    token.
 ]]
 local attack = {}
 
@@ -60,8 +56,8 @@ function attack.setAttack(torso, character, humanoid, rootPart, collectionServic
 	end)
 
 	-- getting stunned does the same
-	_stunnedAddedConnection = collectionService:GetInstanceAddedSignal("stunned"):Connect(function(v27)
-		if v27 == character then
+	_stunnedAddedConnection = collectionService:GetInstanceAddedSignal("stunned"):Connect(function(taggedInstance)
+		if taggedInstance == character then
 			if rootPart:FindFirstChild("lunge") then
 				rootPart.lunge:Destroy()
 			elseif rootPart:FindFirstChild("lungeSlowdown") then
@@ -71,9 +67,9 @@ function attack.setAttack(torso, character, humanoid, rootPart, collectionServic
 		end
 	end)
 
-	function attack.attack(v28)
+	function attack.attack(inputState)
 		-- Begin: start the swing when idle, not grabbed / hit / knocked back and the slash is not running
-		if v28 == Enum.UserInputState.Begin and shortcuts.checkForCooldowns(cooldowns, "tailsdollAttackCooldown") == false and not displayFolder:FindFirstChild("grappled") then
+		if inputState == Enum.UserInputState.Begin and shortcuts.checkForCooldowns(cooldowns, "tailsdollAttackCooldown") == false and not displayFolder:FindFirstChild("grappled") then
 			if attackActive == false and not animations.attack.IsPlaying and slots.slash[1]:GetAttribute("active") == false and not collectionService:HasTag(character, "canHit") and rootPart:FindFirstChild("knockback") == nil then
 				if rootPart:FindFirstChild("lunge") then
 					rootPart.lunge:Destroy()
@@ -147,15 +143,15 @@ function attack.setAttack(torso, character, humanoid, rootPart, collectionServic
 						end
 					end)
 				end)
-				canHitRemovedConnection = collectionService:GetInstanceRemovedSignal("canHit"):Connect(function(v33)
-					if v33 == character then
+				canHitRemovedConnection = collectionService:GetInstanceRemovedSignal("canHit"):Connect(function(untaggedInstance)
+					if untaggedInstance == character then
 						slots.attack[1]:SetAttribute("active", false)
 					end
 				end)
 
 				return
 			end
-		elseif v28 == Enum.UserInputState.End and attackActive == true then
+		elseif inputState == Enum.UserInputState.End and attackActive == true then
 			-- End: release the punch and lunge forward (unless stunned / knocked)
 			animator.stopJumpingAnimation()
 			animator.stopAllLandingAnimations()

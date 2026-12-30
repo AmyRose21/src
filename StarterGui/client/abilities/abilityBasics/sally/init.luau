@@ -1,68 +1,83 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: SALLY ACORN
-    
-    v0  : GUI/HUD
-    v1  : CooldownsModule
-    v2  : DataStorage
-    v3  : SoundEffects
-    v5  : Character (Model)
-    v6  : Player
-    v7  : ShortcutsModule
-    v8  : AbilityRemote
-    v9  : Humanoid
-    v10 : Stats
-    v11 : HumanoidRootPart
-    v12 : RunService
-    v13 : DisplayPlayers
-    v14 : AbilityDetector (Indicators/Detectors)
-]]
+    SALLY · KIT WIRING  (client side)
 
+    Runs once when the local player morphs into Sally: abilityBasics/init.luau
+    calls setSallyVariables with the framework objects (the same call serves the
+    "sally", "sallytrue" and "sallyspect" character classes; the router loads this
+    module for all three). This module builds the tables every Sally ability
+    shares (HUD slots, animation, cooldown list), requires the three ability
+    modules (shield, shieldShare, switchShields), hands each one the objects it
+    needs in its own order and finally registers the cooldown icons through the
+    shortcuts module.
+
+    setSallyVariables(...) arguments (from the real call site in abilityBasics/init.luau):
+      abilitiesGui        ScreenGui     hud.abilities (parent of abilitiesScreen)
+      shortcuts           module        abilities/shortcuts
+      dataStorage         module        client dataStorage (ability animations)
+      abilitiesRemote     RemoteEvent   remotes.abilities
+      _                   table         { arm1, arm2, leg1, leg2, head, torso } (unused here)
+      currentCamera       Camera        workspace.CurrentCamera (only re-passed to setShield)
+      character           Model         the local player's character
+      humanoid            Humanoid      character.Humanoid (only re-passed to setShield)
+      humanoidRootPart    Part          character.HumanoidRootPart (re-passed to setShield / setShieldShare)
+      torso               Part          bodyParts.torso.torso (only re-passed to setShield)
+      runService          RunService    (only re-passed to setShield)
+      collectionService   CollectionService
+      localStorage        Folder        PlayerGui.localStorage (only re-passed to setShield)
+      displayPlayers      Folder        ReplicatedStorage.displayPlayers
+      debugMode           BoolValue     settingsDisplay.debugMode (only re-passed to setSwitchShields, unused there)
+]]
 return {
-    setSallyVariables = function(v0, v1, v2, v3, _, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14) --[[ Line: 3 ]] --[[ Name: setSallyVariables ]]
-        local l_abilitiesScreen_0 = v0.abilitiesScreen
-        local l_regular_0 = l_abilitiesScreen_0.regular
-        local l_mobile_0 = l_abilitiesScreen_0.mobile
-        local v18 = {
-            shield = {
-                l_regular_0:WaitForChild("shield"), 
-                l_mobile_0:WaitForChild("shield")
-            }, 
-            shieldShare = {
-                l_regular_0:WaitForChild("shieldShare"), 
-                l_mobile_0:WaitForChild("shieldShare")
-            }, 
-            switchShields = {
-                l_regular_0:WaitForChild("switchShields"), 
-                l_mobile_0:WaitForChild("switchShields")
-            }
-        }
-        local v19 = {
-            shield = v2.createAnimation(v2.requestAsset("abilityAnimations", "sallyShield"))
-        }
-        local v20 = {
-            {
-                "shield", 
-                "sallyShieldCooldown"
-            }, 
-            {
-                "shieldShare", 
-                "sallyShieldShareCooldown"
-            }, 
-            {
-                "switchShields", 
-                "sallySwitchShieldsCooldown"
-            }
-        }
-        local v21 = v13:WaitForChild(v6.Name)
-        local l_cooldowns_0 = v21:WaitForChild("cooldowns")
-        local v23 = require(script.shield)
-        local v24 = require(script.shieldShare)
-        local v25 = require(script.switchShields)
-        v23.setShield(v5, v6, v9, v7, v8, v11, v10, v21, v13, l_cooldowns_0, v12, v18, v19, v3, v1, v25)
-        v24.setShieldShare(v6, v11, v23, v18, v3, l_cooldowns_0, v1, v25)
-        v25.setSwitchShields(v18, v14)
-        v1.setAbilityCooldowns(v21, l_cooldowns_0, v18, v20, script, nil)
-    end
+	setSallyVariables = function(abilitiesGui, shortcuts, dataStorage, abilitiesRemote, _, currentCamera, character, humanoid, humanoidRootPart, torso, runService, collectionService, localStorage, displayPlayers, debugMode)
+		local abilitiesScreen = abilitiesGui.abilitiesScreen
+		local regular = abilitiesScreen.regular
+		local mobile = abilitiesScreen.mobile
+
+		-- one entry per ability: [1] = PC slot, [2] = mobile slot
+		local slots = {
+			shield = {
+				regular:WaitForChild("shield"),
+				mobile:WaitForChild("shield")
+			},
+			shieldShare = {
+				regular:WaitForChild("shieldShare"),
+				mobile:WaitForChild("shieldShare")
+			},
+			switchShields = {
+				regular:WaitForChild("switchShields"),
+				mobile:WaitForChild("switchShields")
+			}
+		}
+		local animations = {
+			shield = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "sallyShield"))
+		}
+		-- ability slot name, cooldown value name: read by shortcuts.setAbilityCooldowns
+		local cooldownList = {
+			{
+				"shield",
+				"sallyShieldCooldown"
+			},
+			{
+				"shieldShare",
+				"sallyShieldShareCooldown"
+			},
+			{
+				"switchShields",
+				"sallySwitchShieldsCooldown"
+			}
+		}
+		local displayFolder = displayPlayers:WaitForChild(character.Name)
+		local cooldowns = displayFolder:WaitForChild("cooldowns")
+
+		local shieldModule = require(script.shield)
+		local shieldShareModule = require(script.shieldShare)
+		local switchShieldsModule = require(script.switchShields)
+
+		shieldModule.setShield(currentCamera, character, torso, humanoid, humanoidRootPart, collectionService, runService, displayFolder, displayPlayers, cooldowns, localStorage, slots, animations, abilitiesRemote, shortcuts, switchShieldsModule)
+		shieldShareModule.setShieldShare(character, collectionService, shieldModule, slots, abilitiesRemote, cooldowns, shortcuts, switchShieldsModule)
+		switchShieldsModule.setSwitchShields(slots, debugMode)
+
+		-- the cooldown icons on the slots count down from the values in the cooldowns folder
+		shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script, nil)
+	end
 }

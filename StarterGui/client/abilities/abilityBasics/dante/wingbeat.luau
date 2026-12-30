@@ -65,7 +65,7 @@
       workspace.Players (raycast)   -> todos los personajes (jugadores + señuelos)
 ]]
 
-local v0 = {}
+local wingbeat = {}
 
 local BUILD = "S58"               -- visible en consola al despegar (comprobacion de instalacion)
 
@@ -103,7 +103,7 @@ local ANIM_TAGS = {
         hit = "DanteAnimHit",
 }
 
-v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRemote, character, stats, humanoid, hrp, collectionService)
+wingbeat.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRemote, character, stats, humanoid, hrp, collectionService)
         local UserInputService = game:GetService("UserInputService")
         local Players = game:GetService("Players")
         local Workspace = game:GetService("Workspace")
@@ -485,15 +485,15 @@ v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRe
                 cleanup(session)
         end
 
-        v0.wingbeat = function(inputState)
+        wingbeat.wingbeat = function(inputState)
                 if inputState ~= Enum.UserInputState.Begin then return end
                 if active then return end
                 if shortcuts.checkForCooldowns(cooldownsFolder, COOLDOWN_NAME) then return end
                 shortcuts.secureLocalCooldowns(cooldownsFolder, COOLDOWN_NAME)
-                v0.callWingbeat()
+                wingbeat.callWingbeat()
         end
 
-        v0.callWingbeat = function()
+        wingbeat.callWingbeat = function()
                 local session = {
                         alive = true,
                         phase = "aim",
@@ -520,7 +520,7 @@ v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRe
 
         -- lo llama el framework del TD (setAbilityCooldowns) al quedar downed /
         -- dead / stunned / grabbed / escaped o si el boton se deshabilita
-        v0.cancelWingbeat = function()
+        wingbeat.cancelWingbeat = function()
                 local session = active
                 if not session then return end
                 local phase = session.phase
@@ -535,14 +535,14 @@ v0.setWingbeat = function(buttons, shared, shortcuts, cooldownsFolder, abilityRe
         end
 
         -- diagnostico para el panel F8 (por si se quiere leer el estado)
-        v0.getPhase = function()
+        wingbeat.getPhase = function()
                 return active and active.phase or nil
         end
 
         -- [S58] diagnostico: multiplicador del ultimo despegue (impulso de camara)
-        v0.getLastImpulseBoost = function()
+        wingbeat.getLastImpulseBoost = function()
                 return active and active.impulseBoost or nil
         end
 end
 
-return v0
+return wingbeat

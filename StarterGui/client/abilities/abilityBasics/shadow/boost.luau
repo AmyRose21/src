@@ -1,220 +1,246 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    SHADOW · BOOST  (client side)
 
-local v0 = {}
-v0.setBoost = function(v1, _, v3, v4, v5, v6, _, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18) --[[ Line: 3 ]] --[[ Name: setBoost ]]
-    -- upvalues: v0 (copy)
-    local v19 = false
-    local v20 = false
-    local v21 = nil
-    local v22 = nil
-    local v23 = nil
-    local l_bind_0 = v17:WaitForChild("bind")
-    v0.boost = function(v25) --[[ Line: 25 ]] --[[ Name: boost ]]
-        -- upvalues: v11 (copy), v13 (copy), v14 (copy), v0 (ref), v16 (copy)
-        if v25 == Enum.UserInputState.Begin and v11.checkForCooldowns(v13, "shadowBoostCooldown") == false and v14.homingAttack[1]:GetAttribute("active") == false then
-            v0.callBoost()
-            v11.secureLocalCooldowns(v13, "shadowBoostCooldown")
-            v16:FireServer("boost")
-        end
-    end
-    local function v29(v26, v27) --[[ Line: 44 ]] --[[ Name: forceLand ]]
-        -- upvalues: v4 (copy), v19 (ref), v8 (copy), v22 (ref), v15 (copy), v9 (copy), l_bind_0 (copy), v16 (copy)
-        if v26 == "forceLand" and v27 == Enum.UserInputState.Begin and v4:FindFirstChild("boost") and v19 == false then
-            v8:UnbindAction("forceLand")
-            if v22 ~= nil then
-                v22:Disconnect()
-                v22 = nil
-            end
-            v15.boostLanding:Play(0.1)
-            v15.boost:Stop(0.1)
-            local v28 = v9.getJumpButton()
-            if v28 ~= nil then
-                v28.icon.ImageColor3 = Color3.fromRGB(255, 255, 255)
-            end
-            l_bind_0.Visible = false
-            v19 = true
-            v16:FireServer("boostState", "landing")
-            v4.boost.VectorVelocity = Vector3.new(0, -150, 0, 0)
-        end
-    end
-    v0.callBoost = function() --[[ Line: 94 ]] --[[ Name: callBoost ]]
-        -- upvalues: v9 (copy), v4 (copy), v14 (copy), v15 (copy), v12 (copy), v23 (ref), v5 (copy), v19 (ref), v20 (ref), v3 (copy), l_bind_0 (copy), v10 (copy), v22 (ref), v29 (copy), v8 (copy), v16 (copy), v18 (copy), v1 (copy), v6 (copy)
-        local v30 = v9.getJumpButton()
-        local v31 = 25
-        local l_LinearVelocity_0 = Instance.new("LinearVelocity")
-        local l_LookVector_0 = v4.CFrame.LookVector
-        local v34 = false
-        local v35 = nil
-        local v36 = nil
-        local v37 = nil
-        for _, v39 in pairs(v4:GetChildren()) do
-            if v39.ClassName == "LinearVelocity" then
-                v39.Enabled = false
-            end
-        end
-        v14.boost[1]:SetAttribute("active", true)
-        v15.boostAttackStartUp:Play(0.1, nil, 1.3)
-        v15.boost:Play(0.3, nil, 1.3)
-        local l_v4_0 = v4
-        l_v4_0.CFrame = l_v4_0.CFrame + Vector3.new(0, 3.5, 0, 0) -- Aumentado de 2 a 3.5
-        v12:SetAttribute("canMove", false)
-        v12:SetAttribute("canJump", false)
-        if v30 ~= nil then
-            v30.Visible = true
-            v23 = v30:GetPropertyChangedSignal("Visible"):Connect(function() --[[ Line: 153 ]]
-                -- upvalues: v30 (copy)
-                if v30.Visible == false then
-                    v30.Visible = true
-                end
-            end)
-        end
-        l_LinearVelocity_0.Name = "boost"
-        l_LinearVelocity_0.Attachment0 = v4:FindFirstChildOfClass("Attachment")
-        l_LinearVelocity_0.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-        l_LinearVelocity_0.MaxAxesForce = Vector3.new(20000, 20000, 20000, 0)
-        l_LinearVelocity_0.Parent = v4
-        
-        -- Aumentamos el componente Y (v31) de 25 a 50 para compensar gravedad en móvil
-        local mobileYBoost = 50 
-        l_LinearVelocity_0.VectorVelocity = l_LookVector_0 * 90 + Vector3.new(0, mobileYBoost, 0)
-        
-        v35 = v5.RenderStepped:Connect(function() --[[ Line: 177 ]]
-            -- upvalues: v34 (ref), v19 (ref), v31 (ref), l_LinearVelocity_0 (copy), l_LookVector_0 (copy)
-            if v34 == false and v19 == false then
-                v34 = true
-                -- Ajuste de la caída gradual de la velocidad vertical
-                if v31 > 15 then
-                    v31 = v31 - 0.5 -- Reducir la velocidad de caída (antes era -1)
-                end
-                l_LinearVelocity_0.VectorVelocity = l_LookVector_0 * 90 + Vector3.new(0, v31, 0)
-                task.wait(0.03)
-                v34 = false
-            end
-        end)
-        task.delay(0.25, function() --[[ Line: 201 ]]
-            -- upvalues: v20 (ref), v3 (ref), l_LinearVelocity_0 (copy), v37 (ref), v12 (ref), l_bind_0 (ref), v10 (ref), v9 (ref), v22 (ref), v29 (ref), v8 (ref)
-            v20 = true
-            if v3.FloorMaterial ~= Enum.Material.Air then
-                l_LinearVelocity_0:Destroy()
-            end
-            if l_LinearVelocity_0 ~= nil and v37 ~= nil then
-                if v12:GetAttribute("currentActiveDevice") ~= "mobile" then
-                    l_bind_0.Visible = true
-                    if v12:GetAttribute("currentActiveDevice") == "computer" then
-                        l_bind_0.bind.Image = "rbxassetid://" .. v10.requestAsset("bindIcons", "space")
-                    elseif v12:GetAttribute("currentActiveDevice") == "xbox" then
-                        l_bind_0.bind.Image = "rbxassetid://" .. v10.requestAsset("bindIcons", "ButtonA")
-                    elseif v12:GetAttribute("currentActiveDevice") == "playstation" then
-                        l_bind_0.bind.Image = "rbxassetid://" .. v10.requestAsset("bindIcons", "ButtonCross")
-                    end
-                else
-                    local v41 = v9.getJumpButton()
-                    if v41 ~= nil then
-                        v41.Visible = true
-                        v41.icon.ImageColor3 = Color3.fromRGB(0, 255, 0)
-                        v22 = v41.MouseButton1Click:Connect(function() --[[ Line: 254 ]]
-                            -- upvalues: v29 (ref)
-                            v29("forceLand", Enum.UserInputState.Begin)
-                        end)
-                    end
-                end
-                v8:BindActionAtPriority("forceLand", v29, false, 2002, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
-            end
-        end)
-        v36 = l_LinearVelocity_0.Destroying:Connect(function() --[[ Line: 267 ]]
-            -- upvalues: v20 (ref), v15 (ref), v14 (ref), v16 (ref), v9 (ref), v19 (ref), v12 (ref), v8 (ref), l_bind_0 (ref), v35 (ref), v23 (ref), v22 (ref), v36 (ref), v37 (ref)
-            v20 = false
-            v15.boost:Stop(0.2)
-            v14.boost[1]:SetAttribute("active", false)
-            v16:FireServer("cancelBoost")
-            local v42 = v9.getJumpButton()
-            if v42 ~= nil then
-                v42.icon.ImageColor3 = Color3.fromRGB(255, 255, 255)
-            end
-            v15.boostLanding:Stop(0.1)
-            if v19 == false then
-                v12:SetAttribute("canMove", true)
-                v12:SetAttribute("canJump", true)
-            else
-                task.delay(0.5, function() --[[ Line: 305 ]]
-                    -- upvalues: v14 (ref), v12 (ref)
-                    if v14.homingAttack[1]:GetAttribute("active") == false then
-                        v12:SetAttribute("canMove", true)
-                    end
-                    v12:SetAttribute("canJump", true)
-                end)
-            end
-            v8:UnbindAction("forceLand")
-            l_bind_0.Visible = false
-            v19 = false
-            if v35 ~= nil then
-                v35:Disconnect()
-                v35 = nil
-            end
-            if v23 ~= nil then
-                v23:Disconnect()
-                v23 = nil
-            end
-            if v22 ~= nil then
-                v22:Disconnect()
-                v22 = nil
-            end
-            v36:Disconnect()
-            v36 = nil
-            v37:Disconnect()
-            v37 = nil
-        end)
-        v37 = v3:GetPropertyChangedSignal("FloorMaterial"):Connect(function() --[[ Line: 363 ]]
-            -- upvalues: v3 (ref), v20 (ref), l_LinearVelocity_0 (copy), v19 (ref), v18 (ref), v1 (ref), v16 (ref), v15 (ref), v6 (ref), v4 (ref)
-            if v3.FloorMaterial ~= Enum.Material.Air and v20 == true then
-                l_LinearVelocity_0:Destroy()
-                if v19 == true then
-                    require(v18.shortcuts).setForcedLandingParticles(v1)
-                    v16:FireServer("boostState", "landed")
-                    v15.boostLanded:Play(0.1)
-                    task.delay(0.4, function() --[[ Line: 386 ]]
-                        -- upvalues: v15 (ref)
-                        v15.boostLanded:Stop(0.3)
-                    end)
-                    local v43 = {}
-                    for _, v45 in pairs(v6:GetTagged("exe")) do
-                        if v45:FindFirstChild("HumanoidRootPart") then
-                            local v46 = RaycastParams.new()
-                            v46.FilterType = Enum.RaycastFilterType.Exclude
-                            v46.FilterDescendantsInstances = {
-                                v45, 
-                                v6:GetTagged("morphed")
-                            }
-                            local l_HumanoidRootPart_0 = v45.HumanoidRootPart
-                            local v48 = workspace:Raycast(l_HumanoidRootPart_0.Position, Vector3.new(-0, -5, -0, -0), v46)
-                            if (v4.Position - l_HumanoidRootPart_0.Position).Magnitude <= 25 then
-                                if v48 ~= nil then
-                                    table.insert(v43, v45)
-                                end
-                            end
-                        end
-                    end
-                    v16:FireServer("boostPush", v43)
-                    table.clear(v43)
-                end
-            end
-        end)
-        task.delay(1, function() --[[ Line: 445 ]]
-            -- upvalues: v19 (ref), l_LinearVelocity_0 (copy)
-            if v19 == false then
-                l_LinearVelocity_0:Destroy()
-                return
-            else
-                return
-            end
-        end)
-    end
-    v0.cancelBoost = function() --[[ Line: 461 ]] --[[ Name: cancelBoost ]]
+    Wires Shadow's boost. "boost" launches the player along the look vector with a
+    LinearVelocity named "boost" parented to the HumanoidRootPart, locks movement and
+    lets the player force a landing with Space / A (or the jump button on mobile).
+    When the boost velocity is destroyed the boost is cancelled ("cancelBoost"). When
+    the player reaches the ground during a forced landing the server receives
+    "boostState" "landed" and every "exe" character within 25 studs that has ground
+    under it is sent with "boostPush". Set up once by shadow/init.luau (setBoost).
 
-    end
-    v21 = v3.Died:Connect(function() --[[ Line: 466 ]]
-        -- upvalues: v8 (copy)
-        v8:UnbindAction("forceLand")
-    end)
+    setBoost(...) arguments (from the real call site in shadow/init.luau):
+      character            Model          the local player's character (forced landing particles)
+      _                    table          body parts table (not used here)
+      humanoid             Humanoid       character.Humanoid (FloorMaterial, Died)
+      humanoidRootPart     Part           character.HumanoidRootPart (parent of the boost velocity)
+      runService           RunService     (RenderStepped speed decay)
+      collectionService    CollectionService ("exe" and "morphed" tags for the landing push)
+      _                    UserInputService (not used here)
+      contextActionService ContextActionService (BindActionAtPriority / UnbindAction "forceLand")
+      mobileButtons        module         client mobileButtons (getJumpButton)
+      dataStorage          module         client dataStorage (requestAsset "bindIcons")
+      shortcuts            module         abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+      stats                Folder         PlayerGui.stats (canMove / canJump, currentActiveDevice)
+      cooldowns            Folder         displayPlayers.<player>.cooldowns (local cooldown values)
+      slots                table          { boost, homingAttack } = { regularSlot, mobileSlot }
+      animations           table          the kit's animation tracks (boost, boostAttackStartUp, boostLanding, boostLanded)
+      abilitiesRemote      RemoteEvent    remotes.abilities (FireServer "boost" / "cancelBoost" / "boostState" / "boostPush")
+      secondaryHud         Folder         hud.secondaryHud (bind shown for the force-land key)
+      clientReplication    ModuleScript   secondary/clientReplication (require(clientReplication.shortcuts).setForcedLandingParticles)
+]]
+local boost = {}
+
+function boost.setBoost(character, _, humanoid, humanoidRootPart, runService, collectionService, _, contextActionService, mobileButtons, dataStorage, shortcuts, stats, cooldowns, slots, animations, abilitiesRemote, secondaryHud, clientReplication)
+	local forcedLanding = false
+	local boostAirborne = false
+	local diedConnection = nil
+	local jumpButtonConnection = nil
+	local jumpButtonVisibilityConnection = nil
+	local bind = secondaryHud:WaitForChild("bind")
+	function boost.boost(inputState)
+		-- Begin only: outside the cooldown and while the homing attack is not active
+		if inputState == Enum.UserInputState.Begin and shortcuts.checkForCooldowns(cooldowns, "shadowBoostCooldown") == false and slots.homingAttack[1]:GetAttribute("active") == false then
+			boost.callBoost()
+			shortcuts.secureLocalCooldowns(cooldowns, "shadowBoostCooldown")
+			abilitiesRemote:FireServer("boost")
+		end
+	end
+	-- "forceLand" action handler: ends the boost in the air and drops the player straight down
+	local function forceLand(actionName, inputState)
+		if actionName == "forceLand" and inputState == Enum.UserInputState.Begin and humanoidRootPart:FindFirstChild("boost") and forcedLanding == false then
+			contextActionService:UnbindAction("forceLand")
+			if jumpButtonConnection ~= nil then
+				jumpButtonConnection:Disconnect()
+				jumpButtonConnection = nil
+			end
+			animations.boostLanding:Play(0.1)
+			animations.boost:Stop(0.1)
+			local jumpButton = mobileButtons.getJumpButton()
+			if jumpButton ~= nil then
+				jumpButton.icon.ImageColor3 = Color3.fromRGB(255, 255, 255)
+			end
+			bind.Visible = false
+			forcedLanding = true
+			abilitiesRemote:FireServer("boostState", "landing")
+			humanoidRootPart.boost.VectorVelocity = Vector3.new(0, -150, 0, 0)
+		end
+	end
+	function boost.callBoost()
+		local jumpButton = mobileButtons.getJumpButton()
+		local verticalSpeed = 25
+		local boostVelocity = Instance.new("LinearVelocity")
+		local lookVector = humanoidRootPart.CFrame.LookVector
+		local decayBusy = false
+		local decayConnection = nil
+		local destroyingConnection = nil
+		local floorMaterialConnection = nil
+		-- every LinearVelocity already on the root part is switched off
+		for _, child in pairs(humanoidRootPart:GetChildren()) do
+			if child.ClassName == "LinearVelocity" then
+				child.Enabled = false
+			end
+		end
+		slots.boost[1]:SetAttribute("active", true)
+		animations.boostAttackStartUp:Play(0.1, nil, 1.3)
+		animations.boost:Play(0.3, nil, 1.3)
+		local rootPart = humanoidRootPart
+		rootPart.CFrame = rootPart.CFrame + Vector3.new(0, 3.5, 0, 0) -- raised from 2 to 3.5 (translated from the Spanish original)
+		stats:SetAttribute("canMove", false)
+		stats:SetAttribute("canJump", false)
+		if jumpButton ~= nil then
+			jumpButton.Visible = true
+			-- the jump button is kept visible while the boost runs
+			jumpButtonVisibilityConnection = jumpButton:GetPropertyChangedSignal("Visible"):Connect(function()
+				if jumpButton.Visible == false then
+					jumpButton.Visible = true
+				end
+			end)
+		end
+		boostVelocity.Name = "boost"
+		boostVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+		boostVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		boostVelocity.MaxAxesForce = Vector3.new(20000, 20000, 20000, 0)
+		boostVelocity.Parent = humanoidRootPart
+
+		-- We raise the Y component from 25 to 50 to compensate gravity on mobile (translated from
+		-- the Spanish original). The value is applied on every device; the RenderStepped loop
+		-- below replaces it with verticalSpeed on its first frame.
+		local mobileYBoost = 50
+		boostVelocity.VectorVelocity = lookVector * 90 + Vector3.new(0, mobileYBoost, 0)
+
+		decayConnection = runService.RenderStepped:Connect(function()
+			if decayBusy == false and forcedLanding == false then
+				decayBusy = true
+				-- gradual fall of the vertical speed (translated from the Spanish original)
+				if verticalSpeed > 15 then
+					verticalSpeed = verticalSpeed - 0.5 -- reduce the falling speed (it used to be -1) (translated from the Spanish original)
+				end
+				boostVelocity.VectorVelocity = lookVector * 90 + Vector3.new(0, verticalSpeed, 0)
+				task.wait(0.03)
+				decayBusy = false
+			end
+		end)
+		task.delay(0.25, function()
+			boostAirborne = true
+			if humanoid.FloorMaterial ~= Enum.Material.Air then
+				boostVelocity:Destroy()
+			end
+			if boostVelocity ~= nil and floorMaterialConnection ~= nil then
+				if stats:GetAttribute("currentActiveDevice") ~= "mobile" then
+					bind.Visible = true
+					if stats:GetAttribute("currentActiveDevice") == "computer" then
+						bind.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "space")
+					elseif stats:GetAttribute("currentActiveDevice") == "xbox" then
+						bind.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonA")
+					elseif stats:GetAttribute("currentActiveDevice") == "playstation" then
+						bind.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonCross")
+					end
+				else
+					local landingJumpButton = mobileButtons.getJumpButton()
+					if landingJumpButton ~= nil then
+						landingJumpButton.Visible = true
+						landingJumpButton.icon.ImageColor3 = Color3.fromRGB(0, 255, 0)
+						jumpButtonConnection = landingJumpButton.MouseButton1Click:Connect(function()
+							forceLand("forceLand", Enum.UserInputState.Begin)
+						end)
+					end
+				end
+				contextActionService:BindActionAtPriority("forceLand", forceLand, false, 2002, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+			end
+		end)
+		destroyingConnection = boostVelocity.Destroying:Connect(function()
+			boostAirborne = false
+			animations.boost:Stop(0.2)
+			slots.boost[1]:SetAttribute("active", false)
+			abilitiesRemote:FireServer("cancelBoost")
+			local cancelJumpButton = mobileButtons.getJumpButton()
+			if cancelJumpButton ~= nil then
+				cancelJumpButton.icon.ImageColor3 = Color3.fromRGB(255, 255, 255)
+			end
+			animations.boostLanding:Stop(0.1)
+			if forcedLanding == false then
+				stats:SetAttribute("canMove", true)
+				stats:SetAttribute("canJump", true)
+			else
+				-- after a forced landing jumping comes back half a second later, and moving only
+				-- while the homing attack is not active
+				task.delay(0.5, function()
+					if slots.homingAttack[1]:GetAttribute("active") == false then
+						stats:SetAttribute("canMove", true)
+					end
+					stats:SetAttribute("canJump", true)
+				end)
+			end
+			contextActionService:UnbindAction("forceLand")
+			bind.Visible = false
+			forcedLanding = false
+			if decayConnection ~= nil then
+				decayConnection:Disconnect()
+				decayConnection = nil
+			end
+			if jumpButtonVisibilityConnection ~= nil then
+				jumpButtonVisibilityConnection:Disconnect()
+				jumpButtonVisibilityConnection = nil
+			end
+			if jumpButtonConnection ~= nil then
+				jumpButtonConnection:Disconnect()
+				jumpButtonConnection = nil
+			end
+			destroyingConnection:Disconnect()
+			destroyingConnection = nil
+			floorMaterialConnection:Disconnect()
+			floorMaterialConnection = nil
+		end)
+		floorMaterialConnection = humanoid:GetPropertyChangedSignal("FloorMaterial"):Connect(function()
+			if humanoid.FloorMaterial ~= Enum.Material.Air and boostAirborne == true then
+				boostVelocity:Destroy()
+				if forcedLanding == true then
+					require(clientReplication.shortcuts).setForcedLandingParticles(character)
+					abilitiesRemote:FireServer("boostState", "landed")
+					animations.boostLanded:Play(0.1)
+					task.delay(0.4, function()
+						animations.boostLanded:Stop(0.3)
+					end)
+					local pushedCharacters = {}
+					for _, exeCharacter in pairs(collectionService:GetTagged("exe")) do
+						if exeCharacter:FindFirstChild("HumanoidRootPart") then
+							local raycastParams = RaycastParams.new()
+							raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+							-- the second entry is the "morphed" tag list itself (a nested table), as in the original
+							raycastParams.FilterDescendantsInstances = {
+								exeCharacter,
+								collectionService:GetTagged("morphed")
+							}
+							local exeRootPart = exeCharacter.HumanoidRootPart
+							local groundRaycast = workspace:Raycast(exeRootPart.Position, Vector3.new(-0, -5, -0, -0), raycastParams)
+							if (humanoidRootPart.Position - exeRootPart.Position).Magnitude <= 25 then
+								if groundRaycast ~= nil then
+									table.insert(pushedCharacters, exeCharacter)
+								end
+							end
+						end
+					end
+					abilitiesRemote:FireServer("boostPush", pushedCharacters)
+					table.clear(pushedCharacters)
+				end
+			end
+		end)
+		-- the boost lasts one second unless the player is force-landing
+		task.delay(1, function()
+			if forcedLanding == false then
+				boostVelocity:Destroy()
+				return
+			else
+				return
+			end
+		end)
+	end
+	function boost.cancelBoost()
+
+	end
+	diedConnection = humanoid.Died:Connect(function()
+		contextActionService:UnbindAction("forceLand")
+	end)
 end
-return v0
+return boost

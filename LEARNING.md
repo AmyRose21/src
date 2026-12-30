@@ -1846,3 +1846,33 @@
    Lesson: agents using a tool will find its bugs — read their reports for tooling notes, not just results.
 8. The step budget ran out before all twin units were built. Lesson: build the twin units for the biggest files
    FIRST (clientReplication/shortcuts 2.7k lines), not the smallest; and say plainly which files are static-only.
+
+## SESSION 67 — S67 (2026-12-30): Block 2 kits + client core in one working pass, two delivery zips
+- Answer to "was that the heaviest part?": by file size yes (the 2.5k-line modules are done), by volume no
+  (83 files / 17.4k lines remained vs 55 files / 15.3k done). Lesson: give the owner numbers per group and split
+  delivery by blast radius (a kit breaks one character, the core breaks the game) even when the work is done at once.
+- Pipeline that worked: 4 parallel agents on disjoint sets, one guide (+§7: STRICT under `--fn`), then ONE batch
+  verification (`verify_all.sh`) and ONE load test (`twin.sh load_modules`) in the main session.
+- Sandbox facts that change between turns: `~/.local/share/luau` and `/tmp/s66` may be wiped (an agent had to
+  reinstall Luau 0.751); `twin.sh` needs `REFRESH_OLD=1` after the owner publishes, and must mask
+  `build/old`/`build/new` paths inside error messages before diffing (false FAIL otherwise).
+- `twin.sh` load lists must be written with `printf` (an `echo "\t"` writes a literal backslash-t and breaks the list).
+- STRICT numbering also catches a renamed local that starts capturing an outer variable of the same name
+  (shadowing) — require it from every agent.
+- Core rewrite (33 files) done by 5 agents + 1 for the bootstrap; the bootstrap agent needed an explicit list of
+  "do not name a top-level local X" because a dead stub references X as an undeclared global — STRICT caught the
+  accidental capture. Lesson: when dead code references globals, keep the live locals' names away from them.
+- The marker-block rule: the owner verifies installs by grepping comment markers, so marker text is byte-identical
+  even when indentation changes; say so in the report.
+- Final numbers for S67: 78 files (45 kits + 33 core), all compile, all STRICT under `--fn` except 2 justified
+  renamed-global files; two load-test TWIN PASSes. Behaviour twin units remain the open debt.
+
+## SESSION 68 — S68 (2026-12-30): the real "last part" of the client
+- A header-only scan under-counts: 13 decompiled/decompiler-style files had no "Saved by" banner. The tokenizer
+  based `residual_vn.py` (ignores comments/strings) is the right ruler; `grep v[0-9]` produces false positives
+  from version comments (`v6`) and hand-written names, and misses names like `v50_stoppedConn`.
+- A pure rename pass is provable: `equivalence.py` without `--fn` stays `EQUIVALENT STRICT` because the binding
+  ids do not move. Require that proof instead of a twin run for cosmetic work.
+- Identical copies (anim.client x2, Footstep x2) are rewritten once and `cmp`-checked; keep it that way.
+- Stubs with "Decompiling is disabled" have no source: report them, never invent code for them.
+- The sandbox drops `~/.local/share/luau` between turns; agents reinstalled it twice. Keep a note in the guide.

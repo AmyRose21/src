@@ -1,75 +1,94 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: EGGMAN
-    
-    v0  : Character (Model)
-    v1  : GUI/HUD (abilitiesScreen)
-    v2  : HumanoidRootPart
-    v3  : AbilityRemote (FireServer)
-    v5  : CooldownsModule
-    v6  : DataStorage (Animaciones)
-    v7  : Debris
-    v8  : Torso (Parte Física)
-    v9  : Player
-    v11 : UserInputService
-    v12 : Stats (Atributos)
-    v14 : ShortcutsModule
-    v17 : CollectionService
-    v21 : DisplayPlayers
-]]
+    EGGMAN · KIT WIRING  (client side)
 
+    Runs once when the local player morphs into Eggman: abilityBasics/init.luau
+    calls setEggmanVariables with the framework objects. This module builds the
+    tables every Eggman ability shares (HUD slots, animations, cooldown list),
+    requires the three ability modules (turret, jetpack, zapper), hands each one
+    the objects it needs and finally registers the cooldown icons through the
+    shortcuts module.
+
+    The decompiled file carried a Spanish "DICCIONARIO NIVEL 3: EGGMAN" comment that
+    assigned other roles to the positional parameters (for example it called the
+    first one the character). It does not match the real call site and was replaced
+    by the table below.
+
+    setEggmanVariables(...) arguments (from the real call site in abilityBasics/init.luau):
+      currentCamera        Camera         workspace.CurrentCamera (only forwarded to setZapper)
+      abilitiesScript      ModuleScript   the abilities module (abilities/init); setTurret requires it for createAbility
+      mouse                Mouse          the local player's mouse (only forwarded to setTurret)
+      stats                Folder         PlayerGui.stats (attribute store)
+      abilitiesGui         ScreenGui      hud.abilities (parent of abilitiesScreen)
+      shortcuts            module         abilities/shortcuts (setAbilityCooldowns)
+      dataStorage          module         client dataStorage (createAnimation / requestAsset)
+      mobileButtons        module         client mobileButtons (createMobileButton)
+      abilitiesRemote      RemoteEvent    remotes.abilities
+      character            Model          the local player's character (its Name finds the display folder)
+      _                    Part           the torso part (not used here)
+      humanoid             Humanoid       character.Humanoid
+      humanoidRootPart     Part           character.HumanoidRootPart
+      _                    table          { mainHitbox, secondaryHitbox } hitbox registry (not used here)
+      torsoFolder          Folder         bodyParts.torso (the torso folder; only forwarded to setJetpack)
+      userInputService     UserInputService
+      runService           RunService
+      contextActionService ContextActionService
+      tweenService         TweenService
+      collectionService    CollectionService
+      debris               Debris
+      displayPlayers       Folder         ReplicatedStorage.displayPlayers
+      _                    RemoteEvent    remotes.abilities again (not used here)
+      secondaryHud         Folder         hud.secondaryHud
+      localStorage         Folder         PlayerGui.localStorage
+      clientReplication    ModuleScript   secondary/clientReplication (its shortcuts child is required by setZapper)
+      currentMap           Folder         hud.currentMap (only forwarded to setZapper)
+      camera               module         secondary/camera (look-at-mouse / shift lock helpers; only forwarded to setZapper)
+      crosshair            module         secondary/crosshair (only forwarded to setZapper)
+]]
 return {
-    setEggmanVariables = function(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, _, v11, v12, _, v14, v15, v16, v17, v18, v19, v20, v21, _, v23, v24, v25, v26, v27, v28) --[[ Line: 3 ]] --[[ Name: setEggmanVariables ]]
-        local l_abilitiesScreen_0 = v4.abilitiesScreen
-        local l_regular_0 = l_abilitiesScreen_0.regular
-        local l_mobile_0 = l_abilitiesScreen_0.mobile
-        local v32 = {
-            turret = {
-                l_regular_0:WaitForChild("turret"), 
-                l_mobile_0:WaitForChild("turret")
-            }, 
-            jetpack = {
-                l_regular_0:WaitForChild("jetpack"), 
-                l_mobile_0:WaitForChild("jetpack")
-            }, 
-            zapper = {
-                l_regular_0:WaitForChild("zapper"), 
-                l_mobile_0:WaitForChild("zapper")
-            }
-        }
-        local v33 = {
-            jetpack = v6.createAnimation(v6.requestAsset("abilityAnimations", "eggmanJetpack")), 
-            jetpackCharge = v6.createAnimation(v6.requestAsset("abilityAnimations", "eggmanJetpackCharge")), 
-            turretPlaced = v6.createAnimation(v6.requestAsset("abilityAnimations", "eggmanPlaceTurret")), 
-            repair = v6.createAnimation(v6.requestAsset("abilityAnimations", "eggmanRepair")), 
-            repairing = v6.createAnimation(v6.requestAsset("abilityAnimations", "eggmanRepairing")), 
-            zapperIdle = v6.createAnimation(112772141875766), 
-            zapper = v6.createAnimation(136918620009482)
-        }
-        local v34 = {
-            {
-                "turret", 
-                "eggmanTurretCooldown"
-            }, 
-            {
-                "jetpack", 
-                "eggmanJetpackCooldown"
-            }, 
-            {
-                "zapper", 
-                "eggmanZapperCooldown"
-            }
-        }
-        local v35 = v21:WaitForChild(v9.Name)
-        local l_health_0 = v35:WaitForChild("health")
-        local l_cooldowns_0 = v35:WaitForChild("cooldowns")
-        local v38 = require(script.turret)
-        local v39 = require(script.jetpack)
-        local v40 = require(script.zapper)
-        v38.setTurret(v2, v9, v8, v1, l_cooldowns_0, l_health_0, v3, v33, v11, v12, v16, v15, v18, v17, v19, v5, v32, v23, v6, v7, v24)
-        v39.setJetpack(v11, v14, v12, v20, v17, v15, v18, v16, l_cooldowns_0, v3, v8, v32, v33, v5, v23, v35, v6, v7)
-        v40.setZapper(v0, v2, v9, v11, v12, v3, l_cooldowns_0, v35, v15, v19, v17, v8, v32, v33, v5, v25, v26, v27, v7, v28, v23)
-        v5.setAbilityCooldowns(v35, l_cooldowns_0, v32, v34, script, nil)
-    end
+	-- see the header for the meaning of every positional argument
+	setEggmanVariables = function(currentCamera, abilitiesScript, mouse, stats, abilitiesGui, shortcuts, dataStorage, mobileButtons, abilitiesRemote, character, _, humanoid, humanoidRootPart, _, torsoFolder, userInputService, runService, contextActionService, tweenService, collectionService, debris, displayPlayers, _, secondaryHud, localStorage, clientReplication, currentMap, camera, crosshair)
+		local abilitiesScreen = abilitiesGui.abilitiesScreen
+		local regular = abilitiesScreen.regular
+		local mobile = abilitiesScreen.mobile
+
+		-- one entry per ability: [1] = PC slot, [2] = mobile slot
+		local slots = {
+			turret = { regular:WaitForChild("turret"), mobile:WaitForChild("turret") },
+			jetpack = { regular:WaitForChild("jetpack"), mobile:WaitForChild("jetpack") },
+			zapper = { regular:WaitForChild("zapper"), mobile:WaitForChild("zapper") }
+		}
+
+		-- the last two are loaded by asset id instead of through the asset registry
+		local animations = {
+			jetpack = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "eggmanJetpack")),
+			jetpackCharge = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "eggmanJetpackCharge")),
+			turretPlaced = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "eggmanPlaceTurret")),
+			repair = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "eggmanRepair")),
+			repairing = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "eggmanRepairing")),
+			zapperIdle = dataStorage.createAnimation(112772141875766),
+			zapper = dataStorage.createAnimation(136918620009482)
+		}
+
+		-- ability slot name, cooldown value name: read by shortcuts.setAbilityCooldowns
+		local cooldownList = {
+			{ "turret", "eggmanTurretCooldown" },
+			{ "jetpack", "eggmanJetpackCooldown" },
+			{ "zapper", "eggmanZapperCooldown" }
+		}
+
+		local displayFolder = displayPlayers:WaitForChild(character.Name)
+		local health = displayFolder:WaitForChild("health")
+		local cooldowns = displayFolder:WaitForChild("cooldowns")
+
+		local turretModule = require(script.turret)
+		local jetpackModule = require(script.jetpack)
+		local zapperModule = require(script.zapper)
+
+		turretModule.setTurret(mouse, character, abilitiesRemote, abilitiesScript, cooldowns, health, stats, animations, humanoid, humanoidRootPart, runService, userInputService, tweenService, contextActionService, collectionService, shortcuts, slots, secondaryHud, dataStorage, mobileButtons, localStorage)
+		jetpackModule.setJetpack(humanoid, torsoFolder, humanoidRootPart, debris, contextActionService, userInputService, tweenService, runService, cooldowns, stats, abilitiesRemote, slots, animations, shortcuts, secondaryHud, displayFolder, dataStorage, mobileButtons)
+		zapperModule.setZapper(currentCamera, mouse, character, humanoid, humanoidRootPart, stats, cooldowns, displayFolder, userInputService, collectionService, contextActionService, abilitiesRemote, slots, animations, shortcuts, clientReplication, currentMap, camera, mobileButtons, crosshair, secondaryHud)
+
+		-- the cooldown icons on the slots count down from the values in the cooldowns folder
+		shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script, nil)
+	end
 }

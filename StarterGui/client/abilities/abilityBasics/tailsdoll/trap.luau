@@ -11,9 +11,6 @@
       collectionService CollectionService (morphed characters are excluded from the raycast)
       cooldowns         Folder       displayPlayers.<player>.cooldowns
       abilitiesRemote   RemoteEvent  remotes.abilities (FireServer "trap")
-
-    Note: the raycast result "v9" keeps its decompiler name on purpose -- it is an
-    argument of FireServer and the static equivalence checker compares those tokens.
 ]]
 local trap = {}
 
@@ -32,10 +29,10 @@ function trap.setTrap(character, rootPart, shortcuts, collectionService, cooldow
 			character,
 			collectionService:GetTagged("morph")
 		}
-		local v9 = workspace:Raycast(rootPart.Position, Vector3.new(-0, -10, -0, -0), raycastParams)
+		local raycastResult = workspace:Raycast(rootPart.Position, Vector3.new(-0, -10, -0, -0), raycastParams)
 		-- only a floor hit places a trap; nothing is sent otherwise
-		if v9 ~= nil then
-			abilitiesRemote:FireServer("trap", v9.Position)
+		if raycastResult ~= nil then
+			abilitiesRemote:FireServer("trap", raycastResult.Position)
 			return
 		else
 			return

@@ -1,32 +1,50 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    SILVER · SPEED RADIUS  (client side)
 
-local v0 = {}
-v0.setSpeedRadius = function(v1, v2, v3, v4, v5, v6, v7) --[[ Line: 3 ]] --[[ Name: setSpeedRadius ]]
-    -- upvalues: v0 (copy)
-    local v8 = nil
-    v0.speedRadius = function(v9) --[[ Line: 9 ]] --[[ Name: speedRadius ]]
-        -- upvalues: v7 (copy), v2 (copy), v0 (ref)
-        if v9 == Enum.UserInputState.Begin and v7.checkForCooldowns(v2, "silverSpeedRadiusCooldown") == false then
-            v0.callSpeedRadius()
-            v7.secureLocalCooldowns(v2, "silverSpeedRadiusCooldown")
-        end
-    end
-    v0.callSpeedRadius = function() --[[ Line: 23 ]] --[[ Name: callSpeedRadius ]]
-        -- upvalues: v5 (copy), v4 (copy), v6 (copy)
-        v5.speedRadius[1]:SetAttribute("active", true)
-        v4.speedRadius:Play(0.1, nil, 1.2)
-        v6:FireServer("speedRadius")
-    end
-    v0.cancelSpeedRadius = function() --[[ Line: 36 ]] --[[ Name: cancelSpeedRadius ]]
-        -- upvalues: v5 (copy), v6 (copy)
-        v5.speedRadius[1]:SetAttribute("active", false)
-        v6:FireServer("cancelSpeedRadius")
-    end
-    v8 = v3:GetInstanceRemovedSignal("speedRadius"):Connect(function(v10) --[[ Line: 46 ]]
-        -- upvalues: v1 (copy), v0 (ref)
-        if v10 == v1 then
-            v0.cancelSpeedRadius()
-        end
-    end)
+    Wires the "speedRadius" ability slot. Pressing it marks the PC slot active,
+    plays the ability animation and asks the server for the speed radius. The
+    cancel is driven by the server: it removes the "speedRadius" tag from the
+    character when the effect ends, and that removal is what this module reacts to.
+
+    setSpeedRadius(...) arguments (from the real call site in silver/init.luau):
+      character         Model         the local player's character (compared with the untagged instance)
+      cooldowns         Folder        displayPlayers.<player>.cooldowns (local cooldown values)
+      collectionService CollectionService (GetInstanceRemovedSignal "speedRadius")
+      animations        table         { speedRadius = Animation, ... } built by silver/init.luau
+      slots             table         { speedRadius = { regularSlot, mobileSlot }, ... }
+      abilitiesRemote   RemoteEvent   remotes.abilities (FireServer "speedRadius" / "cancelSpeedRadius")
+      shortcuts         module        abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+]]
+local speedRadius = {}
+
+function speedRadius.setSpeedRadius(character, cooldowns, collectionService, animations, slots, abilitiesRemote, shortcuts)
+	local removedConnection = nil
+
+	function speedRadius.speedRadius(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and shortcuts.checkForCooldowns(cooldowns, "silverSpeedRadiusCooldown") == false then
+			speedRadius.callSpeedRadius()
+			shortcuts.secureLocalCooldowns(cooldowns, "silverSpeedRadiusCooldown")
+		end
+	end
+
+	function speedRadius.callSpeedRadius()
+		slots.speedRadius[1]:SetAttribute("active", true)
+		animations.speedRadius:Play(0.1, nil, 1.2)
+		abilitiesRemote:FireServer("speedRadius")
+	end
+
+	function speedRadius.cancelSpeedRadius()
+		slots.speedRadius[1]:SetAttribute("active", false)
+		abilitiesRemote:FireServer("cancelSpeedRadius")
+	end
+
+	-- the connection is only stored (never read); the statement stays for its side effect
+	removedConnection = collectionService:GetInstanceRemovedSignal("speedRadius"):Connect(function(instance)
+		if instance == character then
+			speedRadius.cancelSpeedRadius()
+		end
+	end)
 end
-return v0
+
+return speedRadius

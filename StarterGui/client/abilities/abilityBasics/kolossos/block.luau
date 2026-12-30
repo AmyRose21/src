@@ -20,9 +20,6 @@
       animations        table        animation tracks (block / blockUsed / revertedGrapple)
       collectionService CollectionService (blocking tag signals, HasTag)
       debris            Debris       Debris service (removes the push knockback)
-
-    Note: the callback parameters "v17" and "v23" keep their decompiler names on purpose
-    -- the static equivalence checker compares free identifiers token by token.
 ]]
 local block = {}
 
@@ -67,8 +64,8 @@ function block.setBlock(character, rootPart, shortcuts, stats, playerFolder, coo
 	end
 
 	-- the server ends the stance by removing the "blocking" tag
-	_blockingRemovedConnection = collectionService:GetInstanceRemovedSignal("blocking"):Connect(function(v17)
-		if v17 == character then
+	_blockingRemovedConnection = collectionService:GetInstanceRemovedSignal("blocking"):Connect(function(untaggedInstance)
+		if untaggedInstance == character then
 			block.cancelBlock()
 		end
 	end)
@@ -97,8 +94,8 @@ function block.setBlock(character, rootPart, shortcuts, stats, playerFolder, coo
 	end)
 
 	-- a reverted grapple: play the animation, freeze the controls and push the Kolossos back
-	_grapplingAddedConnection = playerFolder.ChildAdded:Connect(function(v23)
-		if v23.Name == "grappling" then
+	_grapplingAddedConnection = playerFolder.ChildAdded:Connect(function(child)
+		if child.Name == "grappling" then
 			local pushingConnection = nil
 			animations.revertedGrapple:Play(0.1, nil, 0.8)
 			stats:SetAttribute("canMove", false)

@@ -1,72 +1,91 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: SILVER
-    
-    v0  : Character (Model)
-    v1  : Player
-    v2  : AbilityRemote (FireServer)
-    v3  : HumanoidRootPart
-    v4  : Camera
-    v5  : Humanoid
-    v6  : DisplayPlayers
-    v8  : Stats (Atributos)
-    v9  : ShortcutsModule
-    v10 : SoundEffects
-    v11 : GUI/HUD
-    v12 : ShortcutsModule (Referencia duplicada o específica)
-    v13 : DataStorage (Animaciones)
-    v16 : MobileButtons
-    v17 : CooldownsModule
-]]
+    SILVER · KIT WIRING  (client side)
 
+    Runs once when the local player morphs into Silver: abilityBasics/init.luau
+    calls setSilverVariables with the framework objects. This module builds the
+    tables every Silver ability shares (HUD slots, animations, cooldown list),
+    requires the three ability modules (orb, speedRadius, barrier), hands each one
+    the objects it needs in its own order and finally registers the cooldown icons
+    through the shortcuts module.
+
+    setSilverVariables(...) arguments (from the real call site in abilityBasics/init.luau):
+      currentCamera        Camera        workspace.CurrentCamera (only re-passed to setOrb)
+      character            Model         the local player's character
+      humanoidRootPart     Part          character.HumanoidRootPart (only re-passed to setBarrier)
+      humanoid             Humanoid      character.Humanoid (re-passed to setOrb / setBarrier)
+      stats                Folder        PlayerGui.stats (re-passed to setOrb / setBarrier)
+      mouse                Mouse         (re-passed to setOrb / setBarrier)
+      displayPlayers       Folder        ReplicatedStorage.displayPlayers
+      runService           RunService    (only re-passed to setBarrier)
+      userInputService     UserInputService (only re-passed to setBarrier)
+      contextActionService ContextActionService (only re-passed to setBarrier)
+      collectionService    CollectionService (only re-passed to setSpeedRadius)
+      abilitiesGui         ScreenGui     hud.abilities (parent of abilitiesScreen)
+      abilitiesRemote      RemoteEvent   remotes.abilities
+      dataStorage          module        client dataStorage (ability animations; re-passed to setOrb / setBarrier)
+      mobileButtons        module        client mobileButtons (only re-passed to setOrb)
+      crosshair            module        client secondary/crosshair (only re-passed to setOrb)
+      clientReplication    ModuleScript  secondary/clientReplication (only re-passed to setOrb)
+      shortcuts            module        abilities/shortcuts
+      camera               module        client secondary/camera (only re-passed to setOrb / setBarrier)
+      secondaryHud         Folder        hud.secondaryHud (only re-passed to setOrb / setBarrier)
+      currentMap           Folder        hud.currentMap (re-passed to setOrb / setBarrier)
+      localStorage         Folder        PlayerGui.localStorage (only re-passed to setBarrier)
+]]
 return {
-    setSilverVariables = function(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21) --[[ Line: 3 ]] --[[ Name: setSilverVariables ]]
-        local l_abilitiesScreen_0 = v11.abilitiesScreen
-        local l_regular_0 = l_abilitiesScreen_0.regular
-        local l_mobile_0 = l_abilitiesScreen_0.mobile
-        local v25 = {
-            orb = {
-                l_regular_0:WaitForChild("orb"), 
-                l_mobile_0:WaitForChild("orb")
-            }, 
-            speedRadius = {
-                l_regular_0:WaitForChild("speedRadius"), 
-                l_mobile_0:WaitForChild("speedRadius")
-            }, 
-            barrier = {
-                l_regular_0:WaitForChild("barrier"), 
-                l_mobile_0:WaitForChild("barrier")
-            }
-        }
-        local v26 = {
-            holdingOrb = v13.createAnimation(v13.requestAsset("abilityAnimations", "silverHoldingOrb")), 
-            orbThrow = v13.createAnimation(v13.requestAsset("abilityAnimations", "silverOrbThrow")), 
-            barrier = v13.createAnimation(v13.requestAsset("abilityAnimations", "silverBarrier")), 
-            speedRadius = v13.createAnimation(v13.requestAsset("abilityAnimations", "silverSpeedRadius"))
-        }
-        local v27 = {
-            {
-                "orb", 
-                "silverOrbCooldown"
-            }, 
-            {
-                "speedRadius", 
-                "silverSpeedRadiusCooldown"
-            }, 
-            {
-                "barrier", 
-                "silverBarrierCooldown"
-            }
-        }
-        local v28 = v6:WaitForChild(v1.Name)
-        local l_cooldowns_0 = v28:WaitForChild("cooldowns")
-        local v30 = require(script.orb)
-        local v31 = require(script.speedRadius)
-        local v32 = require(script.barrier)
-        v30.setOrb(v0, v4, v28, v1, v3, v5, v8, v9, v10, v12, v25, v26, v17, v18, v13, v14, v15, l_cooldowns_0, v19, v16, v20)
-        v31.setSpeedRadius(v1, l_cooldowns_0, v10, v26, v25, v12, v17)
-        v32.setBarrier(v5, v2, v3, v12, v7, v8, v9, v17, v18, v13, l_cooldowns_0, v4, v26, v25, v19, v28, v21, v20)
-        v17.setAbilityCooldowns(v28, l_cooldowns_0, v25, v27, script, nil)
-    end
+	setSilverVariables = function(currentCamera, character, humanoidRootPart, humanoid, stats, mouse, displayPlayers, runService, userInputService, contextActionService, collectionService, abilitiesGui, abilitiesRemote, dataStorage, mobileButtons, crosshair, clientReplication, shortcuts, camera, secondaryHud, currentMap, localStorage)
+		local abilitiesScreen = abilitiesGui.abilitiesScreen
+		local regular = abilitiesScreen.regular
+		local mobile = abilitiesScreen.mobile
+
+		-- one entry per ability: [1] = PC slot, [2] = mobile slot
+		local slots = {
+			orb = {
+				regular:WaitForChild("orb"),
+				mobile:WaitForChild("orb")
+			},
+			speedRadius = {
+				regular:WaitForChild("speedRadius"),
+				mobile:WaitForChild("speedRadius")
+			},
+			barrier = {
+				regular:WaitForChild("barrier"),
+				mobile:WaitForChild("barrier")
+			}
+		}
+		local animations = {
+			holdingOrb = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "silverHoldingOrb")),
+			orbThrow = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "silverOrbThrow")),
+			barrier = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "silverBarrier")),
+			speedRadius = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "silverSpeedRadius"))
+		}
+		-- ability slot name, cooldown value name: read by shortcuts.setAbilityCooldowns
+		local cooldownList = {
+			{
+				"orb",
+				"silverOrbCooldown"
+			},
+			{
+				"speedRadius",
+				"silverSpeedRadiusCooldown"
+			},
+			{
+				"barrier",
+				"silverBarrierCooldown"
+			}
+		}
+		local displayFolder = displayPlayers:WaitForChild(character.Name)
+		local cooldowns = displayFolder:WaitForChild("cooldowns")
+
+		local orbModule = require(script.orb)
+		local speedRadiusModule = require(script.speedRadius)
+		local barrierModule = require(script.barrier)
+
+		orbModule.setOrb(currentCamera, stats, displayFolder, character, humanoid, mouse, userInputService, contextActionService, collectionService, abilitiesRemote, slots, animations, shortcuts, camera, dataStorage, mobileButtons, crosshair, cooldowns, secondaryHud, clientReplication, currentMap)
+		speedRadiusModule.setSpeedRadius(character, cooldowns, collectionService, animations, slots, abilitiesRemote, shortcuts)
+		barrierModule.setBarrier(mouse, humanoidRootPart, humanoid, abilitiesRemote, runService, userInputService, contextActionService, shortcuts, camera, dataStorage, cooldowns, stats, animations, slots, secondaryHud, displayFolder, localStorage, currentMap)
+
+		-- the cooldown icons on the slots count down from the values in the cooldowns folder
+		shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script, nil)
+	end
 }

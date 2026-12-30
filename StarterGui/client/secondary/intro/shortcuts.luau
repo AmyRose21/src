@@ -120,8 +120,8 @@ local tips = {
 	}
 }
 
-function shortcuts.requestTips(v2)
-    return tips[v2]
+function shortcuts.requestTips(characterName)
+    return tips[characterName]
 end
 
 return shortcuts

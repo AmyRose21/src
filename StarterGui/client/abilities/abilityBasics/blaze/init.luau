@@ -1,62 +1,85 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: BLAZE THE CAT
-    
-    v0  : SoundEffects
-    v1  : Character (Model)
-    v2  : Torso
-    v3  : HumanoidRootPart
-    v4  : Humanoid
-    v5  : Stats (Atributos)
-    v8  : RunService
-    v9  : Debris
-    v10 : CollectionService
-    v11 : ShortcutsModule
-    v12 : DisplayPlayers
-    v13 : GUI/HUD
-    v14 : CooldownsModule
-    v15 : DataStorage (Animaciones)
-    v16 : AbilityRemote (FireServer)
-    v24 : Player
-]]
+    BLAZE THE CAT · KIT WIRING  (client side)
 
+    Runs once when the local player morphs into Blaze: abilityBasics/init.luau calls
+    setBlazeVariables with the framework objects. This module builds the tables both
+    abilities share (HUD slots, animations, cooldown list), requires the fireTornado and
+    heatWave modules, hands each one the objects it needs and finally registers the
+    cooldown icons through the shortcuts module.
+
+    setBlazeVariables(...) arguments (from the real call site in abilityBasics/init.luau;
+    the decompiled header dictionary of this file was stale and is not used):
+      mouse                 Mouse              local player's mouse (only re-passed to heatWave)
+      currentCamera         Camera             Workspace.CurrentCamera (only re-passed to fireTornado, unused there)
+      character             Model              the local player's character
+      humanoid              Humanoid           character.Humanoid
+      humanoidRootPart      Part               character.HumanoidRootPart
+      stats                 Folder             PlayerGui.stats (attribute store)
+      contextActionService  ContextActionService (only re-passed to heatWave)
+      userInputService      UserInputService   (only re-passed to heatWave)
+      tweenService          TweenService       (only re-passed to fireTornado, unused there)
+      runService            RunService         (RenderStepped loops)
+      debris                Debris             (fireTornado boost lifetime)
+      collectionService     CollectionService
+      displayPlayers        Folder             ReplicatedStorage.displayPlayers
+      abilitiesGui          ScreenGui          hud.abilities (parent of abilitiesScreen)
+      abilitiesRemote       RemoteEvent        remotes.abilities
+      dataStorage           module             client dataStorage (createAnimation / requestAsset)
+      shortcuts             module             abilities/shortcuts (setAbilityCooldowns)
+      _                     table              { mainHitbox, secondaryHitbox } hitbox registry (not used here)
+      _                     module             clientReplication.screenEffects (not used here)
+      _                     module             client mobileButtons (not used here)
+      camera                module             client camera module (heatWave look-at / shift lock)
+      secondaryHud          Folder             hud.secondaryHud (heatWave bind / hint)
+      hitRegRemote          RemoteEvent        remotes.hitReg (fireTornado hit reports)
+      clientReplication     ModuleScript       secondary/clientReplication folder (heatWave screen shake)
+      localStorage          Folder             PlayerGui.localStorage (heatWave)
+]]
 return {
-    setBlazeVariables = function(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, _, _, _, v20, v21, v22, v23, v24) --[[ Line: 3 ]] --[[ Name: setBlazeVariables ]]
-        local l_abilitiesScreen_0 = v13.abilitiesScreen
-        local l_regular_0 = l_abilitiesScreen_0.regular
-        local l_mobile_0 = l_abilitiesScreen_0.mobile
-        local v28 = {
-            fireTornado = {
-                l_regular_0:WaitForChild("fireTornado"), 
-                l_mobile_0:WaitForChild("fireTornado")
-            }, 
-            heatWave = {
-                l_regular_0:WaitForChild("heatWave"), 
-                l_mobile_0:WaitForChild("heatWave")
-            }
-        }
-        local v29 = {
-            fireTornado = v15.createAnimation(v15.requestAsset("abilityAnimations", "blazeFireTornado")), 
-            fireTornadoCharge = v15.createAnimation(v15.requestAsset("abilityAnimations", "blazeFireTornadoCharge")), 
-            heatWave = v15.createAnimation(v15.requestAsset("abilityAnimations", "blazeHeatWave"))
-        }
-        local v30 = {
-            {
-                "fireTornado", 
-                "blazeFireTornadoCooldown"
-            }, 
-            {
-                "heatWave", 
-                "blazeHeatWaveCooldown"
-            }
-        }
-        local v31 = v12:WaitForChild(v2.Name)
-        local l_cooldowns_0 = v31:WaitForChild("cooldowns")
-        local v33 = require(script.fireTornado)
-        local v34 = require(script.heatWave)
-        v33.setFireTornado(v1, v2, v3, v4, l_cooldowns_0, v5, v8, v9, v10, v11, v28, v14, v29, v16, v22)
-        v34.setHeatWave(v24, v0, v31, l_cooldowns_0, v5, v2, v4, v3, v29, v28, v14, v16, v20, v23, v11, v9, v6, v7, v21, v15)
-        v16.setAbilityCooldowns(v31, l_cooldowns_0, v28, v30, script, nil)
-    end
+	-- see the header for the meaning of every positional argument
+	setBlazeVariables = function(mouse, currentCamera, character, humanoid, humanoidRootPart, stats, contextActionService, userInputService, tweenService, runService, debris, collectionService, displayPlayers, abilitiesGui, abilitiesRemote, dataStorage, shortcuts, _, _, _, camera, secondaryHud, hitRegRemote, clientReplication, localStorage)
+		local abilitiesScreen = abilitiesGui.abilitiesScreen
+		local regular = abilitiesScreen.regular
+		local mobile = abilitiesScreen.mobile
+
+		-- one entry per ability: [1] = PC slot, [2] = mobile slot
+		local slots = {
+			fireTornado = { regular:WaitForChild("fireTornado"), mobile:WaitForChild("fireTornado") },
+			heatWave = { regular:WaitForChild("heatWave"), mobile:WaitForChild("heatWave") }
+		}
+
+		-- the abilities that play an animation
+		local animations = {
+			fireTornado = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "blazeFireTornado")),
+			fireTornadoCharge = dataStorage.createAnimation(
+					dataStorage.requestAsset("abilityAnimations", "blazeFireTornadoCharge")
+				),
+			heatWave = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "blazeHeatWave"))
+		}
+
+		-- ability slot name, cooldown value name: read by shortcuts.setAbilityCooldowns
+		local cooldownList = {
+			{ "fireTornado", "blazeFireTornadoCooldown" },
+			{ "heatWave", "blazeHeatWaveCooldown" }
+		}
+
+		local displayFolder = displayPlayers:WaitForChild(character.Name)
+		local cooldowns = displayFolder:WaitForChild("cooldowns")
+
+		local fireTornadoModule = require(script.fireTornado)
+		local heatWaveModule = require(script.heatWave)
+
+		fireTornadoModule.setFireTornado(
+			currentCamera, character, humanoid, humanoidRootPart, cooldowns, stats, tweenService, runService,
+			debris, collectionService, slots, abilitiesRemote, animations, shortcuts, hitRegRemote
+		)
+		heatWaveModule.setHeatWave(
+			localStorage, mouse, displayFolder, cooldowns, stats, character, humanoidRootPart, humanoid,
+			animations, slots, abilitiesRemote, shortcuts, camera, clientReplication, collectionService, runService,
+			contextActionService, userInputService, secondaryHud, dataStorage
+		)
+
+		-- the cooldown icons on the slots count down from the values in the cooldowns folder
+		shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script, nil)
+	end
 }

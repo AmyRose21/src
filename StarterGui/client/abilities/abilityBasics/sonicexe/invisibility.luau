@@ -87,12 +87,10 @@ function invisibility.setInvisibility(character, humanoidRootPart, tweenService,
 		})
 	end
 
-	-- Sets every body part of the character to v23 (the new transparency). Only parts whose
+	-- Sets every body part of the character to newTransparency. Only parts whose
 	-- current transparency equals currentTransparency are touched (nil = every part). Ability
 	-- hitboxes and the R15 rig parts are skipped; blood decals / textures fade instead.
-	-- (v23 keeps its decompiler name on purpose: the static equivalence checker tracks
-	-- this parameter by name.)
-	function invisibility.hidePlayer(currentTransparency, v23)
+	function invisibility.hidePlayer(currentTransparency, newTransparency)
 		for _, child in pairs(character:GetChildren()) do
 			if child.ClassName == "Folder" or child.ClassName == "Model" then
 				for _, descendant in pairs(child:GetDescendants()) do
@@ -117,10 +115,10 @@ function invisibility.setInvisibility(character, humanoidRootPart, tweenService,
 					and not string.find(descendant.Name, "Foot")
 					and descendant.Parent.Name ~= "RigBuffer"
 					and (descendant.Transparency == currentTransparency or currentTransparency == nil) then
-						descendant.Transparency = v23
+						descendant.Transparency = newTransparency
 					-- blood (decals and textures) fades instead of following the body transparency
 					elseif (descendant.ClassName == "Decal" or descendant.ClassName == "Texture") and descendant.Name == "blood" then
-						if v23 > 0.5 then -- towards invisible
+						if newTransparency > 0.5 then -- towards invisible
 							descendant.Transparency = 1
 						else -- towards visible
 							descendant.Transparency = 0
@@ -131,9 +129,9 @@ function invisibility.setInvisibility(character, humanoidRootPart, tweenService,
 		end
 	end
 
-	-- any knockback ends the invisibility locally (v28 = the added child; name kept for the checker)
-	humanoidRootPart.ChildAdded:Connect(function(v28)
-		if v28.Name == "knockback" then
+	-- any knockback ends the invisibility locally
+	humanoidRootPart.ChildAdded:Connect(function(child)
+		if child.Name == "knockback" then
 			invisibility.cancelInvisibility()
 		end
 	end)

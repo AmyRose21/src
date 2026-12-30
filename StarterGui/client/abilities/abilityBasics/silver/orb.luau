@@ -1,241 +1,308 @@
-local v0 = {}
+--[[
+    SILVER · ORB  (client side)
+
+    Wires the "orb" ability slot. Pressing it asks the server for an orb ("orb"),
+    plays the holding animation, locks the look / shift lock and binds the throw
+    (left click / R2 on PC and consoles, a tap on mobile). After a successful grab
+    the server fires "silverGrabSuccess" on the abilities remote, which switches to
+    the EXE aiming mode and binds "ExecuteSilverThrow". The server's "orbTimer"
+    child in the player's display folder drives the slot text and cancels the orb
+    when it runs out. A mobile button ("switchOrb") toggles the orb crosshair.
+
+    Two checks below test the "SilverHolding" tag on the CAMERA, not on the
+    character; that is how the original is written (they never match) and it is
+    kept as is. The Spanish comments of the original were translated to English.
+
+    setOrb(...) arguments (from the real call site in silver/init.luau):
+      currentCamera        Camera        workspace.CurrentCamera (origin of the mobile throw ray)
+      stats                Folder        PlayerGui.stats ("currentActiveDevice" attribute)
+      displayFolder        Folder        displayPlayers.<player> (ChildAdded "orbTimer")
+      character            Model         the local player's character
+      humanoid             Humanoid      (Died unbinds the actions)
+      mouse                Mouse         (UnitRay / Button1Down)
+      userInputService     UserInputService (TouchTapInWorld on mobile)
+      contextActionService ContextActionService (BindActionAtPriority / UnbindAction)
+      _                    CollectionService (unused here; the module gets its own reference below)
+      abilitiesRemote      RemoteEvent   remotes.abilities (FireServer "orb" / "throwOrb" / "cancelOrb", OnClientEvent)
+      slots                table         { orb = { regularSlot, mobileSlot }, barrier = {...}, ... }
+      animations           table         { holdingOrb = Animation, orbThrow = Animation, ... }
+      shortcuts            module        abilities/shortcuts (checkForCooldowns / verifyTap / requestRaycastParams)
+      camera               module        client secondary/camera (look-at-mouse and shift lock helpers)
+      dataStorage          module        client dataStorage (requestAsset "bindIcons")
+      mobileButtons        module        client mobileButtons (createMobileButton)
+      crosshair            module        client secondary/crosshair (createCrosshair / destroyAllCrosshairs)
+      cooldowns            Folder        displayPlayers.<player>.cooldowns (local cooldown values)
+      secondaryHud         Folder        hud.secondaryHud (actionText / hintText)
+      clientReplication    ModuleScript  secondary/clientReplication (require(clientReplication.shortcuts))
+      currentMap           Folder        hud.currentMap (passed to shortcuts.requestRaycastParams)
+]]
+local orb = {}
 local CollectionService = game:GetService("CollectionService")
 
-v0.setOrb = function(v1, v2, v3, v4, v5, v6, v7, v8, _, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21)
-    local v22 = v16.createMobileButton("switchOrb", "tailsCannonSwitch", "button4", false, nil, true)
-    local l_v2_Attribute_0 = v2:GetAttribute("currentActiveDevice")
-    local l_middle_0 = v4:WaitForChild("arm2"):WaitForChild("hand"):WaitForChild("hand2"):WaitForChild("middle")
-    local l_actionText_0 = v19:WaitForChild("actionText")
-    local l_hintText_0 = v19:WaitForChild("hintText")
-    local v28 = false
-    local v29 = nil
-    local v31 = nil
-    v22.button.message.Text = "SWITCH"
-    
-    -- [[!]] NUEVA VARIABLE DE ESTADO (DEBOUNCE) [[!]]
-    local isPreparingThrow = false
+function orb.setOrb(currentCamera, stats, displayFolder, character, humanoid, mouse, userInputService, contextActionService, _, abilitiesRemote, slots, animations, shortcuts, camera, dataStorage, mobileButtons, crosshair, cooldowns, secondaryHud, clientReplication, currentMap)
+	local switchOrbButton = mobileButtons.createMobileButton("switchOrb", "tailsCannonSwitch", "button4", false, nil, true)
+	-- captured once here; throwOrb() reads this copy instead of the live attribute
+	local activeDeviceAtSetup = stats:GetAttribute("currentActiveDevice")
+	local middleFinger = character:WaitForChild("arm2"):WaitForChild("hand"):WaitForChild("hand2"):WaitForChild("middle")
+	local actionText = secondaryHud:WaitForChild("actionText")
+	local hintText = secondaryHud:WaitForChild("hintText")
+	local orbThrown = false
+	local switchButtonConnection = nil
+	local throwConnection = nil
+	switchOrbButton.button.message.Text = "SWITCH"
 
-    -- [[!]] FUNCIÓN CENTRALIZADA PARA ENTRAR EN MODO APUNTADO (FASE 2) [[!]]
-    local function enterAimingMode()
-        if isPreparingThrow then return end -- Evita doble ejecución
-        isPreparingThrow = true
+	-- [[!]] NEW STATE VARIABLE (DEBOUNCE) [[!]]
+	local isPreparingThrow = false
 
-        -- Limpiar cualquier bind de la fase 1
-        v8:UnbindAction("throwOrb") 
+	-- [[!]] CENTRALISED FUNCTION TO ENTER AIMING MODE (PHASE 2) [[!]]
+	local function enterAimingMode()
+		if isPreparingThrow then
+			return -- avoids running twice
+		end
+		isPreparingThrow = true
 
-        -- 1. Visualmente activo
-        v11.orb[1]:SetAttribute("active", true)
-        
-        -- 2. REACTIVAR MODO DE APUNTADO (Crosshair + ShiftLock)
-        if v2:GetAttribute("currentActiveDevice") ~= "mobile" then
-            l_actionText_0.Visible = true
-            v14.activateLookAtMouse()
-            
-            -- [FIX 1] Eliminada la creación de la mira en PC/Consolas para que solo quede en Móvil.
-            
-            if v2:GetAttribute("currentActiveDevice") == "computer" then
-                l_actionText_0.bind.Image = "rbxassetid://" .. v15.requestAsset("bindIcons", "click")
-            end
-            
-            v11.orb[1].abilityText.Text = "CLICK TO THROW!"
-        else
-            v14.activateShiftLock()
-            v22.button.message.Text = "THROW"
-            v22.Visible = true
-            v11.orb[1].abilityText.Text = "TAP SCREEN!"
-        end
-        
-        -- 3. Lógica de Lanzamiento del EXE
-        local function executeSilverThrow(action, state, input)
-            if state == Enum.UserInputState.Begin then
-                -- Obtener la dirección del mouse/cámara
-                local ray = v6.UnitRay
-                if v2:GetAttribute("currentActiveDevice") == "mobile" then
-                    ray = Ray.new(v1.CFrame.Position, v1.CFrame.LookVector)
-                end
-                
-                local rayParams = v13.requestRaycastParams(v21)
-                local result = workspace:Raycast(ray.Origin, ray.Direction * 250, rayParams)
-                local targetPos = result and result.Position or (ray.Origin + ray.Direction * 250)
-                
-                v10:FireServer("throwOrb", targetPos)
-                v12.orbThrow:Play(0.2)
-                
-                v8:UnbindAction("ExecuteSilverThrow")
-                v0.cancelOrb(true)
-            end
-        end
-        
-        -- [FIX CONTROLES] Vincular Click Izquierdo, R2 y también la tecla "E"
-        v8:BindActionAtPriority("ExecuteSilverThrow", executeSilverThrow, false, 3000, Enum.UserInputType.MouseButton1, Enum.UserInputType.Touch, Enum.KeyCode.ButtonR2, Enum.KeyCode.E)
-    end
+		-- clear any bind of phase 1
+		contextActionService:UnbindAction("throwOrb")
 
-    v0.orb = function(v33)
-        if v33 == Enum.UserInputState.Begin then
-            if v1:HasTag("SilverHolding") then 
-                return 
-            end
+		-- 1. Visually active
+		slots.orb[1]:SetAttribute("active", true)
 
-            if v13.checkForCooldowns(v18, "silverOrbCooldown") == false then
-                if v11.barrier[1]:GetAttribute("active") == false then
-                    v13.secureLocalCooldowns(v18, "silverOrbCooldown")
-                    v0.callOrb()
-                    return
-                end
-            elseif v11.orb[1]:GetAttribute("active") == true then
-                v0.cancelOrb()
-            end
-        end
-    end
+		-- 2. RE-ENABLE AIMING MODE (Crosshair + ShiftLock)
+		if stats:GetAttribute("currentActiveDevice") ~= "mobile" then
+			actionText.Visible = true
+			camera.activateLookAtMouse()
 
-    local function v36(v34, v35)
-        if v34 == "cancelOrb" and v35 == Enum.UserInputState.Begin then
-            v0.cancelOrb()
-        end
-    end
+			-- [FIX 1] the crosshair is no longer created here on PC / consoles: it only exists on mobile
 
-    v0.callOrb = function()
-        v28 = false
-        v10:FireServer("orb")
-        require(v20.shortcuts).setOrbStartUpParticles(v4, true)
-        
-        if v2:GetAttribute("currentActiveDevice") ~= "mobile" then
-            l_actionText_0.Visible = true
-            v14.activateLookAtMouse()
-            if v2:GetAttribute("currentActiveDevice") == "computer" then
-                l_actionText_0.bind.Image = "rbxassetid://" .. v15.requestAsset("bindIcons", "Q")
-            elseif v2:GetAttribute("currentActiveDevice") == "xbox" then
-                l_actionText_0.bind.Image = "rbxassetid://" .. v15.requestAsset("bindIcons", "ButtonB")
-            elseif v2:GetAttribute("currentActiveDevice") == "playstation" then
-                l_actionText_0.bind.Image = "rbxassetid://" .. v15.requestAsset("bindIcons", "ButtonCircle")
-            end
-            v31 = v6.Button1Down:Connect(function()
-                v0.throwOrb("throwOrb", Enum.UserInputState.Begin)
-            end)
-        else
-            v22.Visible = true
-            l_hintText_0.Visible = true
-            if v19.Parent:FindFirstChild("crosshair") == nil then
-                l_hintText_0.Text = "TAP TO THROW"
-            else
-                l_hintText_0.Text = "TAP TO THROW (AT CROSSHAIR)"
-            end
-            v14.activateShiftLock()
-            v29 = v22.button.MouseButton1Click:Connect(function()
-                if v19.Parent:FindFirstChild("crosshair") == nil then
-                    v17.createCrosshair("orbCrosshair")
-                    l_hintText_0.Text = "TAP TO THROW (AT CROSSHAIR)"
-                    return
-                else
-                    v17.destroyAllCrosshairs()
-                    l_hintText_0.Text = "TAP TO THROW"
-                    return
-                end
-            end)
-            v31 = v7.TouchTapInWorld:Connect(function(v37, v38)
-                if v13.verifyTap(v37, v38) ~= nil then
-                    v0.throwOrb("throwOrb", Enum.UserInputState.Begin, v37)
-                end
-            end)
-        end
-        v12.holdingOrb:Play(0.2)
-        v11.orb[1]:SetAttribute("active", true)
-        v8:BindActionAtPriority("throwOrb", v0.throwOrb, false, 2002, Enum.KeyCode.ButtonR2)
-        v8:BindActionAtPriority("cancelOrb", v36, false, 2002, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
-    end
+			if stats:GetAttribute("currentActiveDevice") == "computer" then
+				actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "click")
+			end
 
-    v0.throwOrb = function(v39, v40, v41)
-        if v39 == "throwOrb" and v40 == Enum.UserInputState.Begin then
-            local v42 = nil
-            local v43 = v13.requestRaycastParams(v21)
-            v42 = if v41 ~= nil and l_v2_Attribute_0 == "mobile" then workspace.CurrentCamera:ViewportPointToRay(v41.X, v41.Y) else v6.UnitRay
-            local v44 = v42.Direction * 200
-            local v45 = Ray.new(v42.Origin, v44)
-            local v46 = workspace:Raycast(v42.Origin, v44, v43)
-            
-            if v46 ~= nil then
-                v10:FireServer("throwOrb", v46.Position)
-            else
-                v10:FireServer("throwOrb", v45.Direction * 200)
-            end
-            v12.orbThrow:Play(0.2)
-            v28 = true
-            v0.cancelOrb(true)
-        end
-    end
+			slots.orb[1].abilityText.Text = "CLICK TO THROW!"
+		else
+			camera.activateShiftLock()
+			switchOrbButton.button.message.Text = "THROW"
+			switchOrbButton.Visible = true
+			slots.orb[1].abilityText.Text = "TAP SCREEN!"
+		end
 
-    v0.cancelOrb = function(isFired)
-        l_middle_0.charge.Enabled = false
-        v17.destroyAllCrosshairs()
-        v22.Visible = false
-        l_hintText_0.Visible = false
-        l_actionText_0.Visible = false
-        v8:UnbindAction("throwOrb")
-        v8:UnbindAction("cancelOrb")
-        v8:UnbindAction("ExecuteSilverThrow")
-        
-        if not isFired then
-            v10:FireServer("cancelOrb")
-        end
-        
-        v14.deactivateLookAtMouse()
-        v14.deactivateShiftLock()
-		v12.holdingOrb:Stop(0.2)
-        v11.orb[1]:SetAttribute("active", false)
-        if v31 ~= nil then v31:Disconnect() v31 = nil end
-        if v29 ~= nil then v29:Disconnect() v29 = nil end
+		-- 3. EXE throw logic
+		local function executeSilverThrow(action, state, input)
+			if state == Enum.UserInputState.Begin then
+				-- get the mouse / camera direction
+				local ray = mouse.UnitRay
+				if stats:GetAttribute("currentActiveDevice") == "mobile" then
+					ray = Ray.new(currentCamera.CFrame.Position, currentCamera.CFrame.LookVector)
+				end
 
-        isPreparingThrow = false
-        
-        -- [FIX 2 y 3] Forzar la limpieza del texto siempre al cancelar/soltar
-        if v11.orb[1] then
-            v11.orb[1].abilityText.Text = ""
-        end
-    end
+				local rayParams = shortcuts.requestRaycastParams(currentMap)
+				local result = workspace:Raycast(ray.Origin, ray.Direction * 250, rayParams)
+				local targetPos = result and result.Position or (ray.Origin + ray.Direction * 250)
 
-    -- [[!]] NUEVO LISTENER DE EVENTO REMOTO DIRECTO [[!]]
-    local replicationConnection = v10.OnClientEvent:Connect(function(eventName)
-        if eventName == "silverGrabSuccess" then
-            enterAimingMode()
-        end
-    end)
-    
-    -- Se mantiene como un fallback por si el evento fallara, pero el evento es más rápido.
-    CollectionService:GetInstanceAddedSignal("SilverHolding"):Connect(function(char)
-        if char == v1 then
-            enterAimingMode()
-        end
-    end)
+				abilitiesRemote:FireServer("throwOrb", targetPos)
+				animations.orbThrow:Play(0.2)
 
-    CollectionService:GetInstanceRemovedSignal("SilverHolding"):Connect(function(char)
-        if char == v1 then
-            v0.cancelOrb(false)
-        end
-    end)
+				contextActionService:UnbindAction("ExecuteSilverThrow")
+				orb.cancelOrb(true)
+			end
+		end
 
-    v30 = v3.ChildAdded:Connect(function(v55)
-        if v55.Name == "orbTimer" and v55.Parent ~= nil then
-            local v56, v57
-            v11.orb[1].abilityText.Text = v55.Value
-            v11.orb[2].button.message.Text = "CANCEL (" .. v55.Value .. ")"
-            v56 = v55:GetPropertyChangedSignal("Value"):Connect(function()
-                v11.orb[1].abilityText.Text = v55.Value
-                v11.orb[2].button.message.Text = "CANCEL (" .. v55.Value .. ")"
-            end)
-            l_v57_0 = v55.Destroying:Connect(function()
-                if l_v57_0 then l_v57_0:Disconnect() l_v57_0 = nil end
-                if v56 then v56:Disconnect() v56 = nil end
-                if not v28 then v0.cancelOrb() end
-                v11.orb[1].abilityText.Text = ""
-                v11.orb[2].button.message.Text = ""
-            end)
-        end
-    end)
-    v32 = v5.Died:Connect(function()
-        v8:UnbindAction("throwOrb")
-        v8:UnbindAction("cancelOrb")
-        v8:UnbindAction("ExecuteSilverThrow")
-        if replicationConnection then replicationConnection:Disconnect() end
-    end)
+		-- [FIX CONTROLS] bind left click, R2 and also the "E" key
+		contextActionService:BindActionAtPriority("ExecuteSilverThrow", executeSilverThrow, false, 3000, Enum.UserInputType.MouseButton1, Enum.UserInputType.Touch, Enum.KeyCode.ButtonR2, Enum.KeyCode.E)
+	end
+
+	function orb.orb(inputState)
+		if inputState == Enum.UserInputState.Begin then
+			-- kept as in the original: the tag is tested on the CAMERA, so this never matches
+			if currentCamera:HasTag("SilverHolding") then
+				return
+			end
+
+			if shortcuts.checkForCooldowns(cooldowns, "silverOrbCooldown") == false then
+				if slots.barrier[1]:GetAttribute("active") == false then
+					shortcuts.secureLocalCooldowns(cooldowns, "silverOrbCooldown")
+					orb.callOrb()
+					return
+				end
+			elseif slots.orb[1]:GetAttribute("active") == true then
+				orb.cancelOrb()
+			end
+		end
+	end
+
+	-- bound action handler for "cancelOrb" (Q / B)
+	local function cancelOrbAction(actionName, inputState)
+		if actionName == "cancelOrb" and inputState == Enum.UserInputState.Begin then
+			orb.cancelOrb()
+		end
+	end
+
+	function orb.callOrb()
+		orbThrown = false
+		abilitiesRemote:FireServer("orb")
+		require(clientReplication.shortcuts).setOrbStartUpParticles(character, true)
+
+		if stats:GetAttribute("currentActiveDevice") ~= "mobile" then
+			actionText.Visible = true
+			camera.activateLookAtMouse()
+			if stats:GetAttribute("currentActiveDevice") == "computer" then
+				actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "Q")
+			elseif stats:GetAttribute("currentActiveDevice") == "xbox" then
+				actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonB")
+			elseif stats:GetAttribute("currentActiveDevice") == "playstation" then
+				actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonCircle")
+			end
+			throwConnection = mouse.Button1Down:Connect(function()
+				orb.throwOrb("throwOrb", Enum.UserInputState.Begin)
+			end)
+		else
+			switchOrbButton.Visible = true
+			hintText.Visible = true
+			if secondaryHud.Parent:FindFirstChild("crosshair") == nil then
+				hintText.Text = "TAP TO THROW"
+			else
+				hintText.Text = "TAP TO THROW (AT CROSSHAIR)"
+			end
+			camera.activateShiftLock()
+			switchButtonConnection = switchOrbButton.button.MouseButton1Click:Connect(function()
+				if secondaryHud.Parent:FindFirstChild("crosshair") == nil then
+					crosshair.createCrosshair("orbCrosshair")
+					hintText.Text = "TAP TO THROW (AT CROSSHAIR)"
+					return
+				else
+					crosshair.destroyAllCrosshairs()
+					hintText.Text = "TAP TO THROW"
+					return
+				end
+			end)
+			throwConnection = userInputService.TouchTapInWorld:Connect(function(tapPosition, gameProcessed)
+				if shortcuts.verifyTap(tapPosition, gameProcessed) ~= nil then
+					orb.throwOrb("throwOrb", Enum.UserInputState.Begin, tapPosition)
+				end
+			end)
+		end
+		animations.holdingOrb:Play(0.2)
+		slots.orb[1]:SetAttribute("active", true)
+		contextActionService:BindActionAtPriority("throwOrb", orb.throwOrb, false, 2002, Enum.KeyCode.ButtonR2)
+		contextActionService:BindActionAtPriority("cancelOrb", cancelOrbAction, false, 2002, Enum.KeyCode.Q, Enum.KeyCode.ButtonB)
+	end
+
+	function orb.throwOrb(actionName, inputState, inputObject)
+		if actionName == "throwOrb" and inputState == Enum.UserInputState.Begin then
+			local ray = nil
+			local raycastParams = shortcuts.requestRaycastParams(currentMap)
+			ray = if inputObject ~= nil and activeDeviceAtSetup == "mobile"
+				then workspace.CurrentCamera:ViewportPointToRay(inputObject.X, inputObject.Y)
+				else mouse.UnitRay
+			local direction = ray.Direction * 200
+			local fallbackRay = Ray.new(ray.Origin, direction)
+			local result = workspace:Raycast(ray.Origin, direction, raycastParams)
+
+			if result ~= nil then
+				abilitiesRemote:FireServer("throwOrb", result.Position)
+			else
+				abilitiesRemote:FireServer("throwOrb", fallbackRay.Direction * 200)
+			end
+			animations.orbThrow:Play(0.2)
+			orbThrown = true
+			orb.cancelOrb(true)
+		end
+	end
+
+	function orb.cancelOrb(isFired)
+		middleFinger.charge.Enabled = false
+		crosshair.destroyAllCrosshairs()
+		switchOrbButton.Visible = false
+		hintText.Visible = false
+		actionText.Visible = false
+		contextActionService:UnbindAction("throwOrb")
+		contextActionService:UnbindAction("cancelOrb")
+		contextActionService:UnbindAction("ExecuteSilverThrow")
+
+		if not isFired then
+			abilitiesRemote:FireServer("cancelOrb")
+		end
+
+		camera.deactivateLookAtMouse()
+		camera.deactivateShiftLock()
+		animations.holdingOrb:Stop(0.2)
+		slots.orb[1]:SetAttribute("active", false)
+		if throwConnection ~= nil then
+			throwConnection:Disconnect()
+			throwConnection = nil
+		end
+		if switchButtonConnection ~= nil then
+			switchButtonConnection:Disconnect()
+			switchButtonConnection = nil
+		end
+
+		isPreparingThrow = false
+
+		-- [FIX 2 and 3] always force the text cleanup on cancel / release
+		if slots.orb[1] then
+			slots.orb[1].abilityText.Text = ""
+		end
+	end
+
+	-- [[!]] NEW DIRECT REMOTE EVENT LISTENER [[!]]
+	local replicationConnection = abilitiesRemote.OnClientEvent:Connect(function(eventName)
+		if eventName == "silverGrabSuccess" then
+			enterAimingMode()
+		end
+	end)
+
+	-- kept as a fallback in case the event fails, but the event is faster
+	-- (kept as in the original: like orb() above, this compares the tagged instance with the CAMERA)
+	CollectionService:GetInstanceAddedSignal("SilverHolding"):Connect(function(char)
+		if char == currentCamera then
+			enterAimingMode()
+		end
+	end)
+
+	CollectionService:GetInstanceRemovedSignal("SilverHolding"):Connect(function(char)
+		if char == currentCamera then
+			orb.cancelOrb(false)
+		end
+	end)
+
+	-- NOTE: the original stores the next two connections and the Destroying connection further down
+	-- in GLOBALS (no `local`); that is kept, only the names changed.
+	orbTimerConnection = displayFolder.ChildAdded:Connect(function(orbTimer)
+		if orbTimer.Name == "orbTimer" and orbTimer.Parent ~= nil then
+			-- the second local is declared but never used in the original (the Destroying
+			-- connection goes to the global orbTimerDestroyingConnection below)
+			local valueConnection, _
+			slots.orb[1].abilityText.Text = orbTimer.Value
+			slots.orb[2].button.message.Text = "CANCEL (" .. orbTimer.Value .. ")"
+			valueConnection = orbTimer:GetPropertyChangedSignal("Value"):Connect(function()
+				slots.orb[1].abilityText.Text = orbTimer.Value
+				slots.orb[2].button.message.Text = "CANCEL (" .. orbTimer.Value .. ")"
+			end)
+			orbTimerDestroyingConnection = orbTimer.Destroying:Connect(function()
+				if orbTimerDestroyingConnection then
+					orbTimerDestroyingConnection:Disconnect()
+					orbTimerDestroyingConnection = nil
+				end
+				if valueConnection then
+					valueConnection:Disconnect()
+					valueConnection = nil
+				end
+				if not orbThrown then
+					orb.cancelOrb()
+				end
+				slots.orb[1].abilityText.Text = ""
+				slots.orb[2].button.message.Text = ""
+			end)
+		end
+	end)
+	diedConnection = humanoid.Died:Connect(function()
+		contextActionService:UnbindAction("throwOrb")
+		contextActionService:UnbindAction("cancelOrb")
+		contextActionService:UnbindAction("ExecuteSilverThrow")
+		if replicationConnection then
+			replicationConnection:Disconnect()
+		end
+	end)
 end
-return v0
+
+return orb

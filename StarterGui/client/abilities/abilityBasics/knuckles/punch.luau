@@ -1,42 +1,63 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    KNUCKLES · PUNCH  (client side)
 
-local v0 = {}
-v0.setPunch = function(v1, v2, v3, v4, v5, v6, v7, v8) --[[ Line: 3 ]] --[[ Name: setPunch ]]
-    -- upvalues: v0 (copy)
-    local v9 = {}
-    v7.linkSwingToAnimation(v5.punch, v2.swing)
-    v7.setAnimationBoost(v5.punch)
-    v0.punch = function(v10) --[[ Line: 14 ]] --[[ Name: punch ]]
-        -- upvalues: v6 (copy), v7 (copy), v3 (copy), v0 (ref)
-        if v10 == Enum.UserInputState.Begin and v6.block[1]:GetAttribute("active") == false and v7.checkForCooldowns(v3, "knucklesPunchCooldown") == false then
-            v0.callPunch()
-            v7.secureLocalCooldowns(v3, "knucklesPunchCooldown")
-        end
-    end
-    v0.callPunch = function() --[[ Line: 33 ]] --[[ Name: callPunch ]]
-        -- upvalues: v4 (copy), v6 (copy), v5 (copy), v7 (copy), v1 (copy), v9 (copy), v8 (copy)
-        v4:FireServer("punch")
-        v6.punch[1]:SetAttribute("active", true)
-        local v11 = nil
-        v11 = v5.punch.Stopped:Connect(function() --[[ Line: 45 ]]
-            -- upvalues: v5 (ref), v4 (ref), v6 (ref), v7 (ref), v11 (ref)
-            if not v5.punch.IsPlaying then
-                v4:FireServer("cancelPunch")
-                v6.punch[1]:SetAttribute("active", false)
-                v7.disconnectStuff({
-                    v11
-                })
-                v5.punch:Stop(0.2)
-            end
-        end)
-        v7.syncHitboxes(v5.punch, {
-            v1.hitbox
-        }, v9, v8, false, 1.3)
-        table.clear(v9)
-    end
-    v0.cancelPunch = function() --[[ Line: 71 ]] --[[ Name: cancelPunch ]]
-        -- upvalues: v5 (copy)
-        v5.punch:Stop(0.2)
-    end
+    Knuckles' basic punch (the "punch" slot). abilityBasics/knuckles/init.luau calls setPunch
+    once the character morphs: the punch track is linked to the torso swing sound and boosted,
+    then every press that starts outside the block and the cooldown asks the server for the
+    punch ("punch"), marks the slot active and syncs the arm1.hitbox hitbox to the animation.
+    When the animation stops the slot is released again ("cancelPunch").
+
+    setPunch(...) arguments (from the call in abilityBasics/knuckles/init.luau):
+      arm1             Folder        bodyParts.arm1 (arm1.hitbox is the synced hitbox part)
+      torso            Part          bodyParts.torso.torso (torso.swing is linked to the punch track)
+      cooldowns        Folder        displayPlayers.<player>.cooldowns ("knucklesPunchCooldown")
+      abilitiesRemote  RemoteEvent   remotes.abilities (FireServer "punch" / "cancelPunch")
+      animations       table         animation tracks of the kit (punch)
+      slots            table         { punch = { regularSlot, mobileSlot }, block = {...} }
+      shortcuts        module        abilities/shortcuts
+      hitboxes         table         { mainHitbox, secondaryHitbox } hitbox connection registry
+]]
+local punch = {}
+
+function punch.setPunch(arm1, torso, cooldowns, abilitiesRemote, animations, slots, shortcuts, hitboxes)
+	-- targets hit by the current swing, handed to shortcuts.syncHitboxes and cleared afterwards
+	local hitboxTargets = {}
+	shortcuts.linkSwingToAnimation(animations.punch, torso.swing)
+	shortcuts.setAnimationBoost(animations.punch)
+
+	function punch.punch(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and slots.block[1]:GetAttribute("active") == false
+			and shortcuts.checkForCooldowns(cooldowns, "knucklesPunchCooldown") == false then
+			punch.callPunch()
+			shortcuts.secureLocalCooldowns(cooldowns, "knucklesPunchCooldown")
+		end
+	end
+
+	function punch.callPunch()
+		abilitiesRemote:FireServer("punch")
+		slots.punch[1]:SetAttribute("active", true)
+		local stoppedConnection = nil
+		-- when the swing animation ends the punch is over: tell the server and free the slot
+		stoppedConnection = animations.punch.Stopped:Connect(function()
+			if not animations.punch.IsPlaying then
+				abilitiesRemote:FireServer("cancelPunch")
+				slots.punch[1]:SetAttribute("active", false)
+				shortcuts.disconnectStuff({
+					stoppedConnection
+				})
+				animations.punch:Stop(0.2)
+			end
+		end)
+		shortcuts.syncHitboxes(animations.punch, {
+			arm1.hitbox
+		}, hitboxTargets, hitboxes, false, 1.3)
+		table.clear(hitboxTargets)
+	end
+
+	function punch.cancelPunch()
+		animations.punch:Stop(0.2)
+	end
 end
-return v0
+
+return punch

@@ -1,88 +1,124 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    SALLY · SHIELD  (client side)
 
-local v0 = {}
-v0.setShield = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) --[[ Line: 3 ]] --[[ Name: setShield ]]
-    -- upvalues: v0 (copy)
-    local v17 = nil
-    require(script.shieldShareLoop).setShieldShareLoop(v1, v2, v4, v5, v6, v7, v8, v9, v10, v11, v12.shield[1], v15)
-	v0.shield = function(v18)
-		if v18 == Enum.UserInputState.Begin and v15.checkForCooldowns(v10, "sallyShieldCooldown") == false then
-			v0.callShield()
+    Wires the "shield" ability slot for Sally (the router also sends the sallytrue
+    and sallyspect variants to the sally kit, see abilityBasics/init.luau). Pressing
+    the slot asks the server for the currently selected shield type ("shield"); a
+    share target instead asks for "shieldShare". The server drives the charging
+    countdown and the deactivation through the abilities remote. This module also
+    starts the shield-share target loop (shield/shieldShareLoop).
 
-			-- CAMBIO: Solo activar enfriamiento local si NO es sallytrue
-			if not v1:HasTag("sallytrue") then
-				v15.secureLocalCooldowns(v10, "sallyShieldCooldown")
+    The "sallytrue" tag check in shield() below is made on the CAMERA (the first
+    argument), not on the character; that is how the original is written (the tag is
+    never found, so the local cooldown always starts) and it is kept as is.
+    The Spanish comments of the original were translated to English.
+
+    setShield(...) arguments (from the real call site in sally/init.luau):
+      currentCamera        Camera        workspace.CurrentCamera (passed on to setShieldShareLoop)
+      character            Model         the local player's character
+      torso                Part          bodyParts.torso.torso (its "devicePressed" sound)
+      humanoid             Humanoid      (passed on to setShieldShareLoop)
+      humanoidRootPart     Part          character.HumanoidRootPart (passed on to setShieldShareLoop)
+      collectionService    CollectionService (passed on to setShieldShareLoop)
+      runService           RunService    (passed on to setShieldShareLoop)
+      displayFolder        Folder        displayPlayers.<player> (passed on to setShieldShareLoop)
+      displayPlayers       Folder        ReplicatedStorage.displayPlayers (passed on to setShieldShareLoop)
+      cooldowns            Folder        displayPlayers.<player>.cooldowns (local cooldown values)
+      localStorage         Folder        PlayerGui.localStorage (passed on to setShieldShareLoop)
+      slots                table         { shield = { regularSlot, mobileSlot }, shieldShare = {...}, ... }
+      animations           table         { shield = Animation } built by sally/init.luau
+      abilitiesRemote      RemoteEvent   remotes.abilities (FireServer "shield" / "shieldShare" / "cancelShield" / "playShieldSound", OnClientEvent)
+      shortcuts            module        abilities/shortcuts (checkForCooldowns / secureLocalCooldowns / disconnectStuff)
+      switchShieldsModule module        sally/switchShields (requestShieldType)
+]]
+local shield = {}
+
+function shield.setShield(currentCamera, character, torso, humanoid, humanoidRootPart, collectionService, runService, displayFolder, displayPlayers, cooldowns, localStorage, slots, animations, abilitiesRemote, shortcuts, switchShieldsModule)
+	local shieldEventConnection = nil
+	require(script.shieldShareLoop).setShieldShareLoop(currentCamera, character, humanoid, humanoidRootPart, collectionService, runService, displayFolder, displayPlayers, cooldowns, localStorage, slots.shield[1], shortcuts)
+
+	function shield.shield(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and shortcuts.checkForCooldowns(cooldowns, "sallyShieldCooldown") == false then
+			shield.callShield()
+
+			-- CHANGE: only start the local cooldown if NOT sallytrue
+			-- (kept as in the original: the tag is tested on the CAMERA, so the cooldown always starts)
+			if not currentCamera:HasTag("sallytrue") then
+				shortcuts.secureLocalCooldowns(cooldowns, "sallyShieldCooldown")
 			end
 		end
 	end
-    v0.callShield = function(v19) --[[ Line: 27 ]] --[[ Name: callShield ]]
-        -- upvalues: v16 (copy), v12 (copy), v14 (copy), v13 (copy), v15 (copy), v3 (copy)
-        local v20 = v16.requestShieldType()
-        local v21 = nil
-        local v22 = nil
-        if v19 ~= nil then
-            v12.shieldShare[1]:SetAttribute("active", true)
-            v14:FireServer("shieldShare", v19, v20)
-        else
-            v12.shield[1]:SetAttribute("active", true)
-            v14:FireServer("shield", v20)
-        end
-        v21 = v13.shield.Stopped:Connect(function() --[[ Line: 56 ]]
-            -- upvalues: v15 (ref), v21 (ref), v22 (ref)
-            v15.disconnectStuff({
-                v21,
-                v22
-            })
-        end)
-        v22 = v13.shield:GetMarkerReachedSignal("pressed"):Connect(function() --[[ Line: 63 ]]
-            -- upvalues: v3 (ref), v14 (ref), v15 (ref), v22 (ref)
-            v3.devicePressed:Play()
-            v14:FireServer("playShieldSound")
-            v15.disconnectStuff({
-                v22
-            })
-        end)
-        v13.shield:Play(0.1)
-    end
-    v0.cancelShield = function() --[[ Line: 80 ]]
-        -- upvalues: v14 (copy)
-        v14:FireServer("cancelShield")
-    end
-    v17 = v14.OnClientEvent:Connect(function(v23, v24)
-	if v23 == "shield" or v23 == "shieldShare" then
-		v12[v23][1]:SetAttribute("charging", true)
-		v12[v23][1].charging.Visible = true
-		v24 = v24 + 1
-		for _ = v24, 0, -1 do
-			if v24 > 0 and v12[v23][1].charging.Visible == true then
-				v24 = v24 - 1
-				v12[v23][1].charging.text.Text = v24
-				task.wait(1)
-			end
+
+	-- shareTarget: the character model to share the shield with (nil = own shield)
+	function shield.callShield(shareTarget)
+		local shieldType = switchShieldsModule.requestShieldType()
+		local stoppedConnection = nil
+		local markerConnection = nil
+		if shareTarget ~= nil then
+			slots.shieldShare[1]:SetAttribute("active", true)
+			abilitiesRemote:FireServer("shieldShare", shareTarget, shieldType)
+		else
+			slots.shield[1]:SetAttribute("active", true)
+			abilitiesRemote:FireServer("shield", shieldType)
 		end
-		-- [AÑADIDO] Ocultar indicador y limpiar atributo al finalizar el conteo
-		v12[v23][1].charging.Visible = false
-		v12[v23][1]:SetAttribute("charging", false)
-		return
-	elseif v23 == "deactivateShield" then
-		v12.shield[1]:SetAttribute("active", false)
-		v12.shield[1]:SetAttribute("charging", false)
-		-- [AÑADIDO] Asegurar limpieza visual al desactivarse
-		if v12.shield[1]:FindFirstChild("charging") then
-			v12.shield[1].charging.Visible = false
-		end
-		return
-	else
-		if v23 == "deactivateShieldShare" then
-			v12.shieldShare[1]:SetAttribute("active", false)
-			v12.shieldShare[1]:SetAttribute("charging", false)
-			-- [AÑADIDO] Asegurar limpieza visual al desactivarse
-			if v12.shieldShare[1]:FindFirstChild("charging") then
-				v12.shieldShare[1].charging.Visible = false
-			end
-		end
-		return
+		stoppedConnection = animations.shield.Stopped:Connect(function()
+			shortcuts.disconnectStuff({
+				stoppedConnection,
+				markerConnection
+			})
+		end)
+		markerConnection = animations.shield:GetMarkerReachedSignal("pressed"):Connect(function()
+			torso.devicePressed:Play()
+			abilitiesRemote:FireServer("playShieldSound")
+			shortcuts.disconnectStuff({
+				markerConnection
+			})
+		end)
+		animations.shield:Play(0.1)
 	end
-end)
+
+	function shield.cancelShield()
+		abilitiesRemote:FireServer("cancelShield")
+	end
+
+	-- the connection is only stored (never read); the statement stays for its side effect
+	shieldEventConnection = abilitiesRemote.OnClientEvent:Connect(function(eventName, chargeDuration)
+		if eventName == "shield" or eventName == "shieldShare" then
+			slots[eventName][1]:SetAttribute("charging", true)
+			slots[eventName][1].charging.Visible = true
+			chargeDuration = chargeDuration + 1
+			for _ = chargeDuration, 0, -1 do
+				if chargeDuration > 0 and slots[eventName][1].charging.Visible == true then
+					chargeDuration = chargeDuration - 1
+					slots[eventName][1].charging.text.Text = chargeDuration
+					task.wait(1)
+				end
+			end
+			-- [ADDED] hide the indicator and clear the attribute when the count finishes
+			slots[eventName][1].charging.Visible = false
+			slots[eventName][1]:SetAttribute("charging", false)
+			return
+		elseif eventName == "deactivateShield" then
+			slots.shield[1]:SetAttribute("active", false)
+			slots.shield[1]:SetAttribute("charging", false)
+			-- [ADDED] make sure the visual is cleared on deactivation
+			if slots.shield[1]:FindFirstChild("charging") then
+				slots.shield[1].charging.Visible = false
+			end
+			return
+		else
+			if eventName == "deactivateShieldShare" then
+				slots.shieldShare[1]:SetAttribute("active", false)
+				slots.shieldShare[1]:SetAttribute("charging", false)
+				-- [ADDED] make sure the visual is cleared on deactivation
+				if slots.shieldShare[1]:FindFirstChild("charging") then
+					slots.shieldShare[1].charging.Visible = false
+				end
+			end
+			return
+		end
+	end)
 end
-return v0
+
+return shield

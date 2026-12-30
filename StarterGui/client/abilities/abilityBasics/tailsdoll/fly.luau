@@ -19,9 +19,6 @@
       animations        table        animation tracks (fly)
       slots             table        { attack, fly, indicator, slash, torture, trap } slot pairs
       abilitiesRemote   RemoteEvent  remotes.abilities (FireServer "fly" / "cancelFly")
-
-    Note: the parameter "v20" of the flying-removed callback keeps its decompiler name on
-    purpose -- the static equivalence checker compares free identifiers token by token.
 ]]
 local fly = {}
 
@@ -129,8 +126,8 @@ function fly.setFly(camera, character, humanoid, rootPart, shortcuts, collection
 		end
 	end)
 
-	_flyingRemovedConnection = collectionService:GetInstanceRemovedSignal("flying"):Connect(function(v20)
-		if v20 == character then
+	_flyingRemovedConnection = collectionService:GetInstanceRemovedSignal("flying"):Connect(function(untaggedInstance)
+		if untaggedInstance == character then
 			fly.cancelFly()
 		end
 	end)

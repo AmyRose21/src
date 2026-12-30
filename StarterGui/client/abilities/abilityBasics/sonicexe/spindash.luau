@@ -31,10 +31,6 @@
       abilitiesRemote       RemoteEvent   remotes.abilities ("spindash" / "playSpindashSound" / "cancelSpindash")
       hitRegRemote          RemoteEvent   remotes.hitReg (reports every character the dash touches)
       secondaryHud          Folder        hud.secondaryHud (actionText / secondActionText / bar)
-
-    Note: the "v87" / "v89" (input state) and "v90" (added child) parameters keep their
-    decompiler names on purpose: the static equivalence checker identifies a function's
-    last parameter by name.
 ]]
 local spindash = {}
 
@@ -358,9 +354,9 @@ function spindash.setSpindash(character, humanoid, humanoidRootPart, bodyParts, 
 		stains.Visible = false
 	end
 
-	-- "cameraType" binding: every press toggles the shift lock (v87 = input state, name kept for the checker)
-	function spindash.setCameraType(actionName, v87)
-		if actionName == "cameraType" and v87 == Enum.UserInputState.Begin then
+	-- "cameraType" binding: every press toggles the shift lock
+	function spindash.setCameraType(actionName, inputState)
+		if actionName == "cameraType" and inputState == Enum.UserInputState.Begin then
 			if cameraToggle == 1 then
 				cameraModule.activateShiftLock()
 				cameraToggle = cameraToggle + 1
@@ -373,9 +369,8 @@ function spindash.setSpindash(character, humanoid, humanoidRootPart, bodyParts, 
 	end
 
 	-- "chargeSpindash" binding: every press adds 12 speed (up to 130) and fills the bar
-	-- (v89 = input state, name kept for the checker)
-	function spindash.chargeSpindash(actionName, v89)
-		if actionName == "chargeSpindash" and v89 == Enum.UserInputState.Begin then
+	function spindash.chargeSpindash(actionName, inputState)
+		if actionName == "chargeSpindash" and inputState == Enum.UserInputState.Begin then
 			bindPulseTween:Play()
 			if boostSpeed + 12 < 130 then
 				boostSpeed = boostSpeed + 12
@@ -392,8 +387,8 @@ function spindash.setSpindash(character, humanoid, humanoidRootPart, bodyParts, 
 	end
 
 	-- a knockback on the root cancels the spindash without telling the server again
-	humanoidRootPart.ChildAdded:Connect(function(v90)
-		if v90.Name == "knockback" then
+	humanoidRootPart.ChildAdded:Connect(function(child)
+		if child.Name == "knockback" then
 			spindash.cancelSpindash(true)
 		end
 	end)

@@ -1,28 +1,46 @@
-local v0 = {}
-v0.setSelfDestruct = function(_, v2, _, v4, v5)
-	local v6 = nil
-	v2.selfDestruct[1].Visible = false
-	v0.selfDestruct = function(v7)
-		if v7 == Enum.UserInputState.Begin then
-			v0.callSelfDestruct()
+--[[
+    METAL SONIC · SELF DESTRUCT  (client side)
+
+    Wires the "selfDestruct" ability slot. The slot stays hidden until the
+    character's blood value drops to 0. Pressing it then asks the server for the
+    self destruct ("selfDestruct") and, if the server tags the local character
+    "selfDestructing", runs the 3-second countdown on the slot's charging label.
+
+    setSelfDestruct(...) arguments (from the real call site in metalsonic/init.luau):
+      _                    Model         the local player's character (unused here)
+      slots                table         { selfDestruct = { regularSlot, mobileSlot }, ... }
+      _                    CollectionService (unused here)
+      blood                Instance      displayPlayers.<player>.blood (its Value gates the ability)
+      abilitiesRemote      RemoteEvent   remotes.abilities (FireServer "selfDestruct")
+]]
+local selfDestruct = {}
+
+function selfDestruct.setSelfDestruct(_, slots, _, blood, abilitiesRemote)
+	local bloodChangedConnection = nil
+	slots.selfDestruct[1].Visible = false
+
+	function selfDestruct.selfDestruct(inputState)
+		if inputState == Enum.UserInputState.Begin then
+			selfDestruct.callSelfDestruct()
 		end
 	end
-	v0.callSelfDestruct = function()
-		if v4.Value == 0 then
-			v5:FireServer("selfDestruct")
+
+	function selfDestruct.callSelfDestruct()
+		if blood.Value == 0 then
+			abilitiesRemote:FireServer("selfDestruct")
 			task.wait(0.1)
 			if game.Players.LocalPlayer.Character:HasTag("selfDestructing") then
-				v2.selfDestruct[1]:SetAttribute("charging", true)
-				v2.selfDestruct[1].charging.text.Text = 3
-				local v8 = 3
-				v2.selfDestruct[1].charging.text.Text = v8
-				for i = v8, 1, -1 do
-					v2.selfDestruct[1].charging.text.Text = i
+				slots.selfDestruct[1]:SetAttribute("charging", true)
+				slots.selfDestruct[1].charging.text.Text = 3
+				local countdownFrom = 3
+				slots.selfDestruct[1].charging.text.Text = countdownFrom
+				for i = countdownFrom, 1, -1 do
+					slots.selfDestruct[1].charging.text.Text = i
 					task.wait(1)
 				end
-				v2.selfDestruct[1].charging.text.Text = 0
+				slots.selfDestruct[1].charging.text.Text = 0
 				task.wait(0.1)
-				v2.selfDestruct[1]:SetAttribute("charging", false)
+				slots.selfDestruct[1]:SetAttribute("charging", false)
 				return
 			end
 			return
@@ -30,12 +48,15 @@ v0.setSelfDestruct = function(_, v2, _, v4, v5)
 			return
 		end
 	end
-	v0.cancelSelfDestruct = function()
-	end
-	v6 = v4:GetPropertyChangedSignal("Value"):Connect(function()
-		if v4.Value <= 0 then
-			v2.selfDestruct[1].Visible = true
+
+	function selfDestruct.cancelSelfDestruct() end
+
+	-- the connection is only stored (never read); the statement stays for its side effect
+	bloodChangedConnection = blood:GetPropertyChangedSignal("Value"):Connect(function()
+		if blood.Value <= 0 then
+			slots.selfDestruct[1].Visible = true
 		end
 	end)
 end
-return v0
+
+return selfDestruct

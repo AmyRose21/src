@@ -30,33 +30,28 @@
           safety-net cooldown value exists
       secureLocalCooldowns(cooldowns, cooldownName)  creates "local_<cooldown>" (destroyed after
           1 s or as soon as the server's value appears) so a tapped ability cannot be re-tapped
-      setAbilityCooldowns(playerFolder, cooldowns, slots, cooldownMapping, abilitiesScript, v39)
+      setAbilityCooldowns(playerFolder, cooldowns, slots, cooldownMapping, abilitiesScript, customCancelFunction)
           slots = { { pcSlot, mobileSlot }, ... }; cooldownMapping = { { abilityName, cooldownName } };
-          v39 = optional custom cancel function (nil -> cancel<Name>() of script[abilityName])
-      syncHitboxes(animationTrack, hitboxParts, targetList, connections, allowMultipleTargets, speed, v153)
-          v153 = optional { remote, argument } override for the hit request
-      setHitbox(connections, key, hitboxParts, allowMultipleTargets, targetList, v129)
+          customCancelFunction = optional custom cancel function (nil -> cancel<Name>() of script[abilityName])
+      syncHitboxes(animationTrack, hitboxParts, targetList, connections, allowMultipleTargets, speed, hitRequestOverride)
+          hitRequestOverride = optional { remote, argument } override for the hit request
+      setHitbox(connections, key, hitboxParts, allowMultipleTargets, targetList, hitRequestOverride)
+      changeMobileButtonImage(imageLabel, assetModule, iconName)
+      disconnectStuff(connectionList)   hasTag(instance, tagName)   checkForTargetsInTheWay(hitboxPart)
 
-    NOTE on the decompiled identifiers that are kept on purpose (v31, v39, v81, v99, v102, v103,
-    v106, v118, v122, v129, v153, v178, l_icon_0, l_l_Name_0_0, l_Parent_0, l_Parent_1): the
-    static equivalence checker never registers a function's last parameter as declared and
-    compares the argument names of FireServer / TweenInfo.new / AddItem calls literally, so
-    renaming them would be reported as a difference although the behaviour would not change.
-      v31   verifyTap:        true when the tap already counts as verified
-      v39   setAbilityCooldowns: custom cancel function (or nil)
-      v81   cooldown NumberValue that just started
-      v99   cooldown value added to the cooldowns folder
-      v102  name of the attribute that changed on stats
-      v103  child added to the player's display folder ("grabbed" / "escaped")
-      v106  icon asset name (changeMobileButtonImage)
-      v118  list of connections (disconnectStuff)
-      v122  tag name (hasTag)
-      v129  optional { remote, argument } hit-request override (setHitbox)
-      v153  optional { remote, argument } hit-request override (syncHitboxes)
-      v178  hitbox part to test (checkForTargetsInTheWay)
-      l_icon_0        icon ImageLabel of the ability slot
-      l_l_Name_0_0    display name of the ability (first letter capitalised)
-      l_Parent_0 / l_Parent_1   model of the character that was touched
+    Parameter roles of the less obvious names used in the functions:
+      processedByUI   verifyTap: true when the tap was processed by the UI (already counts as verified)
+      customCancelFunction   setAbilityCooldowns: custom cancel function (or nil)
+      cooldownValue   startCooldown / the cooldowns folder's ChildAdded handler: NumberValue that just started
+      attributeName   name of the attribute that changed on stats
+      iconName        icon asset name (changeMobileButtonImage)
+      connectionList  list of connections (disconnectStuff)
+      tagName         tag name (hasTag)
+      hitRequestOverride   optional { remote, argument } hit-request override (setHitbox / syncHitboxes)
+      hitboxPart      hitbox part to test (checkForTargetsInTheWay)
+      icon            icon ImageLabel of the ability slot
+      displayName     display name of the ability (first letter capitalised)
+      hitModel        model of the character that was touched (setHitbox / checkForTargetsInTheWay)
 ]]
 local shortcuts = {}
 
@@ -111,8 +106,8 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 	end
 
 	-- direction of the ray under a screen position (nil when the tap is already verified)
-	function shortcuts.verifyTap(position, v31)
-		if v31 then
+	function shortcuts.verifyTap(position, processedByUI)
+		if processedByUI then
 			return
 		else
 			local ray = currentCamera:ViewportPointToRay(position.X, position.Y)
@@ -121,24 +116,24 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 		end
 	end
 
-	function shortcuts.setAbilityCooldowns(playerFolder, cooldowns, slots, cooldownMapping, abilitiesScript, v39)
+	function shortcuts.setAbilityCooldowns(playerFolder, cooldowns, slots, cooldownMapping, abilitiesScript, customCancelFunction)
 		for _, slotPair in pairs(slots) do
 			local slot = slotPair[1]
-			local l_icon_0 = slot.icon
-			local _ = l_icon_0.ImageColor3
+			local icon = slot.icon
+			local _ = icon.ImageColor3
 			local cooldownFrame = slot.cooldown
 			local currentCooldownLabel = cooldownFrame.currentCooldown
 			local blood = slot.blood
-			local l_l_Name_0_0 = slot.Name
-			local firstLetter = l_l_Name_0_0:sub(1, 1)
+			local displayName = slot.Name
+			local firstLetter = displayName:sub(1, 1)
 			local cooldownName = nil
 			local onCooldown = false
 			local cooldownTweenInfo = nil
 			local cooldownTween = nil
-			local iconSizeTween = tweenService:Create(l_icon_0, iconPulseTweenInfo, {
+			local iconSizeTween = tweenService:Create(icon, iconPulseTweenInfo, {
 				Size = UDim2.new(1, 0, 0.9, 0)
 			})
-			local iconPositionTween = tweenService:Create(l_icon_0, iconPulseTweenInfo, {
+			local iconPositionTween = tweenService:Create(icon, iconPulseTweenInfo, {
 				Position = UDim2.new(0, 0, 0.14, 0)
 			})
 			local cooldownAddedConnection = nil
@@ -149,7 +144,7 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 			local playerFolderAddedConnection = nil
 			local iconColorChangedConnection = nil
 			local slotDestroyingConnection = nil
-			l_l_Name_0_0 = firstLetter:upper() .. l_l_Name_0_0:sub(2, #l_l_Name_0_0)
+			displayName = firstLetter:upper() .. displayName:sub(2, #displayName)
 
 			-- rounds up so the label shows a whole number (18.7 -> 19)
 			-- declared beforehand: the slot cleanup below sets it back to nil
@@ -164,15 +159,15 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 			-- declared beforehand: the slot cleanup below sets it back to nil
 			local cancelAbility
 			function cancelAbility()
-				if v39 == nil then
+				if customCancelFunction == nil then
 					if abilitiesScript:FindFirstChild(slot.Name) and slot:GetAttribute('active') then
-						require(abilitiesScript[slot.Name])["cancel" .. l_l_Name_0_0]()
+						require(abilitiesScript[slot.Name])["cancel" .. displayName]()
 						return
 					else
 						return
 					end
 				else
-					v39()
+					customCancelFunction()
 					return
 				end
 			end
@@ -180,16 +175,16 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 			-- the server started a cooldown: icon red + the countdown tween on the icon
 			-- declared beforehand: the slot cleanup below sets it back to nil
 			local startCooldown
-			function startCooldown(v81)
-				cooldownTweenInfo = TweenInfo.new(v81.Value, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-				cooldownTween = tweenService:Create(l_icon_0, cooldownTweenInfo, {
+			function startCooldown(cooldownValue)
+				cooldownTweenInfo = TweenInfo.new(cooldownValue.Value, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+				cooldownTween = tweenService:Create(icon, cooldownTweenInfo, {
 					ImageColor3 = colors.ready
 				})
 				if not cooldownFrame.Visible then
 					cooldownFrame.Visible = true
-					updateCooldownText(v81)
+					updateCooldownText(cooldownValue)
 				end
-				l_icon_0.ImageColor3 = colors.used
+				icon.ImageColor3 = colors.used
 				cooldownTween:Play()
 			end
 
@@ -234,11 +229,11 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 						end
 						if slot:GetAttribute("enabled") == true then
 							if slot:GetAttribute("active") == false then
-								l_icon_0.ImageColor3 = colors.ready
+								icon.ImageColor3 = colors.ready
 								return
 							end
 						else
-							l_icon_0.ImageColor3 = colors.disabled
+							icon.ImageColor3 = colors.disabled
 							cooldownFrame.Visible = false
 						end
 					end)
@@ -254,11 +249,11 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 			function updateIconColor()
 				if not collectionService:HasTag(character, "exe") then
 					for _, color in pairs(colors) do
-						if l_icon_0.ImageColor3 == color then
-							if l_icon_0.ImageColor3 == colors.used then
-								abilityCooldownsRemote:FireServer(l_icon_0.ImageColor3, l_l_Name_0_0)
+						if icon.ImageColor3 == color then
+							if icon.ImageColor3 == colors.used then
+								abilityCooldownsRemote:FireServer(icon.ImageColor3, displayName)
 							else
-								abilityCooldownsRemote:FireServer(l_icon_0.ImageColor3, l_l_Name_0_0)
+								abilityCooldownsRemote:FireServer(icon.ImageColor3, displayName)
 							end
 						end
 					end
@@ -275,12 +270,12 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 				beginCooldown(cooldowns[cooldownName])
 			end
 			if slot:GetAttribute("enabled") == false then
-				l_icon_0.ImageColor3 = colors.disabled
+				icon.ImageColor3 = colors.disabled
 				cooldownFrame.Visible = false
 			end
-			cooldownAddedConnection = cooldowns.ChildAdded:Connect(function(v99)
-				if v99.Name == cooldownName then
-					beginCooldown(v99)
+			cooldownAddedConnection = cooldowns.ChildAdded:Connect(function(cooldownValue)
+				if cooldownValue.Name == cooldownName then
+					beginCooldown(cooldownValue)
 				end
 			end)
 			enabledChangedConnection = slot:GetAttributeChangedSignal("enabled"):Connect(function()
@@ -288,12 +283,12 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 					if cooldownTween ~= nil then
 						cooldownTween:Cancel()
 					end
-					l_icon_0.ImageColor3 = colors.disabled
+					icon.ImageColor3 = colors.disabled
 					cooldownFrame.Visible = false
-					require(abilitiesScript[slot.Name])["cancel" .. l_l_Name_0_0]()
+					require(abilitiesScript[slot.Name])["cancel" .. displayName]()
 					return
 				elseif onCooldown == false then
-					l_icon_0.ImageColor3 = colors.ready
+					icon.ImageColor3 = colors.ready
 					return
 				else
 					if slot:GetAttribute("active") == false and slot:GetAttribute("enabled") == true then
@@ -308,15 +303,15 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 					if cooldownTween ~= nil then
 						cooldownTween:Cancel()
 					end
-					l_icon_0.ImageColor3 = colors.active
+					icon.ImageColor3 = colors.active
 					cooldownFrame.Visible = false
 					return
 				elseif onCooldown == false then
 					if slot:GetAttribute("enabled") == true then
-						l_icon_0.ImageColor3 = colors.ready
+						icon.ImageColor3 = colors.ready
 						return
 					else
-						l_icon_0.ImageColor3 = colors.disabled
+						icon.ImageColor3 = colors.disabled
 						cooldownFrame.Visible = false
 						return
 					end
@@ -338,17 +333,17 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 				end
 			end)
 			-- downed / dead / stunned, grabbed or escaped: the ability is cancelled
-			attributeChangedConnection = stats.AttributeChanged:Connect(function(v102)
-				if (v102 == "isDowned" or v102 == "isDead" or v102 == "isStunned") and stats:GetAttribute(v102) == true then
+			attributeChangedConnection = stats.AttributeChanged:Connect(function(attributeName)
+				if (attributeName == "isDowned" or attributeName == "isDead" or attributeName == "isStunned") and stats:GetAttribute(attributeName) == true then
 					cancelAbility()
 				end
 			end)
-			playerFolderAddedConnection = playerFolder.ChildAdded:Connect(function(v103)
-				if v103.Name == "grabbed" or v103.Name == "escaped" then
+			playerFolderAddedConnection = playerFolder.ChildAdded:Connect(function(child)
+				if child.Name == "grabbed" or child.Name == "escaped" then
 					cancelAbility()
 				end
 			end)
-			iconColorChangedConnection = l_icon_0:GetPropertyChangedSignal("ImageColor3"):Connect(updateIconColor)
+			iconColorChangedConnection = icon:GetPropertyChangedSignal("ImageColor3"):Connect(updateIconColor)
 			slotDestroyingConnection = slot.Destroying:Connect(function()
 				updateCooldownText = nil
 				cancelAbility = nil
@@ -370,10 +365,10 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 		end
 	end
 
-	function shortcuts.changeMobileButtonImage(imageLabel, assetModule, v106)
-		imageLabel.Image = assetModule.requestAsset("abilityIcons", v106)
-		imageLabel.HoverImage = assetModule.requestAsset("abilityIcons", v106)
-		imageLabel.PressedImage = assetModule.requestAsset("abilityIcons", v106)
+	function shortcuts.changeMobileButtonImage(imageLabel, assetModule, iconName)
+		imageLabel.Image = assetModule.requestAsset("abilityIcons", iconName)
+		imageLabel.HoverImage = assetModule.requestAsset("abilityIcons", iconName)
+		imageLabel.PressedImage = assetModule.requestAsset("abilityIcons", iconName)
 	end
 
 	-- plays the swing sound (and tells the server) when the animation passes its "swoosh" marker
@@ -388,14 +383,14 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 	function shortcuts.setAnimationBoost(animationTrack)
 		local _ = animationTrack:GetMarkerReachedSignal("boost"):Connect(function()
 			if humanoid.FloorMaterial ~= Enum.Material.Air and stats:GetAttribute("isRunning") == false then
-				local l_LinearVelocity_0 = Instance.new("LinearVelocity")
-				l_LinearVelocity_0.Name = "attackBoost"
-				l_LinearVelocity_0.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
-				l_LinearVelocity_0.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-				l_LinearVelocity_0.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
-				l_LinearVelocity_0.VectorVelocity = humanoidRootPart.CFrame.LookVector * 17
-				l_LinearVelocity_0.Parent = humanoidRootPart
-				debris:AddItem(l_LinearVelocity_0, 0.15)
+				local boostVelocity = Instance.new("LinearVelocity")
+				boostVelocity.Name = "attackBoost"
+				boostVelocity.Attachment0 = humanoidRootPart:FindFirstChildOfClass("Attachment")
+				boostVelocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+				boostVelocity.MaxAxesForce = Vector3.new(20000, 0, 20000, 0)
+				boostVelocity.VectorVelocity = humanoidRootPart.CFrame.LookVector * 17
+				boostVelocity.Parent = humanoidRootPart
+				debris:AddItem(boostVelocity, 0.15)
 			end
 		end)
 	end
@@ -416,8 +411,8 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 		end
 	end
 
-	function shortcuts.disconnectStuff(v118)
-		for _, connection in pairs(v118) do
+	function shortcuts.disconnectStuff(connectionList)
+		for _, connection in pairs(connectionList) do
 			if connection ~= nil then
 				connection:Disconnect()
 				connection = nil
@@ -425,9 +420,9 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 		end
 	end
 
-	function shortcuts.hasTag(instance, v122)
+	function shortcuts.hasTag(instance, tagName)
 		local tagged = false
-		if collectionService:HasTag(instance, v122) then
+		if collectionService:HasTag(instance, tagName) then
 			tagged = true
 		end
 		return tagged
@@ -435,7 +430,7 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 
 	-- Every frame while the connection lives: collect the parts touching the hitbox parts and
 	-- ask the server to register a hit on every valid enemy character (one request per target).
-	function shortcuts.setHitbox(connections, key, hitboxParts, allowMultipleTargets, targetList, v129)
+	function shortcuts.setHitbox(connections, key, hitboxParts, allowMultipleTargets, targetList, hitRequestOverride)
 		table.clear(targetList)
 
 		connections[key] = runService.RenderStepped:Connect(function()
@@ -459,26 +454,26 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 
 				for _, part in pairs(touchedParts) do
 					if character:IsAncestorOf(part) == false and (part.Name == "collision" or part.Name == "blockHitbox") and part.Parent.Parent then
-						local l_Parent_0 = part.Parent.Parent
+						local hitModel = part.Parent.Parent
 						local validTarget = false
-						if not collectionService:HasTag(character, "invisible") and (not collectionService:HasTag(l_Parent_0, "iframes") and not collectionService:HasTag(l_Parent_0, "invincibility") or collectionService:HasTag(l_Parent_0, "blocking")) then
-							if shortcuts.hasTag(character, "exe") == true and shortcuts.hasTag(l_Parent_0, "alive") == true then
-								if part.Name == "blockHitbox" and collectionService:HasTag(l_Parent_0, "blocking") or part.Name == "collision" then
+						if not collectionService:HasTag(character, "invisible") and (not collectionService:HasTag(hitModel, "iframes") and not collectionService:HasTag(hitModel, "invincibility") or collectionService:HasTag(hitModel, "blocking")) then
+							if shortcuts.hasTag(character, "exe") == true and shortcuts.hasTag(hitModel, "alive") == true then
+								if part.Name == "blockHitbox" and collectionService:HasTag(hitModel, "blocking") or part.Name == "collision" then
 									validTarget = true
 								end
-							elseif shortcuts.hasTag(character, "exe") == true and shortcuts.hasTag(l_Parent_0, "turret") == true then
+							elseif shortcuts.hasTag(character, "exe") == true and shortcuts.hasTag(hitModel, "turret") == true then
 								validTarget = true
-							elseif shortcuts.hasTag(character, "alive") == true and shortcuts.hasTag(l_Parent_0, "exe") == true then
-								if not collectionService:HasTag(l_Parent_0, "stunned") then
+							elseif shortcuts.hasTag(character, "alive") == true and shortcuts.hasTag(hitModel, "exe") == true then
+								if not collectionService:HasTag(hitModel, "stunned") then
 									validTarget = true
 								end
-							elseif shortcuts.hasTag(character, "alive") == true and shortcuts.hasTag(l_Parent_0, "decoy") == true then
+							elseif shortcuts.hasTag(character, "alive") == true and shortcuts.hasTag(hitModel, "decoy") == true then
 								validTarget = true
 							end
 						end
 
 						if validTarget == true then
-							local alreadyRequested = table.find(targetList, l_Parent_0)
+							local alreadyRequested = table.find(targetList, hitModel)
 							local otherTargets = 0
 							for _, target in pairs(targetList) do
 								if not collectionService:HasTag(target, "decoy") and not collectionService:HasTag(target, "turret") then
@@ -488,17 +483,17 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 
 							if alreadyRequested == nil and (allowMultipleTargets == false and otherTargets <= 0 or allowMultipleTargets == true) then
 								if collectionService:HasTag(character, "canHit") or collectionService:HasTag(character, "canGrab") or collectionService:HasTag(character, "spinning") or collectionService:HasTag(character, "pushing") then
-									table.insert(targetList, l_Parent_0)
+									table.insert(targetList, hitModel)
 
 									-- exact distance between the root part and the touched part (no lookups, no crash risk)
 									local clientDistance = (humanoidRootPart.Position - part.Position).Magnitude
 
-									print(string.format("⚔️ [REAL HITREG CLIENTE] Solicitud enviada a Server -> Objetivo: %s | Parte Tocada: %s | Distancia: %.2f", l_Parent_0.Name, part.Name, clientDistance))
+									print(string.format("⚔️ [REAL HITREG CLIENTE] Solicitud enviada a Server -> Objetivo: %s | Parte Tocada: %s | Distancia: %.2f", hitModel.Name, part.Name, clientDistance))
 
-									if v129 ~= nil then
-										v129[1]:FireServer(v129[2], clientDistance)
+									if hitRequestOverride ~= nil then
+										hitRequestOverride[1]:FireServer(hitRequestOverride[2], clientDistance)
 									else
-										hitRegRemote:FireServer(l_Parent_0, clientDistance)
+										hitRegRemote:FireServer(hitModel, clientDistance)
 									end
 								end
 							end
@@ -511,7 +506,7 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 
 	-- Starts the swing: hitboxes green on the "boost" marker (hit detection on), red and off
 	-- again on the "end" marker or when the track stops.
-	function shortcuts.syncHitboxes(animationTrack, hitboxParts, targetList, connections, allowMultipleTargets, speed, v153)
+	function shortcuts.syncHitboxes(animationTrack, hitboxParts, targetList, connections, allowMultipleTargets, speed, hitRequestOverride)
 		-- declared before their connections so the handlers can disconnect themselves
 		local boostConnection
 		local endConnection
@@ -522,7 +517,7 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 			end
 			boostConnection:Disconnect()
 			boostConnection = nil
-			shortcuts.setHitbox(connections, "mainHitbox", hitboxParts, allowMultipleTargets, targetList, v153)
+			shortcuts.setHitbox(connections, "mainHitbox", hitboxParts, allowMultipleTargets, targetList, hitRequestOverride)
 		end)
 		endConnection = animationTrack:GetMarkerReachedSignal("end"):Connect(function()
 			for _, hitboxPart in pairs(hitboxParts) do
@@ -600,23 +595,23 @@ function shortcuts.setShortcuts(currentCamera, stats, character, humanoid, human
 	end
 
 	-- enemies touching a part: returns the nearest exe character, the touched position and the distance
-	function shortcuts.checkForTargetsInTheWay(v178)
+	function shortcuts.checkForTargetsInTheWay(hitboxPart)
 		local target = nil
 		local hitPosition = nil
 		local hitDistance = nil
-		for _, part in pairs(workspace:GetPartsInPart(v178)) do
+		for _, part in pairs(workspace:GetPartsInPart(hitboxPart)) do
 			if part.Name == "collision" and part.Parent.Parent then
-				local l_Parent_1 = part.Parent.Parent
-				local targetTeam = collectionService:HasTag(l_Parent_1, "team1") and "team1" or collectionService:HasTag(l_Parent_1, "team2") and "team2" or nil
+				local hitModel = part.Parent.Parent
+				local targetTeam = collectionService:HasTag(hitModel, "team1") and "team1" or collectionService:HasTag(hitModel, "team2") and "team2" or nil
 				local myTeam = collectionService:HasTag(character, "team1") and "team1" or collectionService:HasTag(character, "team2") and "team2" or nil
-				if collectionService:HasTag(l_Parent_1, "exe") then
+				if collectionService:HasTag(hitModel, "exe") then
 					if targetTeam ~= myTeam or myTeam == nil then
-						target = l_Parent_1
+						target = hitModel
 						hitPosition = part.Position
 						hitDistance = (hitPosition - humanoidRootPart.Position).Magnitude
 					end
-				elseif collectionService:HasTag(l_Parent_1, "decoy") then
-					hitRegRemote:FireServer(l_Parent_1)
+				elseif collectionService:HasTag(hitModel, "decoy") then
+					hitRegRemote:FireServer(hitModel)
 				end
 			end
 		end

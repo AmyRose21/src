@@ -1,56 +1,70 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: KNUCKLES
-    
-    v0  : GUI/HUD (abilitiesScreen)
-    v1  : CooldownsModule
-    v2  : Player
-    v3  : DataStorage (Animaciones)
-    v4  : AbilityRemote (FireServer)
-    v5  : ShortcutsModule
-    v6  : Arm1 (Parte Física)
-    v8  : Torso (Parte Física)
-    v9  : HumanoidRootPart
-    v10 : DisplayPlayers
-]]
+    KNUCKLES · KIT WIRING  (client side)
 
+    Runs once when the local player morphs into Knuckles: abilityBasics/init.luau calls
+    setKnucklesVariables with the framework objects. This module builds the tables both
+    abilities share (HUD slots, animations, cooldown list), requires the two ability modules,
+    hands each one the objects it needs and finally registers the cooldown icons through the
+    shortcuts module.
+
+    setKnucklesVariables(...) arguments (from the call in abilityBasics/init.luau):
+      abilitiesGui        ScreenGui         hud.abilities (parent of abilitiesScreen)
+      shortcuts           module            abilities/shortcuts
+      character           Model             the local player's character
+      dataStorage         module            client dataStorage (createAnimation / requestAsset)
+      abilitiesRemote     RemoteEvent       remotes.abilities
+      hitboxes            table             { mainHitbox, secondaryHitbox } hitbox registry (only re-passed to punch)
+      arm1                Folder            bodyParts.arm1 (only re-passed to punch)
+      torsoFolder         Folder            bodyParts.torso (not used)
+      torso               Part              bodyParts.torso.torso
+      collectionService   CollectionService (only re-passed to block)
+      displayPlayers      Folder            ReplicatedStorage.displayPlayers
+]]
 return {
-    setKnucklesVariables = function(v0, v1, v2, v3, v4, v5, v6, _, v8, v9, v10) --[[ Line: 3 ]] --[[ Name: setKnucklesVariables ]]
-        local l_abilitiesScreen_0 = v0.abilitiesScreen
-        local l_regular_0 = l_abilitiesScreen_0.regular
-        local l_mobile_0 = l_abilitiesScreen_0.mobile
-        local v14 = {
-            punch = {
-                l_regular_0:WaitForChild("punch"), 
-                l_mobile_0:WaitForChild("punch")
-            }, 
-            block = {
-                l_regular_0:WaitForChild("block"), 
-                l_mobile_0:WaitForChild("block")
-            }
-        }
-        local v15 = {
-            punch = v3.createAnimation(v3.requestAsset("abilityAnimations", "knucklesPunch")), 
-            block = v3.createAnimation(v3.requestAsset("abilityAnimations", "knucklesBlock")),
-			blockUsed = v3.createAnimation(v3.requestAsset("abilityAnimations", "knucklesBlockUsed"))
-        }
-        local v16 = {
-            {
-                "punch", 
-                "knucklesPunchCooldown"
-            }, 
-            {
-                "block", 
-                "knucklesBlockCooldown"
-            }
-        }
-        local v17 = v10:WaitForChild(v2.Name)
-        local l_cooldowns_0 = v17:WaitForChild("cooldowns")
-        local v19 = require(script.punch)
-        local v20 = require(script.block)
-        v19.setPunch(v6, v8, l_cooldowns_0, v4, v15, v14, v1, v5)
-        v20.setBlock(v2, v8, v9, l_cooldowns_0, v4, v14, v15, v1)
-        v1.setAbilityCooldowns(v17, l_cooldowns_0, v14, v16, script, nil)
-    end
+	-- see the header for the meaning of every positional argument
+	setKnucklesVariables = function(abilitiesGui, shortcuts, character, dataStorage, abilitiesRemote, hitboxes, arm1, _, torso, collectionService, displayPlayers)
+		local abilitiesScreen = abilitiesGui.abilitiesScreen
+		local regular = abilitiesScreen.regular
+		local mobile = abilitiesScreen.mobile
+
+		-- one entry per ability: [1] = PC slot, [2] = mobile slot
+		local slots = {
+			punch = {
+				regular:WaitForChild("punch"),
+				mobile:WaitForChild("punch")
+			},
+			block = {
+				regular:WaitForChild("block"),
+				mobile:WaitForChild("block")
+			}
+		}
+		local animations = {
+			punch = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "knucklesPunch")),
+			block = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "knucklesBlock")),
+			blockUsed = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "knucklesBlockUsed"))
+		}
+
+		-- ability slot name, cooldown value name: read by shortcuts.setAbilityCooldowns
+		local cooldownList = {
+			{
+				"punch",
+				"knucklesPunchCooldown"
+			},
+			{
+				"block",
+				"knucklesBlockCooldown"
+			}
+		}
+		local displayFolder = displayPlayers:WaitForChild(character.Name)
+		local cooldowns = displayFolder:WaitForChild("cooldowns")
+
+		local punchModule = require(script.punch)
+		local blockModule = require(script.block)
+
+		punchModule.setPunch(arm1, torso, cooldowns, abilitiesRemote, animations, slots, shortcuts, hitboxes)
+		blockModule.setBlock(character, torso, collectionService, cooldowns, abilitiesRemote, slots, animations, shortcuts)
+
+		-- the cooldown icons on the slots count down from the values in the cooldowns folder
+		shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script, nil)
+	end
 }

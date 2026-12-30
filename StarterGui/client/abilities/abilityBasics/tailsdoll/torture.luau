@@ -1,26 +1,34 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    TAILS DOLL · MENTAL TORTURE  (client side)
 
--- [TD-TORTURA MENTAL] Slot custom 1 del Tails Doll (antes: risa, tecla Q).
--- El cliente solo avisa al servidor; la posición, las víctimas, la arena y
--- la vida sombra las decide 100% el servidor (others.torture).
+    Custom slot 1 of the Tails Doll (formerly the laugh, Q key). The client only tells the
+    server; the position, the victims, the arena and the shadow health are decided 100 %
+    by the server (others.torture). Wired by tailsdoll/init.luau.
 
-local v0 = {}
-v0.setTorture = function(v1, v2, v3, v4, v5, v6) --[[ Name: setTorture ]]
-    -- v1: Character | v2: HumanoidRootPart | v3: CooldownsModule
-    -- v4: CollectionService | v5: cooldowns folder | v6: AbilityRemote
-    v0.torture = function(v7) --[[ Name: torture ]]
-        -- upvalues: v3 (copy), v5 (copy), v0 (ref)
-        if v7 == Enum.UserInputState.Begin and v3.checkForCooldowns(v5, "tailsdollTortureCooldown") == false then
-            v0.callTorture()
-        end
-    end
-    v0.callTorture = function() --[[ Name: callTorture ]]
-        -- upvalues: v6 (copy), v3 (copy), v5 (copy)
-        v6:FireServer("torture")
-        v3.secureLocalCooldowns(v5, "tailsdollTortureCooldown")
-    end
-    v0.cancelTorture = function() --[[ Name: cancelTorture ]]
+    setTorture(...) arguments (verified at runtime, not from the old dictionary):
+      character         Model        the local player's character (not used here)
+      rootPart          Part         HumanoidRootPart (not used here)
+      shortcuts         module       abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+      collectionService CollectionService (not used here)
+      cooldowns         Folder       displayPlayers.<player>.cooldowns (local cooldown values)
+      abilitiesRemote   RemoteEvent  remotes.abilities (FireServer "torture")
+]]
+local torture = {}
 
-    end
+function torture.setTorture(character, rootPart, shortcuts, collectionService, cooldowns, abilitiesRemote)
+	-- Begin only: outside the cooldown
+	function torture.torture(inputState)
+		if inputState == Enum.UserInputState.Begin and shortcuts.checkForCooldowns(cooldowns, "tailsdollTortureCooldown") == false then
+			torture.callTorture()
+		end
+	end
+
+	function torture.callTorture()
+		abilitiesRemote:FireServer("torture")
+		shortcuts.secureLocalCooldowns(cooldowns, "tailsdollTortureCooldown")
+	end
+
+	function torture.cancelTorture() end
 end
-return v0
+
+return torture

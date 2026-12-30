@@ -1,162 +1,188 @@
---!strict
--- hammerCounter.luau
--- Implementación del ataque defensivo de Amy (Outcoming Memories Style)
--- Mantiene la estructura del sistema de habilidades existente.
+--[[
+    AMY ROSE · HAMMER COUNTER  (client side)
 
-local v0 = {}
+    Defensive stance for Amy ("Outcoming Memories" style): the server is asked for her
+    iframes (hammerCounterStart) and a Stepped loop looks for a living EXE or minion within
+    14 studs for at most 3 seconds. The first one found triggers the counter hit
+    (hammerCounterHit with that model). The stance ends by timeout (hammerCounterEnd), when the
+    hammer attack slot is disabled from outside, or through cancelHammerCounter. It reuses the
+    hammer attack cooldown.
 
--- Variables de limpieza
+    NOTE: no module requires this file at the moment (hammerAttack.luau has its own counter for
+    Prime / Spectr Amy), so the arguments below are read from the function bodies and could not
+    be verified at runtime.
+
+    setHammerCounter(...) arguments (from usage):
+      character        Model        Amy's model (HumanoidRootPart is the centre of the detection, excluded from it)
+      cooldowns        Folder       displayPlayers.<player>.cooldowns ("amyHammerAttackCooldown")
+      accessories      Instance     excluded from the detection together with Amy (her accessories)
+      slots            table        { hammerAttack = { regularSlot, mobileSlot }, ... } (refreshed through updateAbilityTable)
+      animations       table        animation tracks (hammerCounterStart / hammerCounterLoop / hammerCounterHit)
+      abilitiesRemote  RemoteEvent  remotes.abilities (FireServer "hammerCounterStart" / "hammerCounterHit" / "hammerCounterEnd")
+      (unused)
+      shortcuts        table        abilities/shortcuts (cooldowns)
+]]
+local hammerCounter = {}
+
+-- cleanup handles
 local detectionConnection = nil
-local stopConnection = nil
 local enabledConnection = nil
 local durationThread = nil
 
-v0.setHammerCounter = function(v1, v2, v3, v4, v5, v6, v7, v8) --[[ Name: setHammerCounter ]]
-	-- upvalues: v0 (copy)
-	
-	-- Actualizar tabla de habilidades (Scope local)
-	v0.updateAbilityTable = function(v9)
-		v4 = v9
+function hammerCounter.setHammerCounter(character, cooldowns, accessories, slots, animations, abilitiesRemote, _, shortcuts)
+	-- hammerThrow calls this with the rebuilt slot table
+	function hammerCounter.updateAbilityTable(newSlots)
+		slots = newSlots
 	end
 
-	-- Referencias de animación (Se pasan desde init)
-	-- v5 ahora contiene: hammerCounterStart, hammerCounterLoop, hammerCounterHit
-	
-	v0.hammerCounter = function(v10) --[[ Name: hammerCounterInput ]]
-		-- Verificamos input y cooldowns (Usamos el cooldown de hammerAttack para mantener balance)
-		if v10 == Enum.UserInputState.Begin and v8.checkForCooldowns(v2, "amyHammerAttackCooldown") == false and v4.hammerThrow[1]:GetAttribute("active") == false and v4.hammerSpin[1]:GetAttribute("active") == false then
-			v0.callHammerCounter()
+	-- the animation tracks come from init: hammerCounterStart, hammerCounterLoop, hammerCounterHit
+
+	function hammerCounter.hammerCounter(v10) -- v10 = UserInputState of the bound action
+		-- input + cooldown check (the hammer attack cooldown is reused for balance)
+		if v10 == Enum.UserInputState.Begin
+			and shortcuts.checkForCooldowns(cooldowns, "amyHammerAttackCooldown") == false
+			and slots.hammerThrow[1]:GetAttribute("active") == false
+			and slots.hammerSpin[1]:GetAttribute("active") == false then
+			hammerCounter.callHammerCounter()
 		end
 	end
 
-	v0.callHammerCounter = function() --[[ Name: callHammerCounter ]]
-		-- Limpieza preventiva
-		v0.cleanup()
+	function hammerCounter.callHammerCounter()
+		-- preventive cleanup
+		hammerCounter.cleanup()
 
-		v4.hammerAttack[1]:SetAttribute("active", true)
-		
-		-- 1. Iniciar Animación de Preparación y luego Loop
-		if v5.hammerCounterStart then
-			v5.hammerCounterStart:Play(0.1)
-			
-			-- Encadenar el loop cuando termine el start
-			task.delay(v5.hammerCounterStart.Length * 0.9, function()
-				if v4.hammerAttack[1]:GetAttribute("active") then
-					if v5.hammerCounterLoop then
-						v5.hammerCounterLoop:Play(0.1)
+		slots.hammerAttack[1]:SetAttribute("active", true)
+
+		-- 1. play the wind-up animation, then chain the loop
+		if animations.hammerCounterStart then
+			animations.hammerCounterStart:Play(0.1)
+
+			-- chain the loop once the wind-up is over
+			task.delay(animations.hammerCounterStart.Length * 0.9, function()
+				if slots.hammerAttack[1]:GetAttribute("active") then
+					if animations.hammerCounterLoop then
+						animations.hammerCounterLoop:Play(0.1)
 					end
 				end
 			end)
-		elseif v5.hammerCounterLoop then
-			v5.hammerCounterLoop:Play(0.1)
+		elseif animations.hammerCounterLoop then
+			animations.hammerCounterLoop:Play(0.1)
 		end
-		
-		-- 2. Informar al servidor (Activar Iframes/Defensa)
-		v6:FireServer("hammerCounterStart")
-		
-		-- 3. Iniciar Detección de Enemigos (Counter Logic)
-		-- Duración máxima de la postura: 3 segundos
+
+		-- 2. tell the server (iframes / defence)
+		abilitiesRemote:FireServer("hammerCounterStart")
+
+		-- 3. enemy detection (counter logic); the stance lasts 3 seconds at most
 		local startTime = tick()
 		local maxDuration = 3
-		local hitDetected = false
+		local _hitDetected = false -- kept from the original detection loop, no longer read
 
 		detectionConnection = game:GetService("RunService").Stepped:Connect(function()
-			-- Chequeo de tiempo
+			-- time check
 			if tick() - startTime >= maxDuration then
-				v0.finishCounter(false) -- Terminar sin golpe (Timeout)
+				hammerCounter.finishCounter(false) -- nobody was hit (timeout)
 				return
 			end
-			
-			-- Detección de EXE cercano
-			local detectionRadius = 14 -- Rango de detección del counter
-			local myRoot = v1:FindFirstChild("HumanoidRootPart")
-			
+
+			-- look for a close EXE
+			local detectionRadius = 14
+			local myRoot = character:FindFirstChild("HumanoidRootPart")
+
 			if myRoot then
 				local overlapParams = OverlapParams.new()
 				overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-				overlapParams.FilterDescendantsInstances = {v1, v3} -- Ignorar a Amy y sus accesorios
+				overlapParams.FilterDescendantsInstances = {character, accessories} -- Amy and her accessories are ignored
 
 				local parts = workspace:GetPartBoundsInRadius(myRoot.Position, detectionRadius, overlapParams)
-				
+
 				for _, part in ipairs(parts) do
 					local model = part.Parent
 					if model and model:IsA("Model") then
-						-- Verificar si es un EXE y está vivo/activo
+						-- only an EXE or minion that is alive and not stunned counts
 						if (model:HasTag("exe") or model:HasTag("minion")) and not model:HasTag("dead") and not model:HasTag("stunned") then
-							-- Validar línea de visión o ángulo frontal (Opcional, aquí es radio 360)
-							v0.triggerHit(model)
+							-- full circle detection, there is no line of sight or angle check
+							hammerCounter.triggerHit(model)
 							return
 						end
 					end
 				end
 			end
 		end)
-		
-		-- Monitorear si la habilidad se desactiva externamente
-		enabledConnection = v4.hammerAttack[1]:GetAttributeChangedSignal("enabled"):Connect(function()
-			if v4.hammerAttack[1]:GetAttribute("enabled") == false then
-				v0.cancelHammerCounter()
+
+		-- react to the ability being disabled from outside
+		enabledConnection = slots.hammerAttack[1]:GetAttributeChangedSignal("enabled"):Connect(function()
+			if slots.hammerAttack[1]:GetAttribute("enabled") == false then
+				hammerCounter.cancelHammerCounter()
 			end
 		end)
 	end
 
-	v0.triggerHit = function(target) --[[ Name: triggerHit ]]
-		v0.cleanup() -- Detener detección y loops
-		
-		-- Reproducir animación de golpe
-		if v5.hammerCounterLoop then v5.hammerCounterLoop:Stop(0.1) end
-		if v5.hammerCounterStart then v5.hammerCounterStart:Stop(0.1) end
-		
-		if v5.hammerCounterHit then
-			v5.hammerCounterHit:Play(0.05)
+	function hammerCounter.triggerHit(target)
+		hammerCounter.cleanup() -- stop the detection and the loops
+
+		-- play the hit animation
+		if animations.hammerCounterLoop then animations.hammerCounterLoop:Stop(0.1) end
+		if animations.hammerCounterStart then animations.hammerCounterStart:Stop(0.1) end
+
+		if animations.hammerCounterHit then
+			animations.hammerCounterHit:Play(0.05)
 		end
-		
-		-- Enviar al servidor el objetivo golpeado
-		v6:FireServer("hammerCounterHit", target)
-		
-		-- Cooldown y limpieza final
-		v8.secureLocalCooldowns(v2, "amyHammerAttackCooldown")
-		
-		-- Esperar a que termine la animación de golpe para liberar
+
+		-- tell the server which model was hit
+		abilitiesRemote:FireServer("hammerCounterHit", target)
+
+		-- cooldown and final cleanup
+		shortcuts.secureLocalCooldowns(cooldowns, "amyHammerAttackCooldown")
+
+		-- wait for the hit animation, then release the slot
 		task.delay(0.8, function()
-			v4.hammerAttack[1]:SetAttribute("active", false)
+			slots.hammerAttack[1]:SetAttribute("active", false)
 		end)
 	end
 
-	v0.finishCounter = function(wasHit) --[[ Name: finishCounter ]]
-		v0.cleanup()
-		
-		if v5.hammerCounterLoop then v5.hammerCounterLoop:Stop(0.2) end
-		if v5.hammerCounterStart then v5.hammerCounterStart:Stop(0.2) end
-		
-		v6:FireServer("hammerCounterEnd")
-		
+	function hammerCounter.finishCounter(wasHit)
+		hammerCounter.cleanup()
+
+		if animations.hammerCounterLoop then animations.hammerCounterLoop:Stop(0.2) end
+		if animations.hammerCounterStart then animations.hammerCounterStart:Stop(0.2) end
+
+		abilitiesRemote:FireServer("hammerCounterEnd")
+
 		if not wasHit then
-			-- Si no golpeó a nadie, aplicar cooldown normal
-			v8.secureLocalCooldowns(v2, "amyHammerAttackCooldown")
-			v4.hammerAttack[1]:SetAttribute("active", false)
+			-- nobody was hit: apply the normal cooldown
+			shortcuts.secureLocalCooldowns(cooldowns, "amyHammerAttackCooldown")
+			slots.hammerAttack[1]:SetAttribute("active", false)
 		end
 	end
 
-	v0.cancelHammerCounter = function() --[[ Name: cancelHammerCounter ]]
-		v0.cleanup()
-		
-		if v5.hammerCounterStart then v5.hammerCounterStart:Stop(0.1) end
-		if v5.hammerCounterLoop then v5.hammerCounterLoop:Stop(0.1) end
-		if v5.hammerCounterHit then v5.hammerCounterHit:Stop(0.1) end
+	function hammerCounter.cancelHammerCounter()
+		hammerCounter.cleanup()
 
-		v6:FireServer("hammerCounterEnd")
-		
-		if v4 and v4.hammerAttack and v4.hammerAttack[1] then
-			v4.hammerAttack[1]:SetAttribute("active", false)
+		if animations.hammerCounterStart then animations.hammerCounterStart:Stop(0.1) end
+		if animations.hammerCounterLoop then animations.hammerCounterLoop:Stop(0.1) end
+		if animations.hammerCounterHit then animations.hammerCounterHit:Stop(0.1) end
+
+		abilitiesRemote:FireServer("hammerCounterEnd")
+
+		if slots and slots.hammerAttack and slots.hammerAttack[1] then
+			slots.hammerAttack[1]:SetAttribute("active", false)
 		end
 	end
-	
-	v0.cleanup = function()
-		if detectionConnection then detectionConnection:Disconnect() detectionConnection = nil end
-		if enabledConnection then enabledConnection:Disconnect() enabledConnection = nil end
-		if durationThread then task.cancel(durationThread) durationThread = nil end
+
+	function hammerCounter.cleanup()
+		if detectionConnection then
+			detectionConnection:Disconnect()
+			detectionConnection = nil
+		end
+		if enabledConnection then
+			enabledConnection:Disconnect()
+			enabledConnection = nil
+		end
+		if durationThread then
+			task.cancel(durationThread)
+			durationThread = nil
+		end
 	end
 end
 
-return v0
+return hammerCounter

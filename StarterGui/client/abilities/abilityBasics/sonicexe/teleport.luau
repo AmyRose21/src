@@ -1,63 +1,94 @@
-local v0 = {}
+--[[
+    SONIC.EXE · TELEPORT ("TRICKERY")  (client side)
 
-local RunService = game:GetService("RunService")
-local Players = game:GetService("Players")
+    Pressing the teleport key starts a local wind-up: the slot shows "TRICKERY", the
+    EXE's walking / running speed attributes are lowered, a preparation sound plays on
+    the root part and the server is told with FireServer("teleport") (it does the actual
+    teleport). After TRICKERY_WINDUP seconds everything is restored locally. The ability
+    cannot be used while invisible.
 
-v0.setTeleport = function(v1, v2, v3, _, _, v6, v7, v8, v9, v10, v11, v12, _, v14, v15, _, v17, v18, v19)
+    setTeleport(...) arguments (verified at runtime, not from the old dictionary):
+      character            Model         local player's character
+      torso                Part          bodyParts.torso.torso (not used here)
+      humanoid             Humanoid      character.Humanoid
+      humanoidRootPart     Part          character.HumanoidRootPart (not used here)
+      userInputService     UserInputService (not used here)
+      collectionService    CollectionService (not used here)
+      contextActionService ContextActionService (not used here)
+      stats                Folder        PlayerGui.stats (walkingSpeed / runningSpeed attributes)
+      cooldowns            Folder        displayPlayers.<player>.cooldowns (local cooldown values)
+      animations           table         ability animation tracks (not used here)
+      slots                table         { teleport = { regularSlot, mobileSlot }, ... }
+      abilitiesRemote      RemoteEvent   remotes.abilities (FireServer "teleport")
+      abilitiesScript      ModuleScript  the abilities module itself (not used here)
+      dataStorage          module        client dataStorage (not used here)
+      shortcuts            module        abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+      secondaryHud         Folder        hud.secondaryHud (not used here)
+      localStorage         Folder        PlayerGui.localStorage (not used here)
+      playerGui            PlayerGui     (not used here)
+      attackModule         module        sonicexe/attack (not used here)
+]]
+local teleport = {}
+
+-- service lookups kept from the original; nothing in this module reads them any more
+local _runService = game:GetService("RunService")
+local _players = game:GetService("Players")
+
+function teleport.setTeleport(character, torso, humanoid, humanoidRootPart, userInputService, collectionService, contextActionService, stats, cooldowns, animations, slots, abilitiesRemote, abilitiesScript, dataStorage, shortcuts, secondaryHud, localStorage, playerGui, attackModule)
 	local isTrickeryActive = false
-	local TRICKERY_WINDUP = 1.8 
+	local TRICKERY_WINDUP = 1.8
 
-	v0.teleport = function(inputState)
+	function teleport.teleport(inputState)
 		if inputState == Enum.UserInputState.Begin then
-			-- [NUEVO] Evitar uso durante la invisibilidad
-			if v1:HasTag("invisible") then return end
-			
-			if v15.checkForCooldowns(v9, "sonicExeTeleportCooldown") == false and not isTrickeryActive then
-				v0.callTeleport()
+			-- never while invisible
+			if character:HasTag("invisible") then return end
+
+			if shortcuts.checkForCooldowns(cooldowns, "sonicExeTeleportCooldown") == false and not isTrickeryActive then
+				teleport.callTeleport()
 			end
 		end
 	end
 
-	v0.callTeleport = function()
+	function teleport.callTeleport()
 		isTrickeryActive = true
-		v15.secureLocalCooldowns(v9, "sonicExeTeleportCooldown")
-		v11.teleport[1]:SetAttribute("active", true)
-		v11.teleport[1].abilityText.Text = "TRICKERY"
-		
-		-- Avisar al servidor
-		v12:FireServer("teleport")
-		
-		-- Ralentizar al EXE mientras se prepara el TP
-		v8:SetAttribute("walkingSpeed", 6)
-		v8:SetAttribute("runningSpeed", 8)
-		
-		-- Sonido de preparación local (el nuevo que pasaste)
-		local hrp = v1:FindFirstChild("HumanoidRootPart") or v1.PrimaryPart
+		shortcuts.secureLocalCooldowns(cooldowns, "sonicExeTeleportCooldown")
+		slots.teleport[1]:SetAttribute("active", true)
+		slots.teleport[1].abilityText.Text = "TRICKERY"
+
+		-- tell the server
+		abilitiesRemote:FireServer("teleport")
+
+		-- slow the EXE down while the teleport is prepared
+		stats:SetAttribute("walkingSpeed", 6)
+		stats:SetAttribute("runningSpeed", 8)
+
+		-- local preparation sound on the root part
+		local hrp = character:FindFirstChild("HumanoidRootPart") or character.PrimaryPart
 		if hrp then
 			local prepSound = Instance.new("Sound")
-			prepSound.SoundId = "rbxassetid://88631266198268" -- [SONIDO ACTUALIZADO]
+			prepSound.SoundId = "rbxassetid://88631266198268"
 			prepSound.Volume = 3
-			prepSound.Parent = hrp 
+			prepSound.Parent = hrp
 			prepSound:Play()
 			game:GetService("Debris"):AddItem(prepSound, TRICKERY_WINDUP)
 		end
 
-		-- Restaurar todo cuando termine el efecto
+		-- restore everything once the wind-up is over
 		task.delay(TRICKERY_WINDUP, function()
 			isTrickeryActive = false
-			
-			-- Restaurar velocidad normal de Sonic.exe
-			v8:SetAttribute("walkingSpeed", 16)
-			v8:SetAttribute("runningSpeed", 45)
-			
-			v11.teleport[1]:SetAttribute("active", false)
-			v11.teleport[1].abilityText.Text = ""
+
+			-- Sonic.exe's normal speeds
+			stats:SetAttribute("walkingSpeed", 16)
+			stats:SetAttribute("runningSpeed", 45)
+
+			slots.teleport[1]:SetAttribute("active", false)
+			slots.teleport[1].abilityText.Text = ""
 		end)
 	end
 
-	v3.Died:Connect(function()
+	humanoid.Died:Connect(function()
 		isTrickeryActive = false
 	end)
 end
 
-return v0
+return teleport

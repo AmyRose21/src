@@ -1,78 +1,102 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: SONIC.EXE
-    
-    v0  : ModuleTable
-    v1  : Character (Model)
-    v2  : HumanoidRootPart
-    v3  : Humanoid
-    v5  : GUI/HUD
-    v6  : RunService
-    v7  : CooldownsModule
-    v8  : DataStorage (Animaciones)
-    v9  : AbilityRemote (FireServer)
-    v11 : ShortcutsModule
-    v12 : SoundEffects
-    v13 : Player
-    v14 : Stats (Atributos)
-    v15 : Torso (Folder/Model)
-    v16 : UserInputService
-    v17 : Arm1/Hitbox
-    v25 : DisplayPlayers (Folder)
-    v27 : CollectionService
+    SONIC.EXE · KIT WIRING  (client side)
+
+    Runs once when the local player morphs into Sonic.exe: abilityBasics/init.luau
+    calls setSonicExeVariables with the framework objects. This module builds the
+    tables every EXE ability shares (HUD slots, animations, cooldown list), requires
+    the six ability modules, hands each one the objects it needs and finally
+    registers the cooldown icons through the shortcuts module.
+
+    setSonicExeVariables(...) arguments (verified at runtime, not from the old dictionary):
+      cameraModule          module        secondary.camera (only re-passed to spindash)
+      mobileButtons         module        client mobileButtons
+      screenEffects         module        clientReplication.screenEffects
+      enviromentModule      module        client enviroment
+      currentCamera         Camera        workspace.CurrentCamera (not used here)
+      abilitiesGui          ScreenGui     hud.abilities (parent of abilitiesScreen)
+      abilitiesScript       ModuleScript  the abilities module itself (script)
+      shortcuts             module        abilities/shortcuts
+      dataStorage           module        client dataStorage
+      hitRegRemote          RemoteEvent   remotes.hitReg (only re-passed to spindash)
+      actionsRemote         RemoteEvent   remotes.actions (not used here)
+      abilitiesRemote       RemoteEvent   remotes.abilities
+      hitboxes              table         { mainHitbox, secondaryHitbox } hitbox registry
+      character             Model         local player's character
+      humanoidRootPart      Part          character.HumanoidRootPart
+      humanoid              Humanoid      character.Humanoid
+      bodyParts             table         { arm1, arm2, leg1, leg2, head, torso }
+      torso                 Part          bodyParts.torso.torso
+      mouse                 Mouse         local player's mouse (not used here)
+      debris                Debris
+      userInputService      UserInputService
+      tweenService          TweenService
+      contextActionService  ContextActionService
+      collectionService     CollectionService
+      runService            RunService
+      displayPlayers        Folder        ReplicatedStorage.displayPlayers
+      animatorModule        module        client animator
+      stats                 Folder        PlayerGui.stats (attribute store)
+      secondaryHud          Folder        hud.secondaryHud
+      soundEffects          Folder        soundEffects.enviromentSoundEffects
+      mainSoundsCurrent     Folder        SoundService.mainSounds.current (current music / "muffled" group)
+      lighting              Lighting
+      localStorage          Folder        PlayerGui.localStorage
+      playerGui             PlayerGui
 ]]
+local sonicExe = {}
 
-local v0 = {}
+function sonicExe.setSonicExeVariables(cameraModule, mobileButtons, screenEffects, enviromentModule, currentCamera, abilitiesGui, abilitiesScript, shortcuts, dataStorage, hitRegRemote, actionsRemote, abilitiesRemote, hitboxes, character, humanoidRootPart, humanoid, bodyParts, torso, mouse, debris, userInputService, tweenService, contextActionService, collectionService, runService, displayPlayers, animatorModule, stats, secondaryHud, soundEffects, mainSoundsCurrent, lighting, localStorage, playerGui)
+	local abilitiesScreen = abilitiesGui.abilitiesScreen
+	local regular = abilitiesScreen.regular
+	local mobile = abilitiesScreen.mobile
 
-v0.setSonicExeVariables = function(v0, v1, v2, v3, _, v5, v6, v7, v8, v9, _, v11, v12, v13, v14, v15, v16, v17, _, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33)
-    local l_abilitiesScreen_0 = v5.abilitiesScreen
-    local l_regular_0 = l_abilitiesScreen_0.regular
-    local l_mobile_0 = l_abilitiesScreen_0.mobile
+	-- one entry per ability: [1] = PC slot, [2] = mobile slot
+	local slots = {
+		attack = { regular:WaitForChild("attack"), mobile:WaitForChild("attack") },
+		invisibility = { regular:WaitForChild("invisibility"), mobile:WaitForChild("invisibility") },
+		chargeChoke = { regular:WaitForChild("chargeChoke"), mobile:WaitForChild("chargeChoke") },
+		decoy = { regular:WaitForChild("decoy"), mobile:WaitForChild("decoy") },
+		teleport = { regular:WaitForChild("teleport"), mobile:WaitForChild("teleport") },
+		spindash = { regular:WaitForChild("spindash"), mobile:WaitForChild("spindash") }
+	}
 
-    local v37 = {
-        attack = { l_regular_0:WaitForChild("attack"), l_mobile_0:WaitForChild("attack") },
-        invisibility = { l_regular_0:WaitForChild("invisibility"), l_mobile_0:WaitForChild("invisibility") },
-        chargeChoke = { l_regular_0:WaitForChild("chargeChoke"), l_mobile_0:WaitForChild("chargeChoke") },
-        decoy = { l_regular_0:WaitForChild("decoy"), l_mobile_0:WaitForChild("decoy") },
-        teleport = { l_regular_0:WaitForChild("teleport"), l_mobile_0:WaitForChild("teleport") },
-        spindash = { l_regular_0:WaitForChild("spindash"), l_mobile_0:WaitForChild("spindash") }
-    }
+	-- the abilities that play an animation (invisibility and decoy have none)
+	local animations = {
+		attack = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "sonicExeAttack")),
+		chargeChoke = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "sonicExeChargeChoke")),
+		teleport = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "sonicExeTeleport")),
+		spindash = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "sonicExeSpindash"))
+	}
 
-    local v38 = {
-        attack = v8.createAnimation(v8.requestAsset("abilityAnimations", "sonicExeAttack")),
-        chargeChoke = v8.createAnimation(v8.requestAsset("abilityAnimations", "sonicExeChargeChoke")),
-        teleport = v8.createAnimation(v8.requestAsset("abilityAnimations", "sonicExeTeleport")),
-        spindash = v8.createAnimation(v8.requestAsset("abilityAnimations", "sonicExeSpindash"))
-    }
+	-- ability slot name, cooldown value name: read by shortcuts.setAbilityCooldowns
+	local cooldownList = {
+		{ "attack", "sonicExeAttackCooldown" },
+		{ "invisibility", "sonicExeInvisibilityCooldown" },
+		{ "chargeChoke", "sonicExeChargeChokeCooldown" },
+		{ "decoy", "sonicExeDecoyCooldown" },
+		{ "teleport", "sonicExeTeleportCooldown" },
+		{ "spindash", "sonicExeSpindashCooldown" }
+	}
 
-    local v39 = {
-        { "attack", "sonicExeAttackCooldown" },
-        { "invisibility", "sonicExeInvisibilityCooldown" },
-        { "chargeChoke", "sonicExeChargeChokeCooldown" },
-        { "decoy", "sonicExeDecoyCooldown" },
-        { "teleport", "sonicExeTeleportCooldown" },
-        { "spindash", "sonicExeSpindashCooldown" }
-    }
+	local displayFolder = displayPlayers:WaitForChild(character.Name)
+	local cooldowns = displayFolder:WaitForChild("cooldowns")
 
-    local v40 = v25:WaitForChild(v13.Name)
-    local l_cooldowns_0 = v40:WaitForChild("cooldowns")
+	local attackModule = require(script.attack)
+	local chargeChokeModule = require(script.chargeChoke)
+	local invisibilityModule = require(script.invisibility)
+	local decoyModule = require(script.decoy)
+	local teleportModule = require(script.teleport)
+	local spindashModule = require(script.spindash)
 
-    local v42 = require(script.attack)
-    local v43 = require(script.chargeChoke)
-    local v44 = require(script.invisibility)
-    local v45 = require(script.decoy)
-    local v46 = require(script.teleport)
-    local v47 = require(script.spindash)
+	attackModule.setAttack(torso, character, humanoid, humanoidRootPart, collectionService, runService, stats, cooldowns, abilitiesRemote, slots, animations, hitboxes, shortcuts, animatorModule, bodyParts)
+	chargeChokeModule.setChargeChoke(character, collectionService, cooldowns, abilitiesRemote, slots, animations, shortcuts)
+	invisibilityModule.setInvisibility(character, humanoidRootPart, tweenService, collectionService, cooldowns, displayFolder, abilitiesRemote, slots, screenEffects, enviromentModule, mainSoundsCurrent, soundEffects, shortcuts, lighting)
+	decoyModule.setDecoy(character, collectionService, cooldowns, abilitiesRemote, slots, shortcuts)
+	teleportModule.setTeleport(character, torso, humanoid, humanoidRootPart, userInputService, collectionService, contextActionService, stats, cooldowns, animations, slots, abilitiesRemote, abilitiesScript, dataStorage, shortcuts, secondaryHud, localStorage, playerGui, attackModule)
+	spindashModule.setSpindash(character, humanoid, humanoidRootPart, bodyParts, dataStorage, mobileButtons, debris, animations, slots, tweenService, userInputService, runService, contextActionService, collectionService, stats, cameraModule, shortcuts, screenEffects, cooldowns, abilitiesRemote, hitRegRemote, secondaryHud)
 
-    v42.setAttack(v17, v13, v15, v14, v23, v24, v27, l_cooldowns_0, v11, v37, v38, v12, v7, v26, v16)
-    v43.setChargeChoke(v13, v23, l_cooldowns_0, v11, v37, v38, v7)
-    v44.setInvisibility(v13, v14, v21, v23, l_cooldowns_0, v40, v11, v37, v2, v3, v30, v29, v7, v31)
-    v45.setDecoy(v13, v23, l_cooldowns_0, v11, v37, v7)
-    v46.setTeleport(v13, v17, v15, v14, v20, v23, v22, v27, l_cooldowns_0, v38, v37, v11, v6, v8, v7, v28, v32, v33, v42)
-    v47.setSpindash(v13, v15, v14, v16, v8, v1, v19, v38, v37, v21, v20, v24, v22, v23, v27, v0, v7, v2, l_cooldowns_0, v11, v9, v28)
-    
-    v7.setAbilityCooldowns(v40, l_cooldowns_0, v37, v39, script, nil)
+	-- the cooldown icons on the slots count down from the values in the cooldowns folder
+	shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script, nil)
 end
 
-return v0
+return sonicExe

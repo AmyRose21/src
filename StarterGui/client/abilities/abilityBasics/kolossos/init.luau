@@ -1,110 +1,137 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
-
 --[[
-    📖 DICCIONARIO NIVEL 3: KOLOSSOS
-    
-    v1  : Player
-    v2  : Character (Model)
-    v4  : GUI/HUD
-    v5  : CooldownsModule
-    v6  : DataStorage
-    v7  : UserInputService
-    v9  : AbilityRemote (FireServer)
-    v11 : ShortcutsModule
-    v12 : Stats (Atributos)
-    v13 : Torso/Root
-    v15 : Arm1/Hitbox
-    v23 : DisplayPlayers
-    v25 : Arm2/Hitbox
-    v29 : CollectionService
-]]
+    KOLOSSOS · KIT WIRING  (client side)
 
+    Builds the kolossos ability slots, animation tracks and cooldown list, hands them to
+    the six ability modules (attack, laugh, grab, charge, block, indicator) and finally
+    registers the cooldown icons. Runs once when abilityBasics/init.luau routes the
+    "kolossos" character here through setAbilities.
+
+    setKolossosVariables(...) arguments (verified at runtime, not from the old dictionary):
+      mobileButtons        module       mobileButtons module (not used here)
+      screenEffects         module       clientReplication.screenEffects (createImage / shakeScreen)
+      enviroment           module       enviroment module (not used here)
+      camera               Camera       workspace.CurrentCamera (not used here)
+      abilitiesGui         ScreenGui    hud.abilities (.abilitiesScreen.regular / .mobile hold the slots)
+      shortcuts            module       abilities/shortcuts (setAbilityCooldowns)
+      dataStorage          module       dataStorage (createAnimation / requestAsset)
+      hitRegRemote         RemoteEvent  remotes.hitReg (not used here)
+      actionsRemote        RemoteEvent  remotes.actions (not used here)
+      abilitiesRemote      RemoteEvent  remotes.abilities (FireServer)
+      hitboxes             table        { mainHitbox, secondaryHitbox } (syncHitboxes bookkeeping)
+      character            Model        the local player's character
+      rootPart             Part         HumanoidRootPart
+      humanoid             Humanoid     the character's Humanoid
+      body                 table        { arm1, arm2, head, leg1, leg2, torso } body folders
+      torso                Part         body.torso.torso
+      mouse                Mouse        the local mouse
+      debris               Debris       Debris service
+      userInputService     UserInputService
+      tweenService         TweenService
+      contextActionService ContextActionService
+      collectionService    CollectionService
+      runService           RunService
+      displayPlayers       Folder       ReplicatedStorage.displayPlayers
+      animator             module       animator module (jumping / landing animations)
+      stats                Folder       PlayerGui.stats (canMove / canJump ... attributes)
+      secondaryHud         Folder       hud.secondaryHud
+      soundEffects         Folder       PlayerGui.soundEffects
+      hud                  Folder       hud
+      lighting             Lighting
+      playerGui            PlayerGui
+      clientReplication    ModuleScript client.secondary.clientReplication (its shortcuts submodule)
+]]
 return {
-    setKolossosVariables = function(v0, v1, v2, _, v4, v5, v6, v7, _, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31) --[[ Line: 3 ]] --[[ Name: setKolossosVariables ]]
-        local l_abilitiesScreen_0 = v4.abilitiesScreen
-        local l_regular_0 = l_abilitiesScreen_0.regular
-        local l_mobile_0 = l_abilitiesScreen_0.mobile
-        local v35 = {
-            attack = {
-                l_regular_0:WaitForChild("attack"), 
-                l_mobile_0:WaitForChild("attack")
-            }, 
-            laugh = {
-                l_regular_0:WaitForChild("laugh"), 
-                l_mobile_0:WaitForChild("laugh")
-            }, 
-            grab = {
-                l_regular_0:WaitForChild("grab"), 
-                l_mobile_0:WaitForChild("grab")
-            }, 
-            charge = {
-                l_regular_0:WaitForChild("charge"), 
-                l_mobile_0:WaitForChild("charge")
-            }, 
-            block = {
-                l_regular_0:WaitForChild("block"), 
-                l_mobile_0:WaitForChild("block")
-            }, 
-            indicator = {
-                l_regular_0:WaitForChild("indicator"), 
-                l_mobile_0:WaitForChild("indicator")
-            }
-        }
-        local v36 = {
-            attack = v6.createAnimation(v6.requestAsset("abilityAnimations", "sonicExeAttack")), 
-            grab = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosGrab")), 
-            grabPunch = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosGrabPunch")), 
-            grabPunchEggman = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosEggmanGrabPunch")), 
-            grabbing = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosGrabbing")), 
-            grabbingEggman = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosEggmanGrabbing")), 
-            laugh = v6.createAnimation(v6.requestAsset("abilityAnimations", "sonicExeLaugh")), 
-            block = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosBlock")), 
-            blockUsed = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosBlockUsed")), 
-            charge = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosCharge")), 
-            chargeHit = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosChargeHit")), 
-            stop = v6.createAnimation(v6.requestAsset("abilityAnimations", "kolossosStop")), 
-            revertedGrapple = v6.createAnimation(81703098607107)
-        }
-        local v37 = {
-            {
-                "attack", 
-                "kolossosAttackCooldown"
-            }, 
-            {
-                "laugh", 
-                "kolossosLaughCooldown"
-            }, 
-            {
-                "grab", 
-                "kolossosGrabCooldown"
-            }, 
-            {
-                "charge", 
-                "kolossosChargeCooldown"
-            }, 
-            {
-                "block", 
-                "kolossosBlockCooldown"
-            }, 
-            {
-                "indicator", 
-                "kolossosIndicatorCooldown"
-            }
-        }
-        local v38 = v23:WaitForChild(v11.Name)
-        local l_cooldowns_0 = v38:WaitForChild("cooldowns")
-        local v40 = require(script.attack)
-        local v41 = require(script.laugh)
-        local v42 = require(script.grab)
-        local v43 = require(script.charge)
-        local v44 = require(script.block)
-        local v45 = require(script.indicator)
-        v40.setAttack(v15, v11, v13, v12, v21, v22, v25, l_cooldowns_0, v9, v35, v36, v10, v5, v24, v14)
-        v41.setLaugh(v11, v21, l_cooldowns_0, v9, v35, v36, v5)
-        v42.setGrab(v26, v15, v16, v11, v12, v13, v19, v22, v18, v20, v21, v35, v36, v25, l_cooldowns_0, v9, v7, v14, v5, v0, v10)
-        v43.setCharge(v11, v12, v25, l_cooldowns_0, v9, v35, v36, v17, v22, v21, v1, v5, v14, v7, v30, v31)
-        v44.setBlock(v11, v12, v5, v25, v38, l_cooldowns_0, v9, v35, v36, v21, v17)
-        v45.setIndicator(v11, v29, v19, v21, v35, v9, v1, v5, v2, l_cooldowns_0, v25, v27, v28, v26)
-        v5.setAbilityCooldowns(v38, l_cooldowns_0, v35, v37, script, nil)
-    end
+	setKolossosVariables = function(mobileButtons, screenEffects, enviroment, camera, abilitiesGui, shortcuts, dataStorage, hitRegRemote, actionsRemote, abilitiesRemote, hitboxes, character, rootPart, humanoid, body, torso, mouse, debris, userInputService, tweenService, contextActionService, collectionService, runService, displayPlayers, animator, stats, secondaryHud, soundEffects, hud, lighting, playerGui, clientReplication)
+		local abilitiesScreen = abilitiesGui.abilitiesScreen
+		local regular = abilitiesScreen.regular
+		local mobile = abilitiesScreen.mobile
+		-- ability slots: [1] = PC button, [2] = mobile button
+		local slots = {
+			attack = {
+				regular:WaitForChild("attack"),
+				mobile:WaitForChild("attack")
+			},
+			laugh = {
+				regular:WaitForChild("laugh"),
+				mobile:WaitForChild("laugh")
+			},
+			grab = {
+				regular:WaitForChild("grab"),
+				mobile:WaitForChild("grab")
+			},
+			charge = {
+				regular:WaitForChild("charge"),
+				mobile:WaitForChild("charge")
+			},
+			block = {
+				regular:WaitForChild("block"),
+				mobile:WaitForChild("block")
+			},
+			indicator = {
+				regular:WaitForChild("indicator"),
+				mobile:WaitForChild("indicator")
+			}
+		}
+		-- one animation track per ability (the grab punch has an Eggman variant)
+		local animations = {
+			attack = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "sonicExeAttack")),
+			grab = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosGrab")),
+			grabPunch = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosGrabPunch")),
+			grabPunchEggman = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosEggmanGrabPunch")),
+			grabbing = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosGrabbing")),
+			grabbingEggman = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosEggmanGrabbing")),
+			laugh = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "sonicExeLaugh")),
+			block = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosBlock")),
+			blockUsed = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosBlockUsed")),
+			charge = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosCharge")),
+			chargeHit = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosChargeHit")),
+			stop = dataStorage.createAnimation(dataStorage.requestAsset("abilityAnimations", "kolossosStop")),
+			revertedGrapple = dataStorage.createAnimation(81703098607107)
+		}
+		-- slot name + cooldown value that drives its icon countdown
+		local cooldownList = {
+			{
+				"attack",
+				"kolossosAttackCooldown"
+			},
+			{
+				"laugh",
+				"kolossosLaughCooldown"
+			},
+			{
+				"grab",
+				"kolossosGrabCooldown"
+			},
+			{
+				"charge",
+				"kolossosChargeCooldown"
+			},
+			{
+				"block",
+				"kolossosBlockCooldown"
+			},
+			{
+				"indicator",
+				"kolossosIndicatorCooldown"
+			}
+		}
+		-- the scoreboard folder of the local player holds the live cooldown values
+		local playerFolder = displayPlayers:WaitForChild(character.Name)
+		local cooldowns = playerFolder:WaitForChild("cooldowns")
+
+		local attack = require(script.attack)
+		local laugh = require(script.laugh)
+		local grab = require(script.grab)
+		local charge = require(script.charge)
+		local block = require(script.block)
+		local indicator = require(script.indicator)
+
+		attack.setAttack(torso, character, humanoid, rootPart, collectionService, runService, stats, cooldowns, abilitiesRemote, slots, animations, hitboxes, shortcuts, animator, body)
+		laugh.setLaugh(character, collectionService, cooldowns, abilitiesRemote, slots, animations, shortcuts)
+		grab.setGrab(secondaryHud, torso, mouse, character, rootPart, humanoid, tweenService, runService, userInputService, contextActionService, collectionService, slots, animations, stats, cooldowns, abilitiesRemote, hitRegRemote, body, shortcuts, mobileButtons, hitboxes)
+		charge.setCharge(character, rootPart, stats, cooldowns, abilitiesRemote, slots, animations, debris, runService, collectionService, screenEffects, shortcuts, body, hitRegRemote, playerGui, clientReplication)
+		block.setBlock(character, rootPart, shortcuts, stats, playerFolder, cooldowns, abilitiesRemote, slots, animations, collectionService, debris)
+		indicator.setIndicator(character, lighting, tweenService, collectionService, slots, abilitiesRemote, screenEffects, shortcuts, enviroment, cooldowns, stats, soundEffects, hud, secondaryHud)
+		shortcuts.setAbilityCooldowns(playerFolder, cooldowns, slots, cooldownList, script, nil)
+	end
 }

@@ -1,4 +1,49 @@
-local v0 = {}
+--!nocheck
+--[[
+    AMY ROSE · HAMMER THROW  (client side)
+
+    Amy's hammer throw plus the whole "hammer lost / picked up" HUD flow. Pressing the slot on
+    the ground starts the throw: regular Amy plays the throw loop and the mouse, a tap or the
+    gamepad button releases the hammer along a ray ("throwHammer" with the hit position or the
+    ray direction); Spectr Amy freezes the throw animation at its "freeze" marker and aims.
+    While the hammer is gone the server sends "clearAbilities" and this module rebuilds the HUD
+    without the hammer moves (roll, boost and the custom loadout slots); "resetAbilities" puts
+    the full kit back. Picking the hammer up is bound to F / ButtonX ("pickUpHammer") while a
+    "<player>'s projectile" exists.
+
+    NAMING NOTE: the module table keeps its decompiled name v0, and so do v42, v45, v50, v60,
+    v69 and v77 below. They are the last parameter of their function or an identifier argument
+    of a protocol call, which the equivalence check compares by name.
+
+    setHammerThrow(...) arguments (verified at runtime):
+      camera               Camera       workspace.CurrentCamera (not used)
+      mouse                Mouse        LocalPlayer.Mouse (Button1Down, UnitRay)
+      abilitiesModule      ModuleScript the abilities module (createAbility / setupAbilitySlot / cloudData)
+      abilitiesGui         ScreenGui    hud.abilities (abilitiesScreen.regular / .mobile are cleared and rebuilt)
+      character            Model        the local player's character (its Name builds the projectile tag)
+      hrp                  Part         HumanoidRootPart (distance to the dropped hammer)
+      humanoid             Humanoid     (Died)
+      torsoPart            Part         character.torso.torso (not used)
+      runService           RunService   Stepped (pick-up range check)
+      contextActionService ContextActionService ("throw" / "pickUpHammer" binds)
+      collectionService    CollectionService ("<player>'s projectile" tag)
+      userInputService     UserInputService (TouchTapInWorld)
+      stats                Folder       PlayerGui.stats (currentActiveDevice, canRun / canJump, isDead)
+      displayFolder        Folder       displayPlayers.<player>
+      cooldowns            Folder       displayPlayers.<player>.cooldowns ("amyHammerThrowCooldown")
+      cameraModule         table        secondary/camera module (shift lock / look at mouse)
+      mobileButtons        table        mobileButtons module (createMobileButton)
+      shortcuts            table        abilities/shortcuts (cooldowns, verifyTap, disconnectStuff, setAbilityCooldowns)
+      abilitiesRemote      RemoteEvent  remotes.abilities (FireServer "hammerThrow" / "throwHammer" / "cancelHammerThrow" / "pickUpHammer")
+      cooldownList         table        { { "hammerAttack", "amyHammerAttackCooldown" }, ... }
+      slots                table        { hammerThrow = { regularSlot, mobileSlot }, ... } (refreshed through updateAbilityTable)
+      animations           table        animation tracks (hammerThrow, hammerThrowLoop)
+      secondaryHud         Folder       hud.secondaryHud (actionText / hintText)
+      currentMap           Folder       hud.currentMap (never read: re-resolved from workspace.game.currentMap below)
+      (unused)             Folder       localStorage.particlesStorage (never read: replaced by a fresh require of secondary.crosshair)
+      (unused)             table        crosshair module (never read: replaced by a fresh require of dataStorage)
+]]
+local v0 = {} -- the functions and the Spectr freeze connections are attached below
 local amyBoostModule = require(script.Parent:WaitForChild("amyBoost"))
 local function debugLog(msg)
 	warn("[HAMMER THROW DEBUG]: " .. tostring(msg))
@@ -6,158 +51,163 @@ end
 
 local isAimingThrow = false
 
-v0.updateAbilityTable = function(newTable)
+function v0.updateAbilityTable(newTable)
 end
 
-v0.setHammerThrow = function(v1, v2, v3, v4, v5, v6, v7, _, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26)
+function v0.setHammerThrow(_, mouse, abilitiesModule, abilitiesGui, character, hrp, humanoid, _, runService, contextActionService, collectionService, userInputService, stats, displayFolder, cooldowns, cameraModule, mobileButtons, shortcuts, abilitiesRemote, cooldownList, slots, animations, secondaryHud, _, _, _)
 	local clientFolder = game:GetService("Players").LocalPlayer.PlayerGui:WaitForChild("client")
-	v26 = require(clientFolder:WaitForChild("dataStorage"))
-	v25 = require(clientFolder:WaitForChild("secondary"):WaitForChild("crosshair"))
-	v24 = workspace:WaitForChild("game"):WaitForChild("currentMap")
-	local l_abilitiesScreen_0 = v4:WaitForChild("abilitiesScreen")
-	local v28 = v17.createMobileButton("switchThrow", "tailsCannonSwitch", "button4", false, nil, true)
-	local l_Image_0 = v21.hammerThrow[1].bind.Image
-	local l_actionText_0 = v23:WaitForChild("actionText")
-	local l_hintText_0 = v23:WaitForChild("hintText")
-	local v32 = nil
-	local v33 = nil
-	local v34 = nil
-	local v35 = nil
-	local v36 = nil
-	local v37 = nil
-	local v38 = nil
+	-- the last three parameters are never read: the kit resolves the modules and the map itself
+	local dataStorage = require(clientFolder:WaitForChild("dataStorage"))
+	local crosshair = require(clientFolder:WaitForChild("secondary"):WaitForChild("crosshair"))
+	local currentMap = workspace:WaitForChild("game"):WaitForChild("currentMap")
+	local abilitiesScreen = abilitiesGui:WaitForChild("abilitiesScreen")
+	local switchButton = mobileButtons.createMobileButton("switchThrow", "tailsCannonSwitch", "button4", false, nil, true)
+	local defaultBindImage = slots.hammerThrow[1].bind.Image
+	local actionText = secondaryHud:WaitForChild("actionText")
+	local hintText = secondaryHud:WaitForChild("hintText")
+	local switchButtonConnection = nil
+	local throwInputConnection = nil
 
-	-- [FIX ALMA] Variables para guardar la referencia del botón de recoger y su función
+	-- the pick-up button and its handler are kept so the key can be bound again after a revive
 	local pickUpHammerBtn = nil
 	local pickUpHammerFunc = nil
 
-	v0.updateAbilityTable = function(newTable)
-		v21 = newTable
+	-- hammerThrow (init) calls this with the rebuilt slot table
+	function v0.updateAbilityTable(newTable)
+		slots = newTable
 	end
 
-	local function v41()
-		for _, v40 in pairs(v11:GetTagged(v5.Name .. "'s projectile")) do
-			if v40:FindFirstChildOfClass("Highlight") then
-				v40:FindFirstChildOfClass("Highlight"):Destroy()
+	-- removes the purple highlight from every live hammer projectile
+	local function removeProjectileHighlights()
+		for _, projectile in pairs(collectionService:GetTagged(character.Name .. "'s projectile")) do
+			if projectile:FindFirstChildOfClass("Highlight") then
+				projectile:FindFirstChildOfClass("Highlight"):Destroy()
 			end
 		end
 	end
 
+	-- shows or hides everything the aiming state needs (binds, hints, camera locks)
 	local function handleAimingUI(isActive)
 		if isActive then
-			v21.hammerThrow[1]:SetAttribute("active", true)
-			v13:SetAttribute("enableHeadRotation", false)
-			v13:SetAttribute("canRun", false)
-			v13:SetAttribute("canJump", false)
+			slots.hammerThrow[1]:SetAttribute("active", true)
+			stats:SetAttribute("enableHeadRotation", false)
+			stats:SetAttribute("canRun", false)
+			stats:SetAttribute("canJump", false)
 			task.delay(0.5, function()
 				local isAmySpectr = (game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:HasTag("amyspectr")) or false
-				local stillPlaying = isAmySpectr and isAimingThrow or v22.hammerThrowLoop.IsPlaying
+				-- Spectr aims until cancelled, everyone else aims while the loop plays
+				local stillPlaying = isAmySpectr and isAimingThrow or animations.hammerThrowLoop.IsPlaying
 				if stillPlaying then
-					if v21.hammerThrow[2] then
-						v21.hammerThrow[2].button.message.Text = "CANCEL"
+					if slots.hammerThrow[2] then
+						slots.hammerThrow[2].button.message.Text = "CANCEL"
 					end
-					if v13:GetAttribute("currentActiveDevice") == "computer" then
-						v21.hammerThrow[1].bind.Image = "rbxassetid://" .. v26.requestAsset("bindIcons", "click")
-					elseif v13:GetAttribute("currentActiveDevice") == "xbox" then
-						v21.hammerThrow[1].bind.Image = "rbxassetid://" .. v26.requestAsset("bindIcons", "ButtonRT")
-					elseif v13:GetAttribute("currentActiveDevice") == "playstation" then
-						v21.hammerThrow[1].bind.Image = "rbxassetid://" .. v26.requestAsset("bindIcons", "ButtonR2")
+					if stats:GetAttribute("currentActiveDevice") == "computer" then
+						slots.hammerThrow[1].bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "click")
+					elseif stats:GetAttribute("currentActiveDevice") == "xbox" then
+						slots.hammerThrow[1].bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonRT")
+					elseif stats:GetAttribute("currentActiveDevice") == "playstation" then
+						slots.hammerThrow[1].bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonR2")
 					end
 
-					if v28.Parent == nil then
-						v28 = v17.createMobileButton("switchThrow", "tailsCannonSwitch", "button4", false, nil, true)
+					-- the mobile switch button is recreated when it was removed
+					if switchButton.Parent == nil then
+						switchButton = mobileButtons.createMobileButton("switchThrow", "tailsCannonSwitch", "button4", false, nil, true)
 					end
-					v28.button.message.Text = "SWITCH"
+					switchButton.button.message.Text = "SWITCH"
 
-					if v33 then v33:Disconnect() end
-					v33 = v28.button.MouseButton1Click:Connect(function()
-						if v23.Parent:FindFirstChild("crosshair") == nil then
-							v25.createCrosshair("hammerThrowCrosshair")
-							l_hintText_0.Text = "TAP TO SHOOT (AT CROSSHAIR)"
+					-- the switch toggles between throwing straight ahead and throwing at the crosshair
+					if switchButtonConnection then switchButtonConnection:Disconnect() end
+					switchButtonConnection = switchButton.button.MouseButton1Click:Connect(function()
+						if secondaryHud.Parent:FindFirstChild("crosshair") == nil then
+							crosshair.createCrosshair("hammerThrowCrosshair")
+							hintText.Text = "TAP TO SHOOT (AT CROSSHAIR)"
 						else
-							v25.destroyAllCrosshairs()
-							l_hintText_0.Text = "TAP TO SHOOT"
+							crosshair.destroyAllCrosshairs()
+							hintText.Text = "TAP TO SHOOT"
 						end
 					end)
 
-					if v13:GetAttribute("currentActiveDevice") == "computer" then
-						l_actionText_0.Visible = true
-						l_actionText_0.bind.Image = "rbxassetid://" .. v26.requestAsset("bindIcons", "Q")
-					elseif v13:GetAttribute("currentActiveDevice") == "xbox" or v13:GetAttribute("currentActiveDevice") == "playstation" then
-						l_actionText_0.Visible = true
-						if v13:GetAttribute("currentActiveDevice") == "xbox" then
-							l_actionText_0.bind.Image = "rbxassetid://" .. v26.requestAsset("bindIcons", "ButtonB")
-						elseif v13:GetAttribute("currentActiveDevice") == "playstation" then
-							l_actionText_0.bind.Image = "rbxassetid://" .. v26.requestAsset("bindIcons", "ButtonCircle")
+					if stats:GetAttribute("currentActiveDevice") == "computer" then
+						actionText.Visible = true
+						actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "Q")
+					elseif stats:GetAttribute("currentActiveDevice") == "xbox" or stats:GetAttribute("currentActiveDevice") == "playstation" then
+						actionText.Visible = true
+						if stats:GetAttribute("currentActiveDevice") == "xbox" then
+							actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonB")
+						elseif stats:GetAttribute("currentActiveDevice") == "playstation" then
+							actionText.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonCircle")
 						end
-					elseif v13:GetAttribute("currentActiveDevice") == "mobile" then
-						l_hintText_0.Visible = true
-						v28.Visible = true
-						if v23.Parent:FindFirstChild("crosshair") == nil then
-							l_hintText_0.Text = "TAP TO THROW HAMMER"
+					elseif stats:GetAttribute("currentActiveDevice") == "mobile" then
+						hintText.Visible = true
+						switchButton.Visible = true
+						if secondaryHud.Parent:FindFirstChild("crosshair") == nil then
+							hintText.Text = "TAP TO THROW HAMMER"
 						else
-							l_hintText_0.Text = "TAP TO THROW HAMMER (AT CROSSHAIR)"
+							hintText.Text = "TAP TO THROW HAMMER (AT CROSSHAIR)"
 						end
 					end
 
-					if v13:GetAttribute("currentActiveDevice") == "mobile" then
-						v16.activateShiftLock()
-					elseif v13:GetAttribute("currentActiveDevice") == "xbox" or v13:GetAttribute("currentActiveDevice") == "playstation" then
-						v16.activateShiftLock()
-					elseif v13:GetAttribute("currentActiveDevice") == "computer" then
-						v16.activateLookAtMouse()
+					if stats:GetAttribute("currentActiveDevice") == "mobile" then
+						cameraModule.activateShiftLock()
+					elseif stats:GetAttribute("currentActiveDevice") == "xbox" or stats:GetAttribute("currentActiveDevice") == "playstation" then
+						cameraModule.activateShiftLock()
+					elseif stats:GetAttribute("currentActiveDevice") == "computer" then
+						cameraModule.activateLookAtMouse()
 					end
 
-					if v13:GetAttribute("currentActiveDevice") == "computer" then
-						if v35 then v35:Disconnect() end
-						v35 = v2.Button1Down:Connect(function()
+					-- the release input: mouse, R2 or a tap on the screen
+					if stats:GetAttribute("currentActiveDevice") == "computer" then
+						if throwInputConnection then throwInputConnection:Disconnect() end
+						throwInputConnection = mouse.Button1Down:Connect(function()
 							v0.throwBind("throw", Enum.UserInputState.Begin)
 						end)
-					elseif v13:GetAttribute("currentActiveDevice") == "xbox" or v13:GetAttribute("currentActiveDevice") == "playstation" then
-						v10:BindActionAtPriority("throw", v0.throwBind, false, 2002, Enum.KeyCode.ButtonR2)
-					elseif v13:GetAttribute("currentActiveDevice") == "mobile" then
-						if v35 then v35:Disconnect() end
-						v35 = v12.TouchTapInWorld:Connect(function(v59, v60)
-							if v18.verifyTap(v59, v60) ~= nil then
-								v0.throwBind("throw", Enum.UserInputState.Begin, v59)
+					elseif stats:GetAttribute("currentActiveDevice") == "xbox" or stats:GetAttribute("currentActiveDevice") == "playstation" then
+						contextActionService:BindActionAtPriority("throw", v0.throwBind, false, 2002, Enum.KeyCode.ButtonR2)
+					elseif stats:GetAttribute("currentActiveDevice") == "mobile" then
+						if throwInputConnection then throwInputConnection:Disconnect() end
+						throwInputConnection = userInputService.TouchTapInWorld:Connect(function(tapPosition, v60)
+							if shortcuts.verifyTap(tapPosition, v60) ~= nil then
+								v0.throwBind("throw", Enum.UserInputState.Begin, tapPosition)
 							end
 						end)
 					end
 				end
 			end)
 		else
-			-- REVIERTE RESTRICCIONES Y OCULTA UI --
-			if v21.hammerThrow[1] then v21.hammerThrow[1]:SetAttribute("active", false) end
-			if v13 then v13:SetAttribute("enableHeadRotation", true) end
-			if v21.hammerThrow[2] then v21.hammerThrow[2].button.message.Text = "" end
-			if l_actionText_0 then l_actionText_0.Visible = false end
-			if l_hintText_0 then l_hintText_0.Visible = false end
-			if v28 then v28.Visible = false end
-			if v16 then 
-				v16.deactivateLookAtMouse()
-				v16.deactivateShiftLock()
+			-- gives the movement back and hides the UI
+			if slots.hammerThrow[1] then slots.hammerThrow[1]:SetAttribute("active", false) end
+			if stats then stats:SetAttribute("enableHeadRotation", true) end
+			if slots.hammerThrow[2] then slots.hammerThrow[2].button.message.Text = "" end
+			if actionText then actionText.Visible = false end
+			if hintText then hintText.Visible = false end
+			if switchButton then switchButton.Visible = false end
+			if cameraModule then
+				cameraModule.deactivateLookAtMouse()
+				cameraModule.deactivateShiftLock()
 			end
-			v18.disconnectStuff({
-				v35, v33
+			shortcuts.disconnectStuff({
+				throwInputConnection,
+				switchButtonConnection
 			})
-			v35 = nil
-			v33 = nil
-			if v13 then
-				v13:SetAttribute("canRun", true)
-				v13:SetAttribute("canJump", true)
+			throwInputConnection = nil
+			switchButtonConnection = nil
+			if stats then
+				stats:SetAttribute("canRun", true)
+				stats:SetAttribute("canJump", true)
 			end
 		end
 	end
 
-	v0.hammerThrow = function(v42)
-		if v42 == Enum.UserInputState.Begin and v21.hammerAttack[1]:GetAttribute("active") == false and v21.hammerSpin[1]:GetAttribute("active") == false then
+	function v0.hammerThrow(v42) -- v42 = UserInputState of the bound action
+		if v42 == Enum.UserInputState.Begin and slots.hammerAttack[1]:GetAttribute("active") == false and slots.hammerSpin[1]:GetAttribute("active") == false then
 			local isAmySpectr = (game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:HasTag("amyspectr")) or false
-			local isPlaying = isAmySpectr and isAimingThrow or v22.hammerThrowLoop.IsPlaying
+			local isPlaying = isAmySpectr and isAimingThrow or animations.hammerThrowLoop.IsPlaying
 
-			if v7.FloorMaterial ~= Enum.Material.Air and not isPlaying and v18.checkForCooldowns(v15, "amyHammerThrowCooldown") == false then
+			-- on the ground: start the throw; while already aiming or spinning: cancel it
+			if humanoid.FloorMaterial ~= Enum.Material.Air and not isPlaying and shortcuts.checkForCooldowns(cooldowns, "amyHammerThrowCooldown") == false then
 				v0.callHammerThrow()
-				v18.secureLocalCooldowns(v15, "amyHammerThrowCooldown")
-				v19:FireServer("hammerThrow")
+				shortcuts.secureLocalCooldowns(cooldowns, "amyHammerThrowCooldown")
+				abilitiesRemote:FireServer("hammerThrow")
 				return
 			elseif isPlaying then
 				v0.cancelHammerThrow()
@@ -165,95 +215,113 @@ v0.setHammerThrow = function(v1, v2, v3, v4, v5, v6, v7, _, v9, v10, v11, v12, v
 		end
 	end
 
-	v0.callHammerThrow = function()
+	function v0.callHammerThrow()
 		local isAmySpectr = (game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:HasTag("amyspectr")) or false
 		if isAmySpectr then
+			-- Spectr: play the throw up to its freeze marker and hold that pose
 			isAimingThrow = true
-			v22.hammerThrow:Play(0.1)
+			animations.hammerThrow:Play(0.1)
 			local function onFreeze()
 				if isAimingThrow then
-					v22.hammerThrow:AdjustSpeed(0)
+					animations.hammerThrow:AdjustSpeed(0)
 				end
 			end
 			if v0.spectrFreezeConn then v0.spectrFreezeConn:Disconnect() end
 			if v0.spectrFreezeConn2 then v0.spectrFreezeConn2:Disconnect() end
-			v0.spectrFreezeConn = v22.hammerThrow:GetMarkerReachedSignal("freeze"):Connect(onFreeze)
-			v0.spectrFreezeConn2 = v22.hammerThrow:GetMarkerReachedSignal("Freeze"):Connect(onFreeze)
+			v0.spectrFreezeConn = animations.hammerThrow:GetMarkerReachedSignal("freeze"):Connect(onFreeze)
+			v0.spectrFreezeConn2 = animations.hammerThrow:GetMarkerReachedSignal("Freeze"):Connect(onFreeze)
 			handleAimingUI(true)
 		else
-			v22.hammerThrowLoop:Play(0.25)
+			animations.hammerThrowLoop:Play(0.25)
 		end
 	end
-	v0.cancelHammerThrow = function()
-		v10:UnbindAction("throw")
-		if v21.hammerThrow[1] then v21.hammerThrow[1].bind.Image = l_Image_0 end
-		v25.destroyAllCrosshairs()
+
+	function v0.cancelHammerThrow()
+		contextActionService:UnbindAction("throw")
+		if slots.hammerThrow[1] then slots.hammerThrow[1].bind.Image = defaultBindImage end
+		crosshair.destroyAllCrosshairs()
 		local isAmySpectr = (game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:HasTag("amyspectr")) or false
 		if isAmySpectr then
 			isAimingThrow = false
-			if v0.spectrFreezeConn then v0.spectrFreezeConn:Disconnect() v0.spectrFreezeConn = nil end
-			if v0.spectrFreezeConn2 then v0.spectrFreezeConn2:Disconnect() v0.spectrFreezeConn2 = nil end
-			v22.hammerThrow:Stop(0.2)
+			if v0.spectrFreezeConn then
+				v0.spectrFreezeConn:Disconnect()
+				v0.spectrFreezeConn = nil
+			end
+			if v0.spectrFreezeConn2 then
+				v0.spectrFreezeConn2:Disconnect()
+				v0.spectrFreezeConn2 = nil
+			end
+			animations.hammerThrow:Stop(0.2)
 		else
-			v22.hammerThrowLoop:Stop(0.2, nil, 0.8)
+			animations.hammerThrowLoop:Stop(0.2, nil, 0.8)
 		end
-		handleAimingUI(false) -- Restaura movilidad en ambos
-		v19:FireServer("cancelHammerThrow")
+		handleAimingUI(false) -- gives the movement back in both cases
+		abilitiesRemote:FireServer("cancelHammerThrow")
 	end
-	v0.throwBind = function(v43, v44, v45)
-		if v43 == "throw" and v44 == Enum.UserInputState.Begin then
-			handleAimingUI(false) -- Restaura movilidad inmediatamente al lanzar
+
+	-- bound to the "throw" action: releases the hammer
+	function v0.throwBind(actionName, inputState, v45) -- v45 = position of the tap that released the throw (mobile)
+		if actionName == "throw" and inputState == Enum.UserInputState.Begin then
+			handleAimingUI(false) -- gives the movement back as soon as the hammer is thrown
 			local isAmySpectr = (game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:HasTag("amyspectr")) or false
 			if isAmySpectr then
 				isAimingThrow = false
-				if v0.spectrFreezeConn then v0.spectrFreezeConn:Disconnect() v0.spectrFreezeConn = nil end
-				if v0.spectrFreezeConn2 then v0.spectrFreezeConn2:Disconnect() v0.spectrFreezeConn2 = nil end
+				if v0.spectrFreezeConn then
+					v0.spectrFreezeConn:Disconnect()
+					v0.spectrFreezeConn = nil
+				end
+				if v0.spectrFreezeConn2 then
+					v0.spectrFreezeConn2:Disconnect()
+					v0.spectrFreezeConn2 = nil
+				end
 			else
-				v22.hammerThrowLoop:Stop(0.2)
-				if not isAmySpectr then v22.hammerThrow:Stop() end
+				animations.hammerThrowLoop:Stop(0.2)
+				if not isAmySpectr then animations.hammerThrow:Stop() end
 			end
 
-			v10:UnbindAction("throw")
+			contextActionService:UnbindAction("throw")
 
-			local v46 = nil
-			local v47 = v18.requestRaycastParams(v24)
-			v46 = if v45 ~= nil and v13:GetAttribute("currentActiveDevice") == "mobile" then workspace.CurrentCamera:ViewportPointToRay(v45.X, v45.Y) else v2.UnitRay
-			local v48 = v46.Direction * 200
-			local v49 = Ray.new(v46.Origin, v48)
-			local v50 = workspace:Raycast(v46.Origin, v48, v47)
-			local l_Parent_0 = v23.Parent
-			local l_CurrentCamera_0 = workspace.CurrentCamera
-			if l_Parent_0:FindFirstChild("crosshair") then
-				local l_crosshair_0 = l_Parent_0.crosshair
-				local l_AbsolutePosition_0 = l_crosshair_0.AbsolutePosition
-				local v55 = l_crosshair_0.AbsoluteSize.X / 2
-				local v56 = l_crosshair_0.AbsoluteSize.Y / 2
-				local v57 = l_CurrentCamera_0:ScreenPointToRay(l_AbsolutePosition_0.X + v55, l_AbsolutePosition_0.Y + v56)
-				local v58 = Ray.new(v57.Origin, v57.Direction * 200)
-				v46 = v57
-				v48 = v46.Direction * 200
-				v49 = v58
-				v50 = workspace:Raycast(v46.Origin, v48, v47)
+			-- the throw ray: from the camera through the mouse, or through the tap on mobile
+			local ray = nil
+			local rayParams = shortcuts.requestRaycastParams(currentMap)
+			ray = if v45 ~= nil and stats:GetAttribute("currentActiveDevice") == "mobile" then workspace.CurrentCamera:ViewportPointToRay(v45.X, v45.Y) else mouse.UnitRay
+			local rayDirection = ray.Direction * 200
+			local throwRay = Ray.new(ray.Origin, rayDirection)
+			local v50 = workspace:Raycast(ray.Origin, rayDirection, rayParams) -- raycast result
+			-- a crosshair on screen overrides the mouse: throw at its centre
+			local hudParent = secondaryHud.Parent
+			local currentCamera = workspace.CurrentCamera
+			if hudParent:FindFirstChild("crosshair") then
+				local crosshairFrame = hudParent.crosshair
+				local crosshairPosition = crosshairFrame.AbsolutePosition
+				local halfWidth = crosshairFrame.AbsoluteSize.X / 2
+				local halfHeight = crosshairFrame.AbsoluteSize.Y / 2
+				local screenRay = currentCamera:ScreenPointToRay(crosshairPosition.X + halfWidth, crosshairPosition.Y + halfHeight)
+				local screenRayRay = Ray.new(screenRay.Origin, screenRay.Direction * 200)
+				ray = screenRay
+				rayDirection = ray.Direction * 200
+				throwRay = screenRayRay
+				v50 = workspace:Raycast(ray.Origin, rayDirection, rayParams)
 			end
 			if v50 ~= nil then
-				v19:FireServer("throwHammer", v50.Position)
+				abilitiesRemote:FireServer("throwHammer", v50.Position)
 			else
-				v19:FireServer("throwHammer", v49.Direction * 200)
+				abilitiesRemote:FireServer("throwHammer", throwRay.Direction * 200)
 			end
 
 			if isAmySpectr then
-				v22.hammerThrow:AdjustSpeed(1)
+				animations.hammerThrow:AdjustSpeed(1)
 			else
-				v22.hammerThrow:Play(0.2)
+				animations.hammerThrow:Play(0.2)
 			end
-
 		end
 	end
 
-	v34 = v22.hammerThrowLoop.Changed:Connect(function()
+	-- regular Amy: the aiming UI follows the throw loop animation
+	animations.hammerThrowLoop.Changed:Connect(function()
 		local isAmySpectr = (game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:HasTag("amyspectr")) or false
 		if not isAmySpectr then
-			if v22.hammerThrowLoop.IsPlaying then
+			if animations.hammerThrowLoop.IsPlaying then
 				handleAimingUI(true)
 			else
 				v0.cancelHammerThrow()
@@ -261,125 +329,126 @@ v0.setHammerThrow = function(v1, v2, v3, v4, v5, v6, v7, _, v9, v10, v11, v12, v
 		end
 	end)
 
-	v32 = v11:GetInstanceAddedSignal(v5.Name .. "'s projectile"):Connect(function(v61)
-		if #v11:GetTagged(v5.Name .. "'s projectile") == 1 then
-			local v62 = require(v3).createAbility("pickUpHammer", "F", "ButtonX", "amyPickUpHammer", false, "empty", true, nil, nil)
-			local v63 = require(v3).createAbility("hammerLost", "F", "ButtonX", "amyHammerAttack", false, "empty", true, false, false)
-			local l_Highlight_0 = Instance.new("Highlight")
-			local v65 = nil
-			local v66 = nil
-			local v67 = nil
-			local v68 = false
+	-- the first projectile (the dropped hammer) shows the pick-up prompt
+	collectionService:GetInstanceAddedSignal(character.Name .. "'s projectile"):Connect(function(projectile)
+		if #collectionService:GetTagged(character.Name .. "'s projectile") == 1 then
+			local pickUpSlot = require(abilitiesModule).createAbility("pickUpHammer", "F", "ButtonX", "amyPickUpHammer", false, "empty", true, nil, nil)
+			local hammerLostSlot = require(abilitiesModule).createAbility("hammerLost", "F", "ButtonX", "amyHammerAttack", false, "empty", true, false, false)
+			local highlight = Instance.new("Highlight")
+			local pickUpClickConnection = nil
+			local pickUpRangeConnection = nil
+			local pickUpDestroyConnection = nil
+			local pickUpRangeCheckRunning = false
 			local v69 = nil
-			v63[1].Visible = false
-			v63[1].icon.ImageColor3 = Color3.fromRGB(150, 150, 150)
-			v63[1]:SetAttribute("enabled", false)
-			v63[1].disabled.Visible = true
-			v63[1].abilityName.Visible = false
-			v63[1].bind.Visible = false
-			v63[1].bindBackground.Visible = false
-			v63[1].blood.ImageColor3 = Color3.fromRGB(255, 0, 0)
-			v63[2].disabled.Visible = true
-			v63[2].button.ImageColor3 = Color3.fromRGB(150, 150, 150)
-			v63[2].abilityName.Visible = false
-			v63[2].blood.ImageColor3 = Color3.fromRGB(255, 0, 0)
-			l_Highlight_0.OutlineColor = Color3.fromRGB(255, 170, 255)
-			l_Highlight_0.FillColor = Color3.fromRGB(255, 0, 255)
-			l_Highlight_0.FillTransparency = 0.3
-			l_Highlight_0.Parent = v61
+			hammerLostSlot[1].Visible = false
+			hammerLostSlot[1].icon.ImageColor3 = Color3.fromRGB(150, 150, 150)
+			hammerLostSlot[1]:SetAttribute("enabled", false)
+			hammerLostSlot[1].disabled.Visible = true
+			hammerLostSlot[1].abilityName.Visible = false
+			hammerLostSlot[1].bind.Visible = false
+			hammerLostSlot[1].bindBackground.Visible = false
+			hammerLostSlot[1].blood.ImageColor3 = Color3.fromRGB(255, 0, 0)
+			hammerLostSlot[2].disabled.Visible = true
+			hammerLostSlot[2].button.ImageColor3 = Color3.fromRGB(150, 150, 150)
+			hammerLostSlot[2].abilityName.Visible = false
+			hammerLostSlot[2].blood.ImageColor3 = Color3.fromRGB(255, 0, 0)
+			highlight.OutlineColor = Color3.fromRGB(255, 170, 255)
+			highlight.FillColor = Color3.fromRGB(255, 0, 255)
+			highlight.FillTransparency = 0.3
+			highlight.Parent = projectile
 
-			-- [FIX ALMA] Guardamos las referencias para poder re-enlazarlas al revivir
-			pickUpHammerBtn = v62
-			pickUpHammerFunc = function(v70, v71)
-				if v70 == "pickUpHammer" and v71 == Enum.UserInputState.Begin then
-					if v62[1].Visible == true then
-						v19:FireServer("pickUpHammer")
+			pickUpHammerBtn = pickUpSlot
+			pickUpHammerFunc = function(actionName, inputState)
+				if actionName == "pickUpHammer" and inputState == Enum.UserInputState.Begin then
+					-- the prompt is only visible close to the hammer, but Prime / Super Amy can call it from anywhere
+					if pickUpSlot[1].Visible == true then
+						abilitiesRemote:FireServer("pickUpHammer")
 					else
-						local char = game.Players.LocalPlayer.Character
-						if char and (char:GetAttribute("IsAmyPrime") or char:GetAttribute("IsSuperForm")) then
-							v19:FireServer("pickUpHammer")
+						local character = game.Players.LocalPlayer.Character
+						if character and (character:GetAttribute("IsAmyPrime") or character:GetAttribute("IsSuperForm")) then
+							abilitiesRemote:FireServer("pickUpHammer")
 						end
 					end
 				end
 			end
 			v69 = pickUpHammerFunc
 
-			v10:BindActionAtPriority("pickUpHammer", v69, false, 2001, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
-			do
-				local l_v65_0, l_v66_0, l_v67_0, l_v68_0, l_v69_0 = v65, v66, v67, v68, v69
-				l_v65_0 = v62[2].button.MouseButton1Click:Connect(function()
-					if l_v69_0 ~= nil then
-						l_v69_0("pickUpHammer", Enum.UserInputState.Begin)
-						return
-					else
-						return
-					end
-				end)
-				l_v66_0 = v9.Stepped:Connect(function()
-					if l_v68_0 == false then
-						l_v68_0 = true
-						if v61.PrimaryPart ~= nil then
-							local isSuper = false
-							local char = game.Players.LocalPlayer.Character
-							if char and (char:GetAttribute("IsAmyPrime") or char:GetAttribute("IsSuperForm")) then
-								isSuper = true
-							end
-							if isSuper or math.round((v6.Position - v61.PrimaryPart.Position).Magnitude) <= 8 then
-								v62[1].Visible = true
-							else
-								v62[1].Visible = false
-							end
-						else
-							l_v66_0:Disconnect()
-							l_v66_0 = nil
-							v63[1].Visible = true
+			contextActionService:BindActionAtPriority("pickUpHammer", v69, false, 2001, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
+
+			pickUpClickConnection = pickUpSlot[2].button.MouseButton1Click:Connect(function()
+				if v69 ~= nil then
+					v69("pickUpHammer", Enum.UserInputState.Begin)
+					return
+				else
+					return
+				end
+			end)
+			-- the pick-up prompt is only visible within 8 studs of the hammer (always for Prime / Super Amy)
+			pickUpRangeConnection = runService.Stepped:Connect(function()
+				if pickUpRangeCheckRunning == false then
+					pickUpRangeCheckRunning = true
+					if projectile.PrimaryPart ~= nil then
+						local isSuper = false
+						local character = game.Players.LocalPlayer.Character
+						if character and (character:GetAttribute("IsAmyPrime") or character:GetAttribute("IsSuperForm")) then
+							isSuper = true
 						end
-						task.wait(0.1)
-						l_v68_0 = false
+						if isSuper or math.round((hrp.Position - projectile.PrimaryPart.Position).Magnitude) <= 8 then
+							pickUpSlot[1].Visible = true
+						else
+							pickUpSlot[1].Visible = false
+						end
+					else
+						pickUpRangeConnection:Disconnect()
+						pickUpRangeConnection = nil
+						hammerLostSlot[1].Visible = true
 					end
-				end)
-				l_v67_0 = v61.Destroying:Connect(function()
-					v18.disconnectStuff({
-						l_v67_0,
-						l_v66_0,
-						l_v65_0
-					})
-					l_v69_0 = nil
-				end)
-			end
+					task.wait(0.1)
+					pickUpRangeCheckRunning = false
+				end
+			end)
+			pickUpDestroyConnection = projectile.Destroying:Connect(function()
+				shortcuts.disconnectStuff({
+					pickUpDestroyConnection,
+					pickUpRangeConnection,
+					pickUpClickConnection
+				})
+				v69 = nil
+			end)
 		end
 	end)
 
-	v36 = v19.OnClientEvent:Connect(function(v77)
+	-- the server drives the HUD rebuild when the hammer is lost or comes back
+	abilitiesRemote.OnClientEvent:Connect(function(v77) -- v77 = action sent by the server
 		if v77 == "clearAbilities" then
 			debugLog("ESTADO: clearAbilities (Martillo lanzado)")
-			l_abilitiesScreen_0.regular:ClearAllChildren()
-			l_abilitiesScreen_0.mobile:ClearAllChildren()
+			abilitiesScreen.regular:ClearAllChildren()
+			abilitiesScreen.mobile:ClearAllChildren()
 			task.wait()
 			if amyBoostModule and amyBoostModule.resetState then
 				amyBoostModule.resetState()
 			end
-			local thiefCloudData = require(v3).cloudData or {}
-			require(v3).setupAbilitySlot("amy", "Slot2", "roll", "E", "ButtonR2", "amyRoll")
-			local customQ = thiefCloudData["Loadout_amy_Slot3"] or "Nativa"
+			local cloudData = require(abilitiesModule).cloudData or {}
+			require(abilitiesModule).setupAbilitySlot("amy", "Slot2", "roll", "E", "ButtonR2", "amyRoll")
+			local customQ = cloudData["Loadout_amy_Slot3"] or "Nativa"
 			if customQ ~= "Nativa" then
-				require(v3).setupAbilitySlot("amy", "Slot3", "dummyQ", "Q", "ButtonB", "amyHammerThrow")
+				require(abilitiesModule).setupAbilitySlot("amy", "Slot3", "dummyQ", "Q", "ButtonB", "amyHammerThrow")
 			end
-			local customC = thiefCloudData["Loadout_amy_Slot4"] or "Nativa"
+			local customC = cloudData["Loadout_amy_Slot4"] or "Nativa"
 			if customC == "Nativa" then
-				require(v3).createAbility("amyBoost", "C", "ButtonL1", "amySpeedBoost", false, function(action, state)
+				require(abilitiesModule).createAbility("amyBoost", "C", "ButtonL1", "amySpeedBoost", false, function(action, state)
 					if amyBoostModule then amyBoostModule.amyBoost(state) end
 				end, true)
 			else
-				require(v3).setupAbilitySlot("amy", "Slot4", "dummyC", "C", "ButtonL1", "amySpeedBoost")
+				require(abilitiesModule).setupAbilitySlot("amy", "Slot4", "dummyC", "C", "ButtonL1", "amySpeedBoost")
 			end
-			v20 = {}
-			v21 = {}
+			cooldownList = {}
+			slots = {}
 			local function registerActiveSlot(name)
-				if l_abilitiesScreen_0.regular:FindFirstChild(name) then
-					v21[name] = {
-						l_abilitiesScreen_0.regular:WaitForChild(name),
-						l_abilitiesScreen_0.mobile:WaitForChild(name)
+				if abilitiesScreen.regular:FindFirstChild(name) then
+					slots[name] = {
+						abilitiesScreen.regular:WaitForChild(name),
+						abilitiesScreen.mobile:WaitForChild(name)
 					}
 				end
 			end
@@ -387,68 +456,69 @@ v0.setHammerThrow = function(v1, v2, v3, v4, v5, v6, v7, _, v9, v10, v11, v12, v
 			registerActiveSlot("amyBoost")
 			registerActiveSlot("dummyQ")
 			registerActiveSlot("dummyC")
-			if v21.roll then require(script.Parent.roll).updateAbilityTable(v21) end
-			if amyBoostModule then amyBoostModule.updateAbilityTable(v21) end
-			v0.updateAbilityTable(v21)
+			if slots.roll then require(script.Parent.roll).updateAbilityTable(slots) end
+			if amyBoostModule then amyBoostModule.updateAbilityTable(slots) end
+			v0.updateAbilityTable(slots)
 			return
 		elseif v77 == "resetAbilities" then
 			debugLog("ESTADO: resetAbilities (Martillo recogido)")
-			l_abilitiesScreen_0.regular:ClearAllChildren()
-			l_abilitiesScreen_0.mobile:ClearAllChildren()
+			abilitiesScreen.regular:ClearAllChildren()
+			abilitiesScreen.mobile:ClearAllChildren()
 			task.wait()
 			if amyBoostModule and amyBoostModule.resetState then
 				amyBoostModule.resetState()
 			end
-			require(v3).createAbility("hammerAttack", "F", "ButtonR2", "amyHammerAttack", false, nil, true)
-			require(v3).createAbility("hammerSpin", "E", "ButtonX", "amyHammerSpin", false, nil, true)
-			require(v3).createAbility("hammerThrow", "Q", "ButtonB", "amyHammerThrow", false, nil, true)
-			require(v3).createAbility("amyBoost", "C", "ButtonL1", "amySpeedBoost", false, function(action, state)
+			require(abilitiesModule).createAbility("hammerAttack", "F", "ButtonR2", "amyHammerAttack", false, nil, true)
+			require(abilitiesModule).createAbility("hammerSpin", "E", "ButtonX", "amyHammerSpin", false, nil, true)
+			require(abilitiesModule).createAbility("hammerThrow", "Q", "ButtonB", "amyHammerThrow", false, nil, true)
+			require(abilitiesModule).createAbility("amyBoost", "C", "ButtonL1", "amySpeedBoost", false, function(action, state)
 				if amyBoostModule then amyBoostModule.amyBoost(state) end
 			end, true)
-			v20 = {
+			cooldownList = {
 				{ "hammerAttack", "amyHammerAttackCooldown" },
 				{ "hammerSpin", "amyHammerSpinCooldown" },
 				{ "hammerThrow", "amyHammerThrowCooldown" },
 				{ "amyBoost", "amyBoostCooldown" }
 			}
-			v21 = require(script.Parent).updateAbilitiesTable()
-			if not v21.amyBoost then
-				v21.amyBoost = {
-					l_abilitiesScreen_0.regular:WaitForChild("amyBoost"),
-					l_abilitiesScreen_0.mobile:WaitForChild("amyBoost")
+			slots = require(script.Parent).updateAbilitiesTable()
+			if not slots.amyBoost then
+				slots.amyBoost = {
+					abilitiesScreen.regular:WaitForChild("amyBoost"),
+					abilitiesScreen.mobile:WaitForChild("amyBoost")
 				}
 			end
-			require(script.Parent.hammerAttack).updateAbilityTable(v21)
-			require(script.Parent.hammerSpin).updateAbilityTable(v21)
-			require(script.Parent.roll).updateAbilityTable(v21)
-			if amyBoostModule then amyBoostModule.updateAbilityTable(v21) end
-			v0.updateAbilityTable(v21)
-			v18.setAbilityCooldowns(v14, v15, v21, v20, script.Parent, nil)
+			require(script.Parent.hammerAttack).updateAbilityTable(slots)
+			require(script.Parent.hammerSpin).updateAbilityTable(slots)
+			require(script.Parent.roll).updateAbilityTable(slots)
+			if amyBoostModule then amyBoostModule.updateAbilityTable(slots) end
+			v0.updateAbilityTable(slots)
+			shortcuts.setAbilityCooldowns(displayFolder, cooldowns, slots, cooldownList, script.Parent, nil)
 		end
 	end)
 
-	-- [FIX ALMA] Ya no desconectamos v36 y v32 al morir, para evitar el bug de UI rota y martillos infinitos.
-	-- Y añadimos el bloque elseif para re-enlazar la tecla al revivir.
-	v37 = v13:GetAttributeChangedSignal("isDead"):Connect(function()
-		if v13:GetAttribute("isDead") == true then
-			v41()
-			v10:UnbindAction("throw")
-			v10:UnbindAction("pickUpHammer")
-		elseif v13:GetAttribute("isDead") == false then
-			-- Si Amy revivió por el Alma, esperamos un poco y reactivamos la tecla para recoger el martillo
+	-- the server action and projectile connections stay alive through death (a broken HUD and
+	-- endless hammers otherwise); dying only drops the binds, a revive binds the pick-up key again
+	stats:GetAttributeChangedSignal("isDead"):Connect(function()
+		if stats:GetAttribute("isDead") == true then
+			removeProjectileHighlights()
+			contextActionService:UnbindAction("throw")
+			contextActionService:UnbindAction("pickUpHammer")
+		elseif stats:GetAttribute("isDead") == false then
+			-- Amy came back (through the Soul): give the HUD a moment, then rebind the pick-up key if the hammer is still out
 			task.wait(1.5)
-			if #v11:GetTagged(v5.Name .. "'s projectile") > 0 then
+			if #collectionService:GetTagged(character.Name .. "'s projectile") > 0 then
 				if pickUpHammerBtn and pickUpHammerBtn[1] and pickUpHammerBtn[1].Parent and pickUpHammerFunc then
-					v10:BindActionAtPriority("pickUpHammer", pickUpHammerFunc, false, 2001, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
+					contextActionService:BindActionAtPriority("pickUpHammer", pickUpHammerFunc, false, 2001, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
 				end
 			end
 		end
 	end)
 
-	v38 = v7.Died:Connect(function()
-		v41()
-		v10:UnbindAction("throw")
-		v10:UnbindAction("pickUpHammer")
+	humanoid.Died:Connect(function()
+		removeProjectileHighlights()
+		contextActionService:UnbindAction("throw")
+		contextActionService:UnbindAction("pickUpHammer")
 	end)
 end
+
 return v0

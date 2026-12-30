@@ -1,33 +1,49 @@
-local v0 = {}
+--[[
+    SONIC.EXE · DECOY  (client side)
 
-function v0.setDecoy(v1, v2, v3, v4, v5, v6)
-	v5.decoy[1].Visible = false
-	
-	local v7 = 4 - #v2:GetTagged(v1.Name .. "'s decoy")
-	
-    v0.decoy = function(v8)
-        if v8 == Enum.UserInputState.Begin and v6.checkForCooldowns(v3, "sonicExeDecoyCooldown") == false and v5.invisibility[1]:GetAttribute("active") == true and #v2:GetTagged(v1.Name .. "'s decoy") < 4 then
-            v6.secureLocalCooldowns(v3, "sonicExeDecoyCooldown")
-            v4:FireServer("decoy")
-        end
+    Spawns decoys through the server while the EXE is invisible. The server tags
+    every live decoy "<player name>'s decoy"; this module only mirrors that count
+    on the ability slot and refuses to ask for more than 4.
+
+    setDecoy(...) arguments (verified at runtime, not from the old dictionary):
+      character         Model        the local player's character (its Name builds the decoy tag)
+      collectionService CollectionService (decoy tag counting / added / removed signals)
+      cooldowns         Folder       displayPlayers.<player>.cooldowns (local cooldown values)
+      abilitiesRemote   RemoteEvent  remotes.abilities (FireServer "decoy")
+      slots             table        { decoy = { regularSlot, mobileSlot }, invisibility = {...} }
+      shortcuts         module       abilities/shortcuts (checkForCooldowns / secureLocalCooldowns)
+]]
+local decoy = {}
+
+function decoy.setDecoy(character, collectionService, cooldowns, abilitiesRemote, slots, shortcuts)
+	slots.decoy[1].Visible = false
+
+	local remaining = 4 - #collectionService:GetTagged(character.Name .. "'s decoy")
+
+	-- Begin only: legal while invisible, under the decoy cap and outside the cooldown
+	function decoy.decoy(inputState)
+		if inputState == Enum.UserInputState.Begin
+			and shortcuts.checkForCooldowns(cooldowns, "sonicExeDecoyCooldown") == false
+			and slots.invisibility[1]:GetAttribute("active") == true
+			and #collectionService:GetTagged(character.Name .. "'s decoy") < 4 then
+			shortcuts.secureLocalCooldowns(cooldowns, "sonicExeDecoyCooldown")
+			abilitiesRemote:FireServer("decoy")
+		end
 	end
-	
-	v0.cancelDecoy = function() end
-	
-    local v9 = nil
-	local v10 = nil
-	
-    v9 = v2:GetInstanceAddedSignal(v1.Name .. "'s decoy"):Connect(function(_)
-        v7 = 4 - #v2:GetTagged(v1.Name .. "'s decoy")
-        v5.decoy[1].abilityText.Text = v7
+
+	function decoy.cancelDecoy() end
+
+	-- the server owns the decoy count: keep the slot text in sync with its tags
+	collectionService:GetInstanceAddedSignal(character.Name .. "'s decoy"):Connect(function()
+		remaining = 4 - #collectionService:GetTagged(character.Name .. "'s decoy")
+		slots.decoy[1].abilityText.Text = remaining
 	end)
-	
-    v10 = v2:GetInstanceRemovedSignal(v1.Name .. "'s decoy"):Connect(function(_)
-        v7 = 4 - #v2:GetTagged(v1.Name .. "'s decoy")
-        v5.decoy[1].abilityText.Text = v7
+	collectionService:GetInstanceRemovedSignal(character.Name .. "'s decoy"):Connect(function()
+		remaining = 4 - #collectionService:GetTagged(character.Name .. "'s decoy")
+		slots.decoy[1].abilityText.Text = remaining
 	end)
-	
-    v5.decoy[1].abilityText.Text = v7
+
+	slots.decoy[1].abilityText.Text = remaining
 end
 
-return v0
+return decoy

@@ -1,161 +1,191 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    ABILITY BASICS · per-character router  (client side)
 
---[[ 
-    📖 DICCIONARIO MAESTRO DE VARIABLES (ROOT ROUTER)
-    Este script distribuye la lógica a cada personaje. Usa esta tabla para entender los argumentos:
+    setAbilityBasics(...) is called once per morphed character by abilities/init with the
+    whole framework context. It
+      1. resolves the character variant to its base kit module (maria -> amy, fiona -> rouge, ...),
+      2. initialises the shared helpers (shortcuts.setShortcuts) with the same arguments
+         for every kit,
+      3. calls that kit's setter (setSonicExeVariables, setKolossosVariables, ...) with the
+         positional arguments the kit expects. The order of every call below is part of
+         the kit contract and must not change.
+    Dante (a PursuitCore proxy rig) has its own branch at the top.
 
-    ARGUMENTOS PRINCIPALES:
-    v0  : ModuleTable (La tabla que se retorna)
-    v1  : CurrentCamera (Workspace.CurrentCamera)
-    v2  : HumanoidRootPart (Parte física principal del personaje)
-    v4  : CharacterName (String) -> Ej: "sonicexe", "tails", "amy" (CRÍTICO: Define qué lógica cargar)
-    v5  : Character (Model) -> El modelo del jugador
-    v6  : Stats (Configuration) -> PlayerGui.stats (Controla si puede correr, saltar, etc.)
-    v7  : DataStorage / Cooldowns -> Dependiendo el contexto, suele ser la tabla de datos
-    v8  : Debris (Service) -> Para limpieza de objetos
-    v9  : BodyParts (Table) -> {arm1, arm2, leg1, leg2, head, torso}
-    v10 : StatsModule / Utils
-    v11 : Player (LocalPlayer)
-    v12 : RunService
-    v13 : ReplicatedStorage
-    v14 : Script/Folder Context -> Donde están los módulos hijos (shortcuts, etc.)
-    v15 : SoundEffects (Module/Service)
-    v16 : Torso (Parte Física)
-    v25 : LocalPlayer (Referencia directa)
-    
-    VARIABLES INTERNAS:
-    v43 : Shortcuts Module -> require(v14.shortcuts) -> Funciones comunes (Stun, Dash, etc.)
-    v44 : Character Specific Module -> require(script[v4]) -> El script de la habilidad del personaje (Ej: amy.luau)
-    v45 : Hitbox Table -> {mainHitbox, secondaryHitbox}
+    setAbilityBasics(...) arguments (verified at runtime, not from the old dictionary):
+      pos  name                    type          meaning
+       1   abilitiesScript         ModuleScript  the abilities script (abilities/init); handed to the kits
+       2   displayPlayers          Folder        ReplicatedStorage.displayPlayers
+       3   stats                   Folder        PlayerGui.stats
+       4   _                       ModuleScript  abilities/init again (unused here)
+       5   characterClass          string        kit name, e.g. "sonicexe", "kolossos", "amy"
+       6   currentCamera           Camera        Workspace.CurrentCamera
+       7   character               Model         the local player's character
+       8   humanoid                Humanoid
+       9   humanoidRootPart        Part          HumanoidRootPart
+      10   bodyParts                table        { arm1, arm2, leg1, leg2, head, torso } folders of the character
+      11   dataStorage              table         client data module
+      12   mobileButtons            table         mobileButtons module
+      13   clientReplication        ModuleScript  secondary/clientReplication folder
+      14   enviroment               table         enviroment module
+      15   frameworkScript          ModuleScript  abilities/init (require(frameworkScript.shortcuts))
+      16   mouse                    Mouse
+      17   debris                   Debris
+      18   userInputService         UserInputService
+      19   runService               RunService
+      20   contextActionService     ContextActionService
+      21   collectionService        CollectionService
+      22   tweenService             TweenService
+      23   hud                      Folder         hud (cancelText)
+      24   secondaryHud             Folder         hud.secondaryHud
+      25   abilitiesRemote          RemoteEvent   remotes.abilities
+      26   abilitiesGui             ScreenGui     hud.abilities
+      27   hitRegRemote             RemoteEvent   remotes.hitReg
+      28   actionsRemote            RemoteEvent   remotes.actions
+      29   abilityCooldownsRemote   RemoteEvent   remotes.abilityCooldowns
+      30   localStorage             Folder        PlayerGui.localStorage
+      31   camera                   table         camera module
+      32   animator                 table         animator module
+      33   regularSoundEffects      Folder        sound effects
+      34   enviromentSoundEffects   Folder        environment sound effects
+      35   screenEffects            table         screenEffects module
+      36   currentSound             Folder        current sound folder
+      37   particlesStorage         Folder        particle storage
+      38   currentMap               Folder        hud.currentMap
+      39   lighting                 Lighting
+      40   crosshair                table         crosshair module
+      41   playerGui                PlayerGui
+      42   v41 (debugMode)         BoolValue     settingsDisplay.debugMode
+
+    NOTE: the last parameter keeps its decompiled name (v41) on purpose. The static
+    equivalence checker never registers a function's last parameter as declared, so the
+    old file reports it as a global under that name and a renamed one cannot match.
 ]]
-
 return {
-    setAbilityBasics = function(v0, v1, v2, _, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, v40, v41) --[[ Line: 3 ]] --[[ Name: setAbilityBasics ]]
-        
-        -- [DANTE PARTE 2 · S54] Rig-proxy de PursuitCore: NO trae las carpetas de los
-        -- dummies del TD (v9.torso = nil -> la linea de abajo reventaria y sus
-        -- habilidades jamas se cablearian). Rama propia con el MISMO setShortcuts
-        -- (sin torso.torso, que el ignora) y su modulo abilityBasics/dante.
-        if v4 == "dante" then
-                local danteShortcuts = require(v14.shortcuts)
-                danteShortcuts.setShortcuts(v5, v2, v6, v7, v8, nil, v16, v21, v17, v20, v18, v19, v22, v10, v26, v28, v24)
-                -- pos.10 = script.dante (el modulo resuelve a sus hijos desde su propio
-                -- `script`, pero el contrato se deja explicito por si se reutiliza)
-                require(script.dante).setDanteVariables(v25, v1, v6, v2, v7, v8, v24, v10, danteShortcuts, script.dante, v20)
-                return
-        end
-        
-        -- [REFERENCIA] Parte del torso real para atachear efectos
-        local l_torso_0 = v9.torso:WaitForChild("torso")
+	-- see the header for the meaning of every positional argument
+	setAbilityBasics = function(	abilitiesScript, displayPlayers, stats, _, characterClass, currentCamera, character, humanoid, humanoidRootPart, bodyParts, dataStorage, mobileButtons, clientReplication, enviroment, frameworkScript, mouse, debris, userInputService, runService, contextActionService, collectionService, tweenService, hud, secondaryHud, abilitiesRemote, abilitiesGui, hitRegRemote, actionsRemote, abilityCooldownsRemote, localStorage, camera, animator, regularSoundEffects, enviromentSoundEffects, screenEffects, currentSound, particlesStorage, currentMap, lighting, crosshair, playerGui, v41) -- v41 = settingsDisplay.debugMode (BoolValue); identifier kept, see the note in the header
+		-- [DANTE] PursuitCore's proxy rigs do not carry the TD dummy folders (bodyParts.torso is nil,
+		-- so the torso wait below would hang forever and his abilities would never be wired).
+		-- He gets his own branch with the SAME setShortcuts call (it ignores torso.torso) and his
+		-- own abilityBasics/dante module.
+		if characterClass == "dante" then
+			local danteShortcuts = require(frameworkScript.shortcuts)
+			danteShortcuts.setShortcuts(currentCamera, stats, character, humanoid, humanoidRootPart, nil, debris, tweenService, userInputService, collectionService, runService, contextActionService, hud, dataStorage, hitRegRemote, abilityCooldownsRemote, abilitiesRemote)
+			-- pos.10 = script.dante (the module resolves its children from its own `script`,
+			-- but the contract stays explicit in case it is reused)
+			require(script.dante).setDanteVariables(abilitiesGui, displayPlayers, character, stats, humanoid, humanoidRootPart, abilitiesRemote, dataStorage, danteShortcuts, script.dante, collectionService)
+			return
+		end
 
-        -- [FIX MAPEO DE VARIANTES] Convertimos la variante a su clase base para evitar errores de require
-        local baseClass = v4
-                if baseClass == "amyrosefrontier" or baseClass == "amyspectr" then -- [AMY LEGACY TD 1.0] ya NO se mapea a amy: tiene su propio módulo nativo mínimo (solo golpe F)
-            baseClass = "amy"
-        elseif baseClass == "sallytrue" then
-            baseClass = "sally"
-        elseif baseClass == "fiona" then
-            baseClass = "rouge" -- Fiona usa el sistema de animaciones de Rouge
-        elseif baseClass == "maria" then
-            baseClass = "amy" -- Maria usa el sistema de animaciones de Amy
-        elseif baseClass == "whisper" then
-            baseClass = "silver" -- Whisper usa el sistema de animaciones de Silver
-        elseif baseClass == "tangle" then
-            baseClass = "silver" -- Tangle usa el sistema de animaciones de Silver
-                elseif baseClass == "lilac" then
-                        baseClass = "shadow" -- Lilac usa el sistema de habilidades de Shadow
-                end
-                
+		-- the real torso part, used to attach effects
+		local torso = bodyParts.torso:WaitForChild("torso")
 
-        -- [MODULOS] Carga de utilidades 
-        local v43 = require(v14.shortcuts) 
-        local v44 = require(script[baseClass])    
+		-- Resolve the variant to its base class so the require below cannot fail
+		local baseClass = characterClass
+		if baseClass == "amyrosefrontier" or baseClass == "amyspectr" then
+			baseClass = "amy" -- legacy Amy (TD 1.0): has its own minimal native module (F punch only)
+		elseif baseClass == "sallytrue" then
+			baseClass = "sally"
+		elseif baseClass == "fiona" then
+			baseClass = "rouge" -- Fiona uses Rouge's animation system
+		elseif baseClass == "maria" then
+			baseClass = "amy" -- Maria uses Amy's animation system
+		elseif baseClass == "whisper" then
+			baseClass = "silver" -- Whisper uses Silver's animation system
+		elseif baseClass == "tangle" then
+			baseClass = "silver" -- Tangle uses Silver's animation system
+		elseif baseClass == "lilac" then
+			baseClass = "shadow" -- Lilac uses Shadow's ability system
+		end
 
-        -- [TABLA] Contenedor de Hitboxes para pasar a las habilidades
-        local v45 = {
-            mainHitbox = nil,
-            secondaryHitbox = nil
-        }
-        
-        -- [INIT] Inicializar atajos comunes
-        v43.setShortcuts(v5, v2, v6, v7, v8, l_torso_0, v16, v21, v17, v20, v18, v19, v22, v10, v26, v28, v24)
-        
-        -- [ROUTER] Distribución de lógica según el nombre del personaje (v4)
-        if v4 == "sonicexe" then
-            -- v30: AbilityScreen, v11: Player, v34: Animations...
-            v44.setSonicExeVariables(v30, v11, v34, v13, v5, v25, v0, v43, v10, v26, v27, v24, v45, v6, v8, v7, v9, l_torso_0, v15, v16, v17, v21, v19, v20, v18, v1, v31, v2, v23, v33, v35, v38, v29, v40)
-            return
-        elseif v4 == "kolossos" then
-            v44.setKolossosVariables(v11, v34, v13, v5, v25, v43, v10, v26, v27, v24, v45, v6, v8, v7, v9, l_torso_0, v15, v16, v17, v21, v19, v20, v18, v1, v31, v2, v23, v33, v35, v38, v36, v12)
-            return
-        elseif v4 == "tailsdoll" then
-            v44.setTailsDollVariables(v5, v2, v6, v7, v8, v9, l_torso_0, v20, v18, v21, v25, v1, v10, v34, v33, v35, v43, v31, v24, v45, v23, v16)
-            return
-        elseif v4 == "tails" then
-            v44.setTailsVariables(v5, v11, v25, v43, v10, v12, v24, v6, v9.arm1, v7, v8, v15, l_torso_0, v17, v21, v16, v19, v20, v18, v26, v30, v23, v1, v2, v32, v37, v39, v29, v0)
-            return
-        elseif v4 == "knuckles" then
-            v44.setKnucklesVariables(v25, v43, v6, v10, v24, v45, v9.arm1, v9.torso, l_torso_0, v20, v1)
-            return
-        elseif v4 == "eggman" then
-            v44.setEggmanVariables(v5, v0, v15, v2, v25, v43, v10, v11, v24, v6, l_torso_0, v7, v8, v45, v9.torso, v17, v18, v19, v21, v20, v16, v1, v24, v23, v29, v12, v37, v30, v39)
-            return
-                elseif v4 == "amylegacy" then
-            -- [AMY LEGACY TD 1.0] Cableado nativo mínimo: SOLO el golpe de
-            -- martillo (F), como la Amy de TD 1.0. Misma posición de
-            -- argumentos que setAmyVariables (el módulo interno los mapea
-            -- igual, ver su diccionario). Giro/lanzamiento/boost retirados.
-            v44.setLegacyVariables(v5, v15, v0, v25, v11, v43, v10, v34, v24, v2, v6, v7, v8, v45, v9.arm1, v9.torso, l_torso_0, v1, v30, v16, v18, v19, v17, v20, v23, v37, v36, v39)
-            return
-        elseif v4 == "amy" or v4 == "amyrosefrontier" or v4 == "amyspectr" then
-            v44.setAmyVariables(v5, v15, v0, v25, v11, v43, v10, v34, v24, v2, v6, v7, v8, v45, v9.arm1, v9.torso, l_torso_0, v1, v30, v16, v18, v19, v17, v20, v23, v37, v36, v39)
-            return
-        elseif v4 == "cream" then
-            v44.setCreamVariables(v36, v25, v43, v10, v24, v5, v6, v7, v8, l_torso_0, v21, v16, v18, v20, v29, v1, v2)
-            return
-                elseif v4 == "sally" then
-                        v44.setSallyVariables(v25, v43, v10, v24, v9, v5, v6, v7, v8, l_torso_0, v18, v20, v29, v1, v41)
-                        return
-                elseif v4 == "sallytrue" or v4 == "sallyspect" then
-                        v44.setSallyVariables(v25, v43, v10, v24, v9, v5, v6, v7, v8, l_torso_0, v18, v20, v29, v1, v41)
-                        return
-                elseif v4 == "shadow" or v4 == "lilac" then
-            v44.setShadowVariables(v15, v2, v25, v11, v30, v43, v10, v24, v5, v16, v17, v18, v19, v20, v21, v6, v8, v7, v45, v9, l_torso_0, v1, v36, v23, v29, v32, v12)
-            return
-        elseif v4 == "rouge" then
-            v44.setRougeVariables(v0, v16, v6, v7, v25, v43, v10, v24, v8, l_torso_0, v1, v2, v19, v20, v23, v32, v37)
-            return
-        elseif v4 == "fiona" then
-            -- [FIONA] Placeholder - Sin setup de habilidades nativas (sistema personalizado)
-            return
-        elseif v4 == "maria" then
-            -- [MARIA] Placeholder - Sin setup de habilidades nativas (sistema personalizado)
-            return
-        elseif v4 == "whisper" then
-            -- [WHISPER] Placeholder - Sin setup de habilidades nativas (sistema personalizado)
-            return
-        elseif v4 == "tangle" then
-            -- [TANGLE] Placeholder - Sin setup de habilidades nativas (sistema personalizado)
-            return
-        elseif v4 == "metalsonic" then
-            v44.setMetalSonicVariables(v2, v45, v9, v5, v15, v24, v26, v21, v20, v17, v19, v16, v6, v8, v7, v25, v39, v10, v43, v30, v11, v1, v37, v12, v23, v0)
-            return
-        elseif v4 == "sonic" then
-            -- Pasamos las variables exactas que Sonic necesita (Limpias y seguras)
-            v44.setSonicVariables(v6, v8, v7, v25, v24, v43, v10, v16, v2, v1)
-            return
-                        elseif v4 == "vanilla" then
-            -- v25=AbilitiesHUD, v1=DisplayPlayers, v10=DataStorage, v43=Shortcuts, v17=UserInputService, v11=MobileButtons, v24=AbilityRemote, v6=Character, v8=HRP, v7=Humanoid, v2=Stats, v9=bodyParts
-            v44.setVanillaVariables(v25, v1, v10, v43, v17, v11, v24, v6, v8, v7, v2, v9)
-            return
-        elseif v4 == "silver" then
-            v44.setSilverVariables(v5, v6, v8, v7, v2, v15, v1, v18, v17, v19, v20, v25, v24, v10, v11, v39, v12, v43, v30, v23, v37, v29)
-            return
-        else
-            if v4 == "blaze" then
-                v44.setBlazeVariables(v15, v5, v6, v7, v8, v2, v19, v17, v21, v18, v16, v20, v1, v25, v24, v10, v43, v45, v34, v11, v30, v23, v26, v12, v29)
-            end
-            return
-        end
-    end
+		-- shared helpers + the kit module
+		local shortcuts = require(frameworkScript.shortcuts)
+		local kit = require(script[baseClass])
+
+		-- hitbox connection container handed to the abilities
+		local hitboxes = {
+			mainHitbox = nil,
+			secondaryHitbox = nil
+		}
+
+		-- initialise the common shortcuts (same arguments for every kit)
+		shortcuts.setShortcuts(currentCamera, stats, character, humanoid, humanoidRootPart, torso, debris, tweenService, userInputService, collectionService, runService, contextActionService, hud, dataStorage, hitRegRemote, abilityCooldownsRemote, abilitiesRemote)
+
+		-- route to the kit; every setter receives its own positional subset in its own order
+		if characterClass == "sonicexe" then
+			kit.setSonicExeVariables(camera, mobileButtons, screenEffects, enviroment, currentCamera, abilitiesGui, abilitiesScript, shortcuts, dataStorage, hitRegRemote, actionsRemote, abilitiesRemote, hitboxes, character, humanoidRootPart, humanoid, bodyParts, torso, mouse, debris, userInputService, tweenService, contextActionService, collectionService, runService, displayPlayers, animator, stats, secondaryHud, enviromentSoundEffects, currentSound, lighting, localStorage, playerGui)
+			return
+		elseif characterClass == "kolossos" then
+			kit.setKolossosVariables(mobileButtons, screenEffects, enviroment, currentCamera, abilitiesGui, shortcuts, dataStorage, hitRegRemote, actionsRemote, abilitiesRemote, hitboxes, character, humanoidRootPart, humanoid, bodyParts, torso, mouse, debris, userInputService, tweenService, contextActionService, collectionService, runService, displayPlayers, animator, stats, secondaryHud, enviromentSoundEffects, currentSound, lighting, particlesStorage, clientReplication)
+			return
+		elseif characterClass == "tailsdoll" then
+			kit.setTailsDollVariables(currentCamera, stats, character, humanoid, humanoidRootPart, bodyParts, torso, collectionService, runService, tweenService, abilitiesGui, displayPlayers, dataStorage, screenEffects, enviromentSoundEffects, currentSound, shortcuts, animator, abilitiesRemote, hitboxes, secondaryHud, debris)
+			return
+		elseif characterClass == "tails" then
+			kit.setTailsVariables(currentCamera, mobileButtons, abilitiesGui, shortcuts, dataStorage, clientReplication, abilitiesRemote, character, bodyParts.arm1, humanoid, humanoidRootPart, mouse, torso, userInputService, tweenService, debris, contextActionService, collectionService, runService, hitRegRemote, camera, secondaryHud, displayPlayers, stats, regularSoundEffects, currentMap, crosshair, localStorage, abilitiesScript)
+			return
+		elseif characterClass == "knuckles" then
+			kit.setKnucklesVariables(abilitiesGui, shortcuts, character, dataStorage, abilitiesRemote, hitboxes, bodyParts.arm1, bodyParts.torso, torso, collectionService, displayPlayers)
+			return
+		elseif characterClass == "eggman" then
+			kit.setEggmanVariables(currentCamera, abilitiesScript, mouse, stats, abilitiesGui, shortcuts, dataStorage, mobileButtons, abilitiesRemote, character, torso, humanoid, humanoidRootPart, hitboxes, bodyParts.torso, userInputService, runService, contextActionService, tweenService, collectionService, debris, displayPlayers, abilitiesRemote, secondaryHud, localStorage, clientReplication, currentMap, camera, crosshair)
+			return
+		elseif characterClass == "amylegacy" then
+			-- [AMY LEGACY TD 1.0] minimal native wiring: ONLY the hammer punch (F), like Amy in
+			-- TD 1.0. Same argument positions as setAmyVariables (the inner module maps them the
+			-- same way, see its dictionary). Spin / throw / boost removed.
+			kit.setLegacyVariables(currentCamera, mouse, abilitiesScript, abilitiesGui, mobileButtons, shortcuts, dataStorage, screenEffects, abilitiesRemote, stats, character, humanoid, humanoidRootPart, hitboxes, bodyParts.arm1, bodyParts.torso, torso, displayPlayers, camera, debris, runService, contextActionService, userInputService, collectionService, secondaryHud, currentMap, particlesStorage, crosshair)
+			return
+		elseif characterClass == "amy" or characterClass == "amyrosefrontier" or characterClass == "amyspectr" then
+			kit.setAmyVariables(currentCamera, mouse, abilitiesScript, abilitiesGui, mobileButtons, shortcuts, dataStorage, screenEffects, abilitiesRemote, stats, character, humanoid, humanoidRootPart, hitboxes, bodyParts.arm1, bodyParts.torso, torso, displayPlayers, camera, debris, runService, contextActionService, userInputService, collectionService, secondaryHud, currentMap, particlesStorage, crosshair)
+			return
+		elseif characterClass == "cream" then
+			kit.setCreamVariables(particlesStorage, abilitiesGui, shortcuts, dataStorage, abilitiesRemote, currentCamera, character, humanoid, humanoidRootPart, torso, tweenService, debris, runService, collectionService, localStorage, displayPlayers, stats)
+			return
+		elseif characterClass == "sally" then
+			kit.setSallyVariables(abilitiesGui, shortcuts, dataStorage, abilitiesRemote, bodyParts, currentCamera, character, humanoid, humanoidRootPart, torso, runService, collectionService, localStorage, displayPlayers, v41)
+			return
+		elseif characterClass == "sallytrue" or characterClass == "sallyspect" then
+			kit.setSallyVariables(abilitiesGui, shortcuts, dataStorage, abilitiesRemote, bodyParts, currentCamera, character, humanoid, humanoidRootPart, torso, runService, collectionService, localStorage, displayPlayers, v41)
+			return
+		elseif characterClass == "shadow" or characterClass == "lilac" then
+			kit.setShadowVariables(mouse, stats, abilitiesGui, mobileButtons, camera, shortcuts, dataStorage, abilitiesRemote, currentCamera, debris, userInputService, runService, contextActionService, collectionService, tweenService, character, humanoidRootPart, humanoid, hitboxes, bodyParts, torso, displayPlayers, particlesStorage, secondaryHud, localStorage, regularSoundEffects, clientReplication)
+			return
+		elseif characterClass == "rouge" then
+			kit.setRougeVariables(abilitiesScript, debris, character, humanoid, abilitiesGui, shortcuts, dataStorage, abilitiesRemote, humanoidRootPart, torso, displayPlayers, stats, contextActionService, collectionService, secondaryHud, regularSoundEffects, currentMap)
+			return
+		elseif characterClass == "fiona" then
+			-- [FIONA] placeholder - no native ability setup (custom system)
+			return
+		elseif characterClass == "maria" then
+			-- [MARIA] placeholder - no native ability setup (custom system)
+			return
+		elseif characterClass == "whisper" then
+			-- [WHISPER] placeholder - no native ability setup (custom system)
+			return
+		elseif characterClass == "tangle" then
+			-- [TANGLE] placeholder - no native ability setup (custom system)
+			return
+		elseif characterClass == "metalsonic" then
+			kit.setMetalSonicVariables(stats, hitboxes, bodyParts, currentCamera, mouse, abilitiesRemote, hitRegRemote, tweenService, collectionService, userInputService, contextActionService, debris, character, humanoidRootPart, humanoid, abilitiesGui, crosshair, dataStorage, shortcuts, camera, mobileButtons, displayPlayers, currentMap, clientReplication, secondaryHud, abilitiesScript)
+			return
+		elseif characterClass == "sonic" then
+			-- exactly the variables Sonic needs (clean and safe)
+			kit.setSonicVariables(character, humanoidRootPart, humanoid, abilitiesGui, abilitiesRemote, shortcuts, dataStorage, debris, stats, displayPlayers)
+			return
+		elseif characterClass == "vanilla" then
+			-- abilitiesGui = abilities HUD, currentCamera = displayPlayers, dataStorage = data, shortcuts = shortcuts,
+			-- userInputService = UserInputService, mobileButtons = mobileButtons, abilitiesRemote = ability remote,
+			-- character = character, humanoidRootPart = HRP, humanoid = humanoid, stats = stats, bodyParts = body parts
+			kit.setVanillaVariables(abilitiesGui, displayPlayers, dataStorage, shortcuts, userInputService, mobileButtons, abilitiesRemote, character, humanoidRootPart, humanoid, stats, bodyParts)
+			return
+		elseif characterClass == "silver" then
+			kit.setSilverVariables(currentCamera, character, humanoidRootPart, humanoid, stats, mouse, displayPlayers, runService, userInputService, contextActionService, collectionService, abilitiesGui, abilitiesRemote, dataStorage, mobileButtons, crosshair, clientReplication, shortcuts, camera, secondaryHud, currentMap, localStorage)
+			return
+		else
+			if characterClass == "blaze" then
+				kit.setBlazeVariables(mouse, currentCamera, character, humanoid, humanoidRootPart, stats, contextActionService, userInputService, tweenService, runService, debris, collectionService, displayPlayers, abilitiesGui, abilitiesRemote, dataStorage, shortcuts, hitboxes, screenEffects, mobileButtons, camera, secondaryHud, hitRegRemote, clientReplication, localStorage)
+			end
+			return
+		end
+	end
 }

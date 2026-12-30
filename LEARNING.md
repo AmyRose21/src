@@ -3,7 +3,7 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 64 — S64: GER — the EXE's spindash
+> Last updated: 2026-12-30 (Session 65) (Session 64 — S64: GER — the EXE's spindash
 > was invisible to GER (the `spindash` tag was listed by every detector but
 > set by nobody; `spindashBoost` is a CLIENT instance) and GER's immunity
 > were two shared tags that ~15 systems strip, with a damage engine that only
@@ -1767,3 +1767,53 @@
   `Server/game/misc/StandShareSystem.server.luau`,
   `StarterGui/client/RequiemClient.client.luau`, `GUIA_INSTALACION_S64.md`
   (NEW), `CACHE.md` (header, §34), this file.
+
+
+## SESSION 65 — S65 (2026-12-30): BLOCK 1 REWRITE OF THE DECOMPILED CLIENT — the verification harness
+
+**What went right**
+- The twin-run method works: the REAL client code (framework + kit + real dataStorage /
+  mobileButtons / screenEffects) runs twice with the same virtual-clock stimulus; every observable
+  effect is traced and diffed. OLD == NEW is byte-identical (deterministic across 3 runs), and a
+  deliberate mutation is caught by the static checker (`== true` → `~= false` shows up as a literal
+  difference even when the twin cannot see it) — so BOTH checks are needed.
+- Per-file line coverage through `luau --coverage` by writing every repo source as a real module
+  file that returns its body as a function (`build/cov/NNN_name.luau`) — `loadstring` chunks are
+  invisible to coverage.
+
+**Errors and the lessons (all cost real time)**
+1. Mapping decompiled arguments by READING is hopeless (phantom `v0` self slot, wrong
+   DICCIONARIO comments). Lesson: always print `typeof`/`GetFullName` of each positional argument
+   at runtime before naming parameters.
+2. A "hang" that was really O(n²): reading a missing internal field (`inst._parent`) went through
+   `__index` → `FindFirstChild` → `GetChildren` → sort of ALL siblings. Lesson: internal fields
+   must bypass the property machinery; when 1k instances take 1 s and 4k take 21 s, look for a
+   hidden per-access sort, not for an infinite loop.
+3. The Luau CLI buffers stdout: a killed process prints NOTHING, so "no output" is not "hangs
+   before the first print". Lesson: bisect with checkpoints that exit normally (error() caught by
+   pcall), never trust missing prints.
+4. Mock fidelity bugs that silently blocked real code paths: `IsPlaying` was a method (property in
+   the engine), `Stop` re-fired `Stopped` (infinite cancel loop), animations never finished,
+  `CameraSubject` was nil (abilities gate on it), `FloorMaterial` nil, `ValueBase.Value` nil,
+  `HapticService` missing, string KeyCodes not cast. Lesson: when the old code "does nothing",
+  instrument the exact gate line and compare every term with the engine's real default.
+5. Luau has no `string.split`; `src:gsub()` returns two values; a `%f` frontier cannot match after
+  a word character; CLI `require` paths are relative to the CALLING FILE (mock must use
+  `./build/cov/...`, the bundle `./cov/...`); a factory module that returns a function must NOT be
+   called eagerly (that runs the body without its environment).
+6. Deleting a block by index in Python removed unrelated lines (the recorder definitions) — the
+   twin then hung instead of failing. Lesson: after a structural edit, re-run the unit before
+   touching anything else, and restore from a backup copy + re-apply.
+
+**Process**
+- Four parallel agents rewrite disjoint file sets with one shared guide; `TAG=` namespaces the
+  harness outputs so their twin runs do not collide. Their results must be re-verified by the main
+  session with `check.sh` before any file is reported as done.
+
+**Session 65, addendum (first agent results)**
+- A checker that compares identifier NAMES inside protocol arguments punishes the very renaming the
+  task asks for: the first agent kept `vN` names in 15 files to stay "equivalent". Lesson: static
+  equivalence must compare SHAPES (literals, members, order) and normalise local identifiers;
+  names are exactly what a rewrite changes. Fixed in equivalence.py (locals → `_`).
+- Always re-verify agent output in the main harness before reporting: 15/15 files confirmed
+  EQUIVALENT + TWIN PASS by the main session, not just by the agent's own runs.

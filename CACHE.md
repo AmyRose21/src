@@ -3,7 +3,7 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 64 — S64: GER — "hay errores en el
+> Last updated: 2026-12-30 (Session 65 — S65: BLOCK 1 REWRITE of the decompiled client, part 1 of 2 — twin-run verification harness built (OLD git HEAD vs NEW working tree, identical traces), ALL 33 ability files of Block 1 rewritten (framework + the sonicexe/kolossos/tailsdoll/amy kits) and verified by the main session: compile, luau-analyze, static EQUIVALENCE and byte-identical twin runs on the 4 kit units; the root/secondary modules (downed, revive, continue, mobileButtons, healthbars/*, secondary/*) of Block 1 are NOT rewritten yet — see §35 for the exact per-file status. Previous (Session 64 — S64: GER — "hay errores en el
 > apartado de Ger el spindash" + "algunos ataques ignoran el estado inmune
 > de Ger". THREE root causes, all verified in code and reproduced by the
 > bench on the OLD tree (37 failures) and fixed (121/121 on the new one):
@@ -4458,3 +4458,103 @@ checks, and the owner testing in Studio before the next. A single "rewrite
 everything" pass would be unverifiable here (no Studio) and one wrong remote
 name breaks a whole ability. Recommendation: do it system by system on
 request; the harness built this session is the safety net for it.
+
+## 35. SESSION 65 (2026-12-30) — S65: BLOCK 1 REWRITE OF THE DECOMPILED CLIENT (part 1 of 2, "15% + 15%")
+
+> STATUS: IN PROGRESS while you read this — see §35.x "Per-file results" for what is done.
+> Request: "Ok empieza con el 15% osea la parte 1. Adelante." — rewrite the hot half of the
+> decompiled client into readable Luau, 1:1 behaviour-preserving, in verified chunks.
+
+### 35.1 True scope (measured, not estimated)
+- Decompiled client files (content heuristic: `local v\d+ =` / `function(v\d+` / `l_x_\d+` /
+  `--[[ Line: N ]]`, ≥3 hits): **149 files / 31,923 lines** (35% of the client). 23 of them do
+  NOT carry the `-- Saved by UniversalSynSaveInstance` header (so a header grep under-counts).
+- Block 1 (this session) = the ability framework + the four EXE kits + the root/secondary
+  modules that the EXE gameplay touches (~15.7k lines). Block 2 = the remaining kits.
+- The `DICCIONARIO` comment blocks inside the decompiled kits are UNRELIABLE (router says
+  "v1 = CurrentCamera" but position 15 of setAbilityBasics receives `script`; extras says
+  "v15 = Mouse" but it receives hud.secondaryHud). Never map arguments by reading — map them
+  at RUNTIME (the twin harness prints typeof/GetFullName of every positional argument).
+
+### 35.2 Verification method (scripts/s64_harness, NOT for Studio — delivered separately)
+1. `luau-compile` + `luau-analyze` on every rewritten file.
+2. `python3 equivalence.py OLD NEW` — static equivalence: identical multisets of string
+   literals, numbers, Enum chains, globals, `.name`/`:name` members; ordered protocol
+   sequences (FireServer / BindActionAtPriority / task.delay / TweenInfo.new / AddItem /
+   Connect) must be identical.
+3. `./twin.sh <unit>` — TWIN RUN: the REAL framework chain (abilities/init → router → kit →
+   its modules → real shortcuts/extras/dataStorage/mobileButtons/screenEffects) runs twice in
+   separate processes with the SAME stimulus (virtual clock): OLD = git HEAD worktree,
+   NEW = working tree. Every observable effect is traced (property writes, parents, calls,
+   remote fires with arguments, binds, tweens, delays, debris, attributes) and diffed.
+   `TWIN PASS` = byte-identical traces. The sonicexe unit produces ~6,400 trace lines and
+   exercises the full server protocol of all 6 abilities (attack/cancelAttack, chargeChoke,
+   invisibility/visible, decoy, teleport, spindash/cancelSpindash/playSpindashSound).
+4. S64 regression suites must stay green (tests_s64 121/121, smoke 28/28).
+
+### 35.3 Twin harness — units and commands (scripts/s64_harness)
+- `TAG=<name> ./twin.sh <unit>` → `TWIN PASS` = byte-identical traces. Units: `sonicexe` (6.6k lines),
+  `kolossos`, `tailsdoll`, `amy` (ability kits through the real framework), `root_downed`, `root_revive`
+  (root client modules; spec file `twin/units/root_*.luau` carries `world = "amy"`, a `setup(T)` that
+  calls the real setter with the entry's argument order, and a `stimulus(T)`).
+- `COV=1 TAG=<name> ./twin.sh <unit>` → per-file line coverage in `/tmp/s65/<unit>.<tag>.cov.txt`.
+- `TAG=<name> ./check.sh <repo-relative-file> <units...>` = compile + analyze + equivalence + twin.
+- `REWRITE_GUIDE.md` = the rewrite rules every file must follow (zero-difference static equivalence;
+  literals and repeated expressions stay at every use site; only names/structure/comments change).
+- World facts discovered while building it (all needed for the kits to run): `remotes.abilities` is
+  arg 24 of setAbilities (NOT the abilities ScreenGui); `CurrentCamera.CameraSubject` must be the
+  Humanoid or no ability fires; the HUD `abilityTemplate` carries attributes `enabled=true`,
+  `active=false` (clones inherit them); slots are created by `createAbility` (never pre-mount them);
+  real `mobileButtons` clones `templateButton` and names the clone after the ability; the sounds the
+  kits play are children of `PlayerGui.soundEffects` (auto-provisioned from `x.<name>:Play(` literals);
+  `hud.muffled` is a SoundGroup; `Lighting.colorCorrection`/`blur`; `debugMode` (ReplicatedStorage.
+  settingsDisplay) acts as "round active"; `Humanoid.FloorMaterial`, rig `RootAttachment`s,
+  `torso.grabPart`, `hud.secondaryHud.{bind,hintText,...}`.
+- Mock fixes (mock.luau): `IsPlaying` is a read-only property; `Stop` on a stopped track is a no-op;
+  `Play` finishes a non-looped track after Length/speed and fires `Stopped`; `Stepped` fires every
+  frame; ValueBase defaults (0 / "" / false); Camera defaults (CFrame…); `HapticService`; string
+  KeyCodes are cast; internal `_fields` bypass the property machinery (this removed an O(n²) parent
+  lookup — `inst._parent` fell through to `FindFirstChild` which sorts all siblings).
+- S64 regressions stay green after every mock change (tests_s64 121/121, smoke 28/28).
+
+### 35.4 Per-file results (Block 1)
+| file | status | verification |
+|---|---|---|
+| abilityBasics/sonicexe/decoy.luau | REWRITTEN (32 → 45 lines) | EQUIVALENT, TWIN PASS sonicexe, 81% lines covered |
+| sonicexe/{init,invisibility,chargeChoke,teleport,attack,spindash} | REWRITTEN (1,001 → 1,109 lines) | EQUIVALENT ×6, TWIN PASS sonicexe (6,615 lines), coverage 44–100% |
+| kolossos/{init,laugh,indicator,block,attack,charge,grab} | REWRITTEN (1,241 → 1,527 lines) | EQUIVALENT ×7, TWIN PASS kolossos (1,408 lines), coverage 27–100% |
+| tailsdoll/{init,trap,torture,laugh,indicator,slash,fly,attack} | REWRITTEN (764 → 913 lines) | EQUIVALENT ×8, TWIN PASS tailsdoll (3,136 lines), coverage 16–100% |
+| amy/{init,hammerSpin,roll,hammerCounter,amyBoost,hammerAttack,hammerThrow} | REWRITTEN (1,377 → 1,564 lines) | EQUIVALENT ×7, TWIN PASS amy (815 lines), coverage 0–88% (hammerCounter is never loaded by the game) |
+| abilities/{extras,shortcuts,init}, abilityBasics/init (framework) | REWRITTEN (1,819 → 2,014 lines) | EQUIVALENT ×4, TWIN PASS on ALL FOUR kit units, coverage: extras 21%, router 23%, shortcuts 7%, abilities/init 37% |
+| root clients downed/revive/continue/mobileButtons, healthbars/*, secondary/* | NOT STARTED | root units for downed/revive exist; continue/healthbars/secondary units still to build |
+
+### 35.5 Findings worth knowing (behaviour, not bugs to fix silently)
+- `StarterGui/client/revive.luau`: `checkForDownedTargets` (old line 157) and `setAttribute` (old
+  line 67) are assigned to a discarded local and NEVER called in the decompiled file — the revive
+  prompt scan is dead code in the current build. A rewrite must keep it dead (1:1); enabling it is
+  a behaviour change the owner must request explicitly.
+- `amy/hammerThrow.luau` carries `--!nocheck` (type checking off for that file; lints stay on)
+  and `amy/hammerCounter.luau` lost its `--!strict`: both ORIGINALS report forward-reference
+  type errors that cannot be silenced otherwise. No runtime effect either way.
+- Some `vN` names are still present in the kolossos/tailsdoll/sonicexe/amy/framework files (callback params and
+  FireServer arguments): the FIRST version of equivalence.py compared those identifier names,
+  so the agents kept them. The checker was fixed afterwards (last parameter registered, locals
+  normalised, string literals untouched) and all 26 files re-checked EQUIVALENT — the names can be
+  cleaned in a cosmetic pass with no behavioural risk; re-run check.sh afterwards.
+- Twin coverage is LOW for the framework: `shortcuts.luau` 7%, `extras.luau` 21%, router 23% of
+  lines execute in the four kit units. Everything else in those files is backed by the static
+  equivalence only (other characters' branches, most cooldown handlers).
+- `luau-analyze` reports `Type false cannot be compared with true` on kolossos/attack and
+  tailsdoll/attack (analyzer narrowing quirk on the original condition; the agents reported the
+  originals show it too). sonicexe/attack and the framework avoid it with a same-value alias.
+- The decompiler's `v0` parameter is a phantom "self" slot: inside `v0.foo = function(v0, v1, ...)`
+  `v0` is nil and `v1` is the first real argument — every kit file must be mapped at runtime.
+
+### 35.6 Next steps (resume here)
+1. DONE: 33 ability files rewritten + re-verified by the main session. Cosmetic pass left: rename the
+   remaining `vN` identifiers now that equivalence.py is rename-agnostic, then re-run check.sh.
+2. Build root units for continue / healthbars / secondary modules (dev copy in /tmp/s65/hdev has a
+  partially extended clientworld for `continue` — NOT synced to the main harness, verify first).
+3. Rewrite those modules, update this table, zip only the changed files + CACHE.md + LEARNING.md.
+4. In-game smoke test recommended before relying on it: one round each with Sonic.exe, Kolossos,
+   Tails Doll and Amy (the twin harness covers 7–37% of the framework lines).

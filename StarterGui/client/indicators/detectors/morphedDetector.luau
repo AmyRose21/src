@@ -1,23 +1,32 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    MORPHED DETECTOR  (client side)
+
+    Indicator sub-detector: makes sure every player character owns a Highlight
+    instance. shortcuts.createHighlight clones the blank Highlight built in
+    indicators/init.luau and does nothing when the character already has one, so this
+    module only ever ADDS highlights; the other detectors recolour or hide them.
+
+    setMorphedDetector(...) arguments (from the call in indicators/init.luau):
+      shortcuts          module       indicators/shortcuts (createHighlight)
+      _                  CollectionService (not used here)
+      players            Players      PlayerAdded / GetPlayers list the characters
+]]
 
 return {
-    setMorphedDetector = function(v0, _, v2) --[[ Line: 3 ]] --[[ Name: setMorphedDetector ]]
-        local v3 = nil
-        v3 = v2.PlayerAdded:Connect(function(v4) --[[ Line: 9 ]]
-            -- upvalues: v0 (copy)
-            v4.CharacterAdded:Connect(function(v5) --[[ Line: 11 ]]
-                -- upvalues: v0 (ref)
-                v0.createHighlight(v5)
-            end)
-        end)
-        for _, v7 in pairs(v2:GetPlayers()) do
-            if v7.Character ~= nil then
-                v0.createHighlight(v7.Character)
-            end
-            v7.CharacterAdded:Connect(function(v8) --[[ Line: 28 ]]
-                -- upvalues: v0 (copy)
-                v0.createHighlight(v8)
-            end)
-        end
-    end
+	setMorphedDetector = function(shortcuts, _, players)
+		local playerAddedConnection = nil
+		playerAddedConnection = players.PlayerAdded:Connect(function(player)
+			player.CharacterAdded:Connect(function(character)
+				shortcuts.createHighlight(character)
+			end)
+		end)
+		for _, player in pairs(players:GetPlayers()) do
+			if player.Character ~= nil then
+				shortcuts.createHighlight(player.Character)
+			end
+			player.CharacterAdded:Connect(function(character)
+				shortcuts.createHighlight(character)
+			end)
+		end
+	end
 }

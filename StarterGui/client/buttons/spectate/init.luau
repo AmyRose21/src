@@ -1,383 +1,458 @@
-local v0 = {}
-v0.setSpectateStuff = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, _, _, v12, v13, v14, v15, v16, v17, v18)
-    
-    -- [FIX INICIO] Limpieza preventiva de binds anteriores
-    v8:UnbindAction("spectate")
-    v8:UnbindAction("next")
-    v8:UnbindAction("previous")
-    v8:UnbindAction("spectateReset")
-    -- [FIX FIN]
+--[[
+    SPECTATOR MODE  (client side)
 
-	local l_previous_0 = v4:WaitForChild("previous")
-	local l_next_0 = v4:WaitForChild("next")
-	local l_username_0 = v4:WaitForChild("username")
-	local l_freeCam_0 = v4:WaitForChild("freeCam")
-	local v23_tweenInfo = TweenInfo.new(0.05, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, true, 0)
-	local v24_nextButtonTween = v7:Create(l_next_0, v23_tweenInfo, { Position = UDim2.new(0.622, 0, 0.76, 0) })
-	local v25_prevButtonTween = v7:Create(l_previous_0, v23_tweenInfo, { Position = UDim2.new(0.318, 0, 0.76, 0) })
+    Spectator HUD (hud.spectate): the "spectate" bind / main button opens the spectator panel,
+    "next" / "previous" cycle through the characters tagged "in-game" that are still alive,
+    "spectateReset" snaps back to the first one, and the freeCam button toggles the free camera
+    (freeCam/init.luau). Every spectated character gets a "tag" clone (localStorage.tag) with its
+    name, coloured red while it is tagged "exe" and hidden while it is tagged "dead". The
+    module also mirrors the health bars (healthbars.setDefaultHealthbars / clearHealthbars) and
+    the camera subject. buttons/init.luau calls setSpectateStuff once; the other functions are
+    bound to ContextActionService or to the HUD buttons from inside it.
 
-	local v26_freeCamModule = require(script.freeCam)
-	v26_freeCamModule.setFreecam(v16) 
+    setSpectateStuff(...) arguments (from the call site in buttons/init.luau):
+       1  stats                 Folder        PlayerGui.stats (currentActiveDevice attribute)
+       2  buttonsModule         module        require(script) of buttons/init.luau (activateButton / enableButton)
+       3  currentCamera         Camera        workspace.CurrentCamera (CameraSubject)
+       4  spectateHud           GuiObject     hud.spectate (previous / next / username / freeCam)
+       5  buttonsHud            GuiObject     hud.buttons (its Visible property gates the spectate bind)
+       6  spectateButton        ImageButton   hud.buttons.spectateButton (bind icon, MouseButton1Click)
+       7  tweenService          TweenService  next / previous hover tweens
+       8  contextActionService  ContextActionService (spectate, next, previous, spectateReset)
+       9  collectionService     CollectionService (tags in-game / dead / exe)
+      10  _                     UserInputService (unused)
+      11  _                     Model         the local player's character (unused)
+      12  humanoid              Humanoid      the local player's Humanoid (Died, CameraSubject fallback)
+      13  tagTemplate           BillboardGui  localStorage.tag (cloned per spectated character)
+      14  healthbarsHud         GuiObject     hud.healthbars (shown / hidden with the panel)
+      15  healthbars            module        require(script.healthbars) (clearHealthbars / setDefaultHealthbars)
+      16  gameOverSetting       BoolValue     settingsDisplay.gameOver (true = game over; passed to setFreecam)
+      17  dataStorage           module        client dataStorage (requestAsset for the bind icons)
+      18  regularSoundEffects    Folder        soundEffects.regularSoundEffects (hover / buttonClick sounds)
 
-	local v27_spectateIndex = 1
-	local v28_prevButtonClickConn = nil
-	local v29_nextButtonClickConn = nil
-	local v30_isFreeCamActive = false
-	local v31_spectatablePlayers = {} 
-	local v32_spectateButtonBindConn = nil
-	local v33_spectateUIVisibleConn = nil
-	local v34_freeCamButtonClickConn = nil
-	local v35_localPlayerDiedConn = nil
-	local v36_playerListEmptyCheckConn = nil 
-	local v37_externalFreeCamChangedConn = nil
-	local v38_mainSpectateButtonVisibleConn = nil
-	local v39_deviceChangedConn = nil
+    Comments that were written in Spanish in the decompiled file were translated.
+]]
+local spectate = {}
+function spectate.setSpectateStuff(stats, buttonsModule, currentCamera, spectateHud, buttonsHud, spectateButton, tweenService, contextActionService, collectionService, _, _, humanoid, tagTemplate, healthbarsHud, healthbars, gameOverSetting, dataStorage, regularSoundEffects)
+	-- preventive clean-up of earlier binds
+	contextActionService:UnbindAction("spectate")
+	contextActionService:UnbindAction("next")
+	contextActionService:UnbindAction("previous")
+	contextActionService:UnbindAction("spectateReset")
+
+	local previousButton = spectateHud:WaitForChild("previous")
+	local nextButton = spectateHud:WaitForChild("next")
+	local usernameLabel = spectateHud:WaitForChild("username")
+	local freeCamButton = spectateHud:WaitForChild("freeCam")
+	local hoverTweenInfo = TweenInfo.new(0.05, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, true, 0)
+	local nextButtonTween = tweenService:Create(nextButton, hoverTweenInfo, { Position = UDim2.new(0.622, 0, 0.76, 0) })
+	local previousButtonTween = tweenService:Create(previousButton, hoverTweenInfo, { Position = UDim2.new(0.318, 0, 0.76, 0) })
+
+	local freeCamModule = require(script.freeCam)
+	freeCamModule.setFreecam(gameOverSetting)
+
+	local spectateIndex = 1
+	local previousButtonClickConnection = nil
+	local nextButtonClickConnection = nil
+	local freeCamActive = false
+	local spectatablePlayers = {}
+	local spectateButtonBindConnection = nil
+	local spectateHudVisibleConnection = nil
+	local freeCamButtonClickConnection = nil
+	local humanoidDiedConnection = nil
+	local playerListEmptyCheckConnection = nil
+	local gameOverChangedConnection = nil
+	local buttonsHudVisibleConnection = nil
+	local deviceChangedConnection = nil
 
 	local currentSpectateTargetConnections = {}
 
 	local function cleanupSpectateTargetConnections()
-		for name, conn in pairs(currentSpectateTargetConnections) do
-			if conn then conn:Disconnect() end
+		for name, connection in pairs(currentSpectateTargetConnections) do
+			if connection then
+				connection:Disconnect()
+			end
 			currentSpectateTargetConnections[name] = nil
 		end
 	end
 
 	local function validateSpectateTarget(targetCharacter)
-		if not targetCharacter then return false end
-		if not targetCharacter:IsA("Model") then return false end
-		if not targetCharacter.Parent then return false end
-		if not targetCharacter:FindFirstChild("Humanoid") then return false end
-		if not v9:HasTag(targetCharacter, "in-game") then return false end
-		if v9:HasTag(targetCharacter, "dead") then return false end
+		if not targetCharacter then
+			return false
+		end
+		if not targetCharacter:IsA("Model") then
+			return false
+		end
+		if not targetCharacter.Parent then
+			return false
+		end
+		if not targetCharacter:FindFirstChild("Humanoid") then
+			return false
+		end
+		if not collectionService:HasTag(targetCharacter, "in-game") then
+			return false
+		end
+		if collectionService:HasTag(targetCharacter, "dead") then
+			return false
+		end
 		return true
 	end
 
 	local function updateAndSortPlayerList()
-		table.clear(v31_spectatablePlayers)
+		table.clear(spectatablePlayers)
 
-		local inGamePlayers = v9:GetTagged("in-game")
+		local inGamePlayers = collectionService:GetTagged("in-game")
 
 		for _, playerModel in pairs(inGamePlayers) do
 			if validateSpectateTarget(playerModel) then
-				table.insert(v31_spectatablePlayers, playerModel)
+				table.insert(spectatablePlayers, playerModel)
 			end
 		end
 
-		table.sort(v31_spectatablePlayers, function(a,b) return a.Name < b.Name end)
+		table.sort(spectatablePlayers, function(a, b)
+			return a.Name < b.Name
+		end)
 	end
 
 	local function emergencySpectateReset()
-		v27_spectateIndex = 1
-		table.clear(v31_spectatablePlayers)
+		spectateIndex = 1
+		table.clear(spectatablePlayers)
 		cleanupSpectateTargetConnections()
 
-		if v3 and v12 and v12.Parent and not v16.Value then
-			v3.CameraSubject = v12
+		if currentCamera and humanoid and humanoid.Parent and not gameOverSetting.Value then
+			currentCamera.CameraSubject = humanoid
 		end
 
-		l_username_0.Text = "N/A"
-		l_username_0.shadow.Text = "N/A"
-		v15.clearHealthbars()
+		usernameLabel.Text = "N/A"
+		usernameLabel.shadow.Text = "N/A"
+		healthbars.clearHealthbars()
 
 		updateAndSortPlayerList()
 
-		if #v31_spectatablePlayers > 0 then
-			v0.setSpectatorStuff(v31_spectatablePlayers[1])
+		if #spectatablePlayers > 0 then
+			spectate.setSpectatorStuff(spectatablePlayers[1])
 		else
-			v4.Visible = false
+			spectateHud.Visible = false
 		end
 	end
 
-	v0.setSpectatorStuff = function(v40_targetCharacter)
-		cleanupSpectateTargetConnections() 
+	function spectate.setSpectatorStuff(targetCharacter)
+		cleanupSpectateTargetConnections()
 
-		if not validateSpectateTarget(v40_targetCharacter) then
-			v15.clearHealthbars()
+		if not validateSpectateTarget(targetCharacter) then
+			healthbars.clearHealthbars()
 
-			if v3 and v12 and v12.Parent then 
-				if not v16.Value then 
-					v3.CameraSubject = v12 
+			if currentCamera and humanoid and humanoid.Parent then
+				if not gameOverSetting.Value then
+					currentCamera.CameraSubject = humanoid
 				end
 			end
 
-			l_username_0.Text = "N/A"
-			l_username_0.shadow.Text = "N/A"
+			usernameLabel.Text = "N/A"
+			usernameLabel.shadow.Text = "N/A"
 
 			updateAndSortPlayerList()
-			if #v31_spectatablePlayers > 0 then
-				v27_spectateIndex = 1
-				v0.setSpectatorStuff(v31_spectatablePlayers[v27_spectateIndex])
+			if #spectatablePlayers > 0 then
+				spectateIndex = 1
+				spectate.setSpectatorStuff(spectatablePlayers[spectateIndex])
 			end
 			return
 		end
 
-		v15.clearHealthbars()
+		healthbars.clearHealthbars()
 
 		local isLocalPlayer = false
-		if v12 and v12.Parent then 
-			isLocalPlayer = (v40_targetCharacter == v12.Parent)
+		if humanoid and humanoid.Parent then
+			isLocalPlayer = (targetCharacter == humanoid.Parent)
 		end
-		
+
 		pcall(function()
 			if isLocalPlayer then
-				v15.setDefaultHealthbars() 
-			else 
-				if v40_targetCharacter and v40_targetCharacter.Name then
-					v15.setDefaultHealthbars(v40_targetCharacter.Name) 
+				healthbars.setDefaultHealthbars()
+			else
+				if targetCharacter and targetCharacter.Name then
+					healthbars.setDefaultHealthbars(targetCharacter.Name)
 				else
-					v15.setDefaultHealthbars() 
+					healthbars.setDefaultHealthbars()
 				end
-			end 	
+			end
 		end)
 
-		if v3 and v40_targetCharacter:FindFirstChild("Humanoid") then
-			v3.CameraSubject = v40_targetCharacter:WaitForChild("Humanoid")
+		if currentCamera and targetCharacter:FindFirstChild("Humanoid") then
+			currentCamera.CameraSubject = targetCharacter:WaitForChild("Humanoid")
 		end
-		l_username_0.Text = v40_targetCharacter.Name
-		l_username_0.shadow.Text = v40_targetCharacter.Name
+		usernameLabel.Text = targetCharacter.Name
+		usernameLabel.shadow.Text = targetCharacter.Name
 
-		currentSpectateTargetConnections.v4Visible = v4:GetPropertyChangedSignal("Visible"):Connect(function()
-			if v4.Visible == false then
+		-- ("v4Visible" is the original table key, named after the spectator HUD parameter)
+		currentSpectateTargetConnections.v4Visible = spectateHud:GetPropertyChangedSignal("Visible"):Connect(function()
+			if spectateHud.Visible == false then
 				cleanupSpectateTargetConnections()
 			end
 		end)
 
-		currentSpectateTargetConnections.instanceDead = v9:GetInstanceAddedSignal("dead"):Connect(function(v49_charDied)
-			if v49_charDied == v40_targetCharacter then
-				v0.spectateNext("next", Enum.UserInputState.Begin) 
+		currentSpectateTargetConnections.instanceDead = collectionService:GetInstanceAddedSignal("dead"):Connect(function(diedCharacter)
+			if diedCharacter == targetCharacter then
+				spectate.spectateNext("next", Enum.UserInputState.Begin)
 			end
 		end)
 
-		currentSpectateTargetConnections.instanceNotInGame = v9:GetInstanceRemovedSignal("in-game"):Connect(function(v50_charLeft)
-			if v50_charLeft == v40_targetCharacter then
-				v0.spectateNext("next", Enum.UserInputState.Begin) 
+		currentSpectateTargetConnections.instanceNotInGame = collectionService:GetInstanceRemovedSignal("in-game"):Connect(function(leftCharacter)
+			if leftCharacter == targetCharacter then
+				spectate.spectateNext("next", Enum.UserInputState.Begin)
 			end
 		end)
 
-		currentSpectateTargetConnections.usernameChanged = l_username_0:GetPropertyChangedSignal("Text"):Connect(function()
-			if v40_targetCharacter and l_username_0.Text ~= v40_targetCharacter.Name then 
+		currentSpectateTargetConnections.usernameChanged = usernameLabel:GetPropertyChangedSignal("Text"):Connect(function()
+			if targetCharacter and usernameLabel.Text ~= targetCharacter.Name then
 				cleanupSpectateTargetConnections()
 			end
 		end)
 	end
 
-	local function v61_setSpectatorTag(v51_targetCharacter)
-		if not (v51_targetCharacter and v51_targetCharacter:IsA("Model") and v51_targetCharacter.Parent) then return end
+	local function setSpectatorTag(targetCharacter)
+		if not (targetCharacter and targetCharacter:IsA("Model") and targetCharacter.Parent) then
+			return
+		end
 
-		local existingTag = v51_targetCharacter:FindFirstChild("tag")
-		if existingTag then existingTag:Destroy() end
+		local existingTag = targetCharacter:FindFirstChild("tag")
+		if existingTag then
+			existingTag:Destroy()
+		end
 
-		local v52_tagInstance = v13:Clone() 
-		local l_username_1_tagText = v52_tagInstance.username
+		local tagInstance = tagTemplate:Clone()
+		local tagText = tagInstance.username
 
 		local tagConnections = {}
 
-		tagConnections.inGameRemoved = v9:GetInstanceRemovedSignal("in-game"):Connect(function(v58_charLeft)
-			if v58_charLeft == v51_targetCharacter then
-				v52_tagInstance:Destroy() 
+		tagConnections.inGameRemoved = collectionService:GetInstanceRemovedSignal("in-game"):Connect(function(leftCharacter)
+			if leftCharacter == targetCharacter then
+				tagInstance:Destroy()
 			end
 		end)
 
-		tagConnections.deadAdded = v9:GetInstanceAddedSignal("dead"):Connect(function(v59_charDied)
-			if v59_charDied == v51_targetCharacter then
-				v52_tagInstance.Enabled = false
+		tagConnections.deadAdded = collectionService:GetInstanceAddedSignal("dead"):Connect(function(diedCharacter)
+			if diedCharacter == targetCharacter then
+				tagInstance.Enabled = false
 			end
 		end)
 
-		tagConnections.deadRemoved = v9:GetInstanceRemovedSignal("dead"):Connect(function(v59_charRevived) 
-			if v59_charRevived == v51_targetCharacter and v9:HasTag(v51_targetCharacter, "in-game") then
-				v52_tagInstance.Enabled = true
-				if v9:HasTag(v51_targetCharacter, "exe") then
-					l_username_1_tagText.TextColor3 = Color3.fromRGB(255, 0, 0)
+		tagConnections.deadRemoved = collectionService:GetInstanceRemovedSignal("dead"):Connect(function(revivedCharacter)
+			if revivedCharacter == targetCharacter and collectionService:HasTag(targetCharacter, "in-game") then
+				tagInstance.Enabled = true
+				if collectionService:HasTag(targetCharacter, "exe") then
+					tagText.TextColor3 = Color3.fromRGB(255, 0, 0)
 				else
-					l_username_1_tagText.TextColor3 = Color3.fromRGB(255, 255, 255) 
+					tagText.TextColor3 = Color3.fromRGB(255, 255, 255)
 				end
 			end
 		end)
 
-		tagConnections.exeAdded = v9:GetInstanceAddedSignal("exe"):Connect(function(v60_charIsExe)
-			if v60_charIsExe == v51_targetCharacter then
-				v52_tagInstance.Enabled = true 
-				l_username_1_tagText.TextColor3 = Color3.fromRGB(255, 0, 0)
+		tagConnections.exeAdded = collectionService:GetInstanceAddedSignal("exe"):Connect(function(exeCharacter)
+			if exeCharacter == targetCharacter then
+				tagInstance.Enabled = true
+				tagText.TextColor3 = Color3.fromRGB(255, 0, 0)
 			end
 		end)
 
-		tagConnections.exeRemoved = v9:GetInstanceRemovedSignal("exe"):Connect(function(v60_charNotExe)
-			if v60_charNotExe == v51_targetCharacter then
-				if not v9:HasTag(v51_targetCharacter, "dead") then 
-					l_username_1_tagText.TextColor3 = Color3.fromRGB(255, 255, 255) 
+		tagConnections.exeRemoved = collectionService:GetInstanceRemovedSignal("exe"):Connect(function(nonExeCharacter)
+			if nonExeCharacter == targetCharacter then
+				if not collectionService:HasTag(targetCharacter, "dead") then
+					tagText.TextColor3 = Color3.fromRGB(255, 255, 255)
 				end
 			end
 		end)
 
-		tagConnections.destroying = v52_tagInstance.Destroying:Connect(function()
-			for name, conn in pairs(tagConnections) do
-				if conn then conn:Disconnect() tagConnections[name] = nil end
+		tagConnections.destroying = tagInstance.Destroying:Connect(function()
+			for name, connection in pairs(tagConnections) do
+				if connection then
+					connection:Disconnect()
+					tagConnections[name] = nil
+				end
 			end
 		end)
 
-		l_username_1_tagText.Text = v51_targetCharacter.Name
-		if v9:HasTag(v51_targetCharacter, "exe") then
-			l_username_1_tagText.TextColor3 = Color3.fromRGB(255, 0, 0)
-		elseif v9:HasTag(v51_targetCharacter, "dead") then
-			v52_tagInstance.Enabled = false
+		tagText.Text = targetCharacter.Name
+		if collectionService:HasTag(targetCharacter, "exe") then
+			tagText.TextColor3 = Color3.fromRGB(255, 0, 0)
+		elseif collectionService:HasTag(targetCharacter, "dead") then
+			tagInstance.Enabled = false
 		else
-			l_username_1_tagText.TextColor3 = Color3.fromRGB(255, 255, 255) 
+			tagText.TextColor3 = Color3.fromRGB(255, 255, 255)
 		end
-		v52_tagInstance.Name = "tag"
-		v52_tagInstance.Parent = v51_targetCharacter
+		tagInstance.Name = "tag"
+		tagInstance.Parent = targetCharacter
 	end
 
-	v0.spectateNext = function(v62_actionName, v63_inputState)
-		if v62_actionName == "next" and v63_inputState == Enum.UserInputState.Begin then
-			if v18 and v18.hover then v18.hover:Play() end
-			if v24_nextButtonTween then v24_nextButtonTween:Play() end
+	function spectate.spectateNext(actionName, inputState)
+		if actionName == "next" and inputState == Enum.UserInputState.Begin then
+			if regularSoundEffects and regularSoundEffects.hover then
+				regularSoundEffects.hover:Play()
+			end
+			if nextButtonTween then
+				nextButtonTween:Play()
+			end
 
 			updateAndSortPlayerList()
 
-			if #v31_spectatablePlayers == 0 then
-				v0.setSpectatorStuff(nil)
+			if #spectatablePlayers == 0 then
+				spectate.setSpectatorStuff(nil)
 				return
 			end
 
-			if v27_spectateIndex < 1 or v27_spectateIndex > #v31_spectatablePlayers then
-				v27_spectateIndex = 1
+			if spectateIndex < 1 or spectateIndex > #spectatablePlayers then
+				spectateIndex = 1
 			end
 
-			v27_spectateIndex = v27_spectateIndex + 1
-			if v27_spectateIndex > #v31_spectatablePlayers then
-				v27_spectateIndex = 1 
+			spectateIndex = spectateIndex + 1
+			if spectateIndex > #spectatablePlayers then
+				spectateIndex = 1
 			end
 
-			local targetPlayer = v31_spectatablePlayers[v27_spectateIndex]
-			if validateSpectateTarget(targetPlayer) then
-				v0.setSpectatorStuff(targetPlayer)
+			local targetCharacter = spectatablePlayers[spectateIndex]
+			if validateSpectateTarget(targetCharacter) then
+				spectate.setSpectatorStuff(targetCharacter)
 			else
 				updateAndSortPlayerList()
-				if #v31_spectatablePlayers > 0 then
-					v27_spectateIndex = 1
-					v0.setSpectatorStuff(v31_spectatablePlayers[v27_spectateIndex])
+				if #spectatablePlayers > 0 then
+					spectateIndex = 1
+					spectate.setSpectatorStuff(spectatablePlayers[spectateIndex])
 				else
-					v0.setSpectatorStuff(nil)
+					spectate.setSpectatorStuff(nil)
 				end
 			end
 		end
 	end
 
-	v0.spectatePrevious = function(v64_actionName, v65_inputState)
-		if v64_actionName == "previous" and v65_inputState == Enum.UserInputState.Begin then
-			if v18 and v18.hover then v18.hover:Play() end
-			if v25_prevButtonTween then v25_prevButtonTween:Play() end
+	function spectate.spectatePrevious(actionName, inputState)
+		if actionName == "previous" and inputState == Enum.UserInputState.Begin then
+			if regularSoundEffects and regularSoundEffects.hover then
+				regularSoundEffects.hover:Play()
+			end
+			if previousButtonTween then
+				previousButtonTween:Play()
+			end
 
 			updateAndSortPlayerList()
 
-			if #v31_spectatablePlayers == 0 then
-				v0.setSpectatorStuff(nil)
+			if #spectatablePlayers == 0 then
+				spectate.setSpectatorStuff(nil)
 				return
 			end
 
-			if v27_spectateIndex < 1 or v27_spectateIndex > #v31_spectatablePlayers then
-				v27_spectateIndex = 1
+			if spectateIndex < 1 or spectateIndex > #spectatablePlayers then
+				spectateIndex = 1
 			end
 
-			v27_spectateIndex = v27_spectateIndex - 1
-			if v27_spectateIndex < 1 then
-				v27_spectateIndex = #v31_spectatablePlayers 
+			spectateIndex = spectateIndex - 1
+			if spectateIndex < 1 then
+				spectateIndex = #spectatablePlayers
 			end
 
-			local targetPlayer = v31_spectatablePlayers[v27_spectateIndex]
-			if validateSpectateTarget(targetPlayer) then
-				v0.setSpectatorStuff(targetPlayer)
+			local targetCharacter = spectatablePlayers[spectateIndex]
+			if validateSpectateTarget(targetCharacter) then
+				spectate.setSpectatorStuff(targetCharacter)
 			else
 				updateAndSortPlayerList()
-				if #v31_spectatablePlayers > 0 then
-					v27_spectateIndex = #v31_spectatablePlayers
-					v0.setSpectatorStuff(v31_spectatablePlayers[v27_spectateIndex])
+				if #spectatablePlayers > 0 then
+					spectateIndex = #spectatablePlayers
+					spectate.setSpectatorStuff(spectatablePlayers[spectateIndex])
 				else
-					v0.setSpectatorStuff(nil)
+					spectate.setSpectatorStuff(nil)
 				end
 			end
 		end
 	end
 
-	v0.spectateBind = function(v66_actionName, v67_inputState)
-		if v66_actionName == "spectate" and v67_inputState == Enum.UserInputState.Begin then
-			if v2 then 
-				v2.activateButton(v6)
-				v2.enableButton(v6)
+	function spectate.spectateBind(actionName, inputState)
+		if actionName == "spectate" and inputState == Enum.UserInputState.Begin then
+			if buttonsModule then
+				buttonsModule.activateButton(spectateButton)
+				buttonsModule.enableButton(spectateButton)
 			end
 
-			if v4.Visible == true then
-				v4.Visible = false
+			if spectateHud.Visible == true then
+				spectateHud.Visible = false
 			else
 				local livePlayerCount = 0
-				for _, char_model in pairs(v9:GetTagged("in-game")) do
-					if not v9:HasTag(char_model, "dead") then
+				for _, characterModel in pairs(collectionService:GetTagged("in-game")) do
+					if not collectionService:HasTag(characterModel, "dead") then
 						livePlayerCount = livePlayerCount + 1
 					end
 				end
 
-				if livePlayerCount > 0 and (v16 and not v16.Value) then 
-					v4.Visible = true
+				if livePlayerCount > 0 and (gameOverSetting and not gameOverSetting.Value) then
+					spectateHud.Visible = true
 				end
 			end
 		end
 	end
 
-	v0.spectateReset = function(v_actionName, v_inputState)
-		if v_actionName == "spectateReset" and v_inputState == Enum.UserInputState.Begin then
+	function spectate.spectateReset(actionName, inputState)
+		if actionName == "spectateReset" and inputState == Enum.UserInputState.Begin then
 			emergencySpectateReset()
 		end
 	end
 
-	local function v73_setButtonFeedback(v68_button)
-		if not v68_button or not v68_button:FindFirstChild("shadow") then return end 
+	local function setButtonFeedback(button)
+		if not button or not button:FindFirstChild("shadow") then
+			return
+		end
 		local isHovering = false
-		local originalTextColor = v68_button.shadow.TextColor3
-		local connMouseEnter, connMouseLeave, connAncestryChanged
+		local originalTextColor = button.shadow.TextColor3
+		local mouseEnterConnection, mouseLeaveConnection, ancestryChangedConnection
 
-		connMouseEnter = v68_button.MouseEnter:Connect(function()
+		mouseEnterConnection = button.MouseEnter:Connect(function()
 			if not isHovering then
 				isHovering = true
-				v68_button.shadow.TextColor3 = Color3.fromRGB(255, 255, 0) 
+				button.shadow.TextColor3 = Color3.fromRGB(255, 255, 0)
 			end
 		end)
-		connMouseLeave = v68_button.MouseLeave:Connect(function()
+		mouseLeaveConnection = button.MouseLeave:Connect(function()
 			if isHovering then
 				isHovering = false
-				if v68_button == l_freeCam_0 then 
-					if v30_isFreeCamActive then
-						v68_button.shadow.TextColor3 = Color3.fromRGB(0, 255, 0) 
+				if button == freeCamButton then
+					if freeCamActive then
+						button.shadow.TextColor3 = Color3.fromRGB(0, 255, 0)
 					else
-						v68_button.shadow.TextColor3 = originalTextColor
+						button.shadow.TextColor3 = originalTextColor
 					end
 				else
-					v68_button.shadow.TextColor3 = originalTextColor
+					button.shadow.TextColor3 = originalTextColor
 				end
 			end
 		end)
 
-		if v68_button:IsA("GuiObject") then
-			connAncestryChanged = v68_button.AncestryChanged:Connect(function(_, parent)
-				if not parent then 
-					if connMouseEnter then connMouseEnter:Disconnect() connMouseEnter = nil end
-					if connMouseLeave then connMouseLeave:Disconnect() connMouseLeave = nil end
-					if connAncestryChanged then connAncestryChanged:Disconnect() connAncestryChanged = nil end
+		if button:IsA("GuiObject") then
+			ancestryChangedConnection = button.AncestryChanged:Connect(function(_, parent)
+				if not parent then
+					if mouseEnterConnection then
+						mouseEnterConnection:Disconnect()
+						mouseEnterConnection = nil
+					end
+					if mouseLeaveConnection then
+						mouseLeaveConnection:Disconnect()
+						mouseLeaveConnection = nil
+					end
+					if ancestryChangedConnection then
+						ancestryChangedConnection:Disconnect()
+						ancestryChangedConnection = nil
+					end
 				end
 			end)
 		end
 	end
 
-	local function v74_updateSpectateButtonAndBinds()
-		if v5 and v5.Visible == true then 
-			local device = v1:GetAttribute("currentActiveDevice")
+	local function updateSpectateButtonAndBinds()
+		if buttonsHud and buttonsHud.Visible == true then
+			local device = stats:GetAttribute("currentActiveDevice")
 			local bindIconVisible = true
 			local bindIconId = ""
 
 			if device == "computer" then
-				if v17 and v17.requestAsset then
+				if dataStorage and dataStorage.requestAsset then
 					local success, result = pcall(function()
-						return v17.requestAsset("bindIcons", "E")
+						return dataStorage.requestAsset("bindIcons", "E")
 					end)
 					if success and result then
 						bindIconId = result
@@ -388,9 +463,9 @@ v0.setSpectateStuff = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, _, _, v12, v1
 					bindIconVisible = false
 				end
 			elseif device == "xbox" then
-				if v17 and v17.requestAsset then
+				if dataStorage and dataStorage.requestAsset then
 					local success, result = pcall(function()
-						return v17.requestAsset("bindIcons", "ButtonX")
+						return dataStorage.requestAsset("bindIcons", "ButtonX")
 					end)
 					if success and result then
 						bindIconId = result
@@ -401,9 +476,9 @@ v0.setSpectateStuff = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, _, _, v12, v1
 					bindIconVisible = false
 				end
 			elseif device == "playstation" then
-				if v17 and v17.requestAsset then
+				if dataStorage and dataStorage.requestAsset then
 					local success, result = pcall(function()
-						return v17.requestAsset("bindIcons", "ButtonSquare")
+						return dataStorage.requestAsset("bindIcons", "ButtonSquare")
 					end)
 					if success and result then
 						bindIconId = result
@@ -413,183 +488,225 @@ v0.setSpectateStuff = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, _, _, v12, v1
 				else
 					bindIconVisible = false
 				end
-			else 
+			else
 				bindIconVisible = false
 			end
 
-			if v6 and v6.bind then
-				v6.bind.Visible = bindIconVisible
-				if bindIconVisible and bindIconId and bindIconId ~= "" then 
-					v6.bind.Image = "rbxassetid://" .. bindIconId 
+			if spectateButton and spectateButton.bind then
+				spectateButton.bind.Visible = bindIconVisible
+				if bindIconVisible and bindIconId and bindIconId ~= "" then
+					spectateButton.bind.Image = "rbxassetid://" .. bindIconId
 				end
 			end
 
-			if v32_spectateButtonBindConn then v32_spectateButtonBindConn:Disconnect() v32_spectateButtonBindConn = nil end
-			if v6 then
-				v32_spectateButtonBindConn = v6.MouseButton1Click:Connect(function()
-					v0.spectateBind("spectate", Enum.UserInputState.Begin)
+			if spectateButtonBindConnection then
+				spectateButtonBindConnection:Disconnect()
+				spectateButtonBindConnection = nil
+			end
+			if spectateButton then
+				spectateButtonBindConnection = spectateButton.MouseButton1Click:Connect(function()
+					spectate.spectateBind("spectate", Enum.UserInputState.Begin)
 				end)
 			end
 
-			v8:UnbindAction("spectate") 
-			v8:BindAction("spectate", v0.spectateBind, false, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
-		else 
-			if v32_spectateButtonBindConn then v32_spectateButtonBindConn:Disconnect() v32_spectateButtonBindConn = nil end
-			v8:UnbindAction("spectate")
-			if v6 and v6.bind then v6.bind.Visible = false end
+			contextActionService:UnbindAction("spectate")
+			contextActionService:BindAction("spectate", spectate.spectateBind, false, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
+		else
+			if spectateButtonBindConnection then
+				spectateButtonBindConnection:Disconnect()
+				spectateButtonBindConnection = nil
+			end
+			contextActionService:UnbindAction("spectate")
+			if spectateButton and spectateButton.bind then
+				spectateButton.bind.Visible = false
+			end
 		end
 	end
 
-	v73_setButtonFeedback(l_next_0)
-	v73_setButtonFeedback(l_previous_0)
-	v73_setButtonFeedback(l_freeCam_0)
+	setButtonFeedback(nextButton)
+	setButtonFeedback(previousButton)
+	setButtonFeedback(freeCamButton)
 
-	if v33_spectateUIVisibleConn then v33_spectateUIVisibleConn:Disconnect() v33_spectateUIVisibleConn = nil end 
-	v33_spectateUIVisibleConn = v4:GetPropertyChangedSignal("Visible"):Connect(function()
-		local playerListUpdateConnections = {} 
-		local v4_visibility_cleanup_conn = nil 
+	if spectateHudVisibleConnection then
+		spectateHudVisibleConnection:Disconnect()
+		spectateHudVisibleConnection = nil
+	end
+	spectateHudVisibleConnection = spectateHud:GetPropertyChangedSignal("Visible"):Connect(function()
+		local playerListUpdateConnections = {}
+		local spectateHudCleanupConnection = nil
 
-		if v4.Visible == true then
-			if v14 then v14.Visible = true end
-			if v6 then v6.ImageColor3 = Color3.fromRGB(255, 255, 0) end
+		if spectateHud.Visible == true then
+			if healthbarsHud then
+				healthbarsHud.Visible = true
+			end
+			if spectateButton then
+				spectateButton.ImageColor3 = Color3.fromRGB(255, 255, 0)
+			end
 
-			if v29_nextButtonClickConn then v29_nextButtonClickConn:Disconnect() v29_nextButtonClickConn = nil end
-			if l_next_0 then
-				v29_nextButtonClickConn = l_next_0.MouseButton1Click:Connect(function()
-					v0.spectateNext("next", Enum.UserInputState.Begin)
+			if nextButtonClickConnection then
+				nextButtonClickConnection:Disconnect()
+				nextButtonClickConnection = nil
+			end
+			if nextButton then
+				nextButtonClickConnection = nextButton.MouseButton1Click:Connect(function()
+					spectate.spectateNext("next", Enum.UserInputState.Begin)
 				end)
 			end
-			v8:UnbindAction("next")
-			v8:BindActionAtPriority("next", v0.spectateNext, false, 2002, Enum.KeyCode.D, Enum.KeyCode.ButtonR2, Enum.KeyCode.Right)
+			contextActionService:UnbindAction("next")
+			contextActionService:BindActionAtPriority("next", spectate.spectateNext, false, 2002, Enum.KeyCode.D, Enum.KeyCode.ButtonR2, Enum.KeyCode.Right)
 
-			if v28_prevButtonClickConn then v28_prevButtonClickConn:Disconnect() v28_prevButtonClickConn = nil end
-			if l_previous_0 then
-				v28_prevButtonClickConn = l_previous_0.MouseButton1Click:Connect(function()
-					v0.spectatePrevious("previous", Enum.UserInputState.Begin)
+			if previousButtonClickConnection then
+				previousButtonClickConnection:Disconnect()
+				previousButtonClickConnection = nil
+			end
+			if previousButton then
+				previousButtonClickConnection = previousButton.MouseButton1Click:Connect(function()
+					spectate.spectatePrevious("previous", Enum.UserInputState.Begin)
 				end)
 			end
-			v8:UnbindAction("previous")
-			v8:BindActionAtPriority("previous", v0.spectatePrevious, false, 2002, Enum.KeyCode.A, Enum.KeyCode.ButtonL2, Enum.KeyCode.Left)
+			contextActionService:UnbindAction("previous")
+			contextActionService:BindActionAtPriority("previous", spectate.spectatePrevious, false, 2002, Enum.KeyCode.A, Enum.KeyCode.ButtonL2, Enum.KeyCode.Left)
 
-			v8:UnbindAction("spectateReset")
-			v8:BindAction("spectateReset", v0.spectateReset, false, Enum.KeyCode.R)
+			contextActionService:UnbindAction("spectateReset")
+			contextActionService:BindAction("spectateReset", spectate.spectateReset, false, Enum.KeyCode.R)
 
-			local function refreshSpectateAfterListChange(affectedPlayer, actionType) 
+			-- (both arguments are ignored: the player list is rebuilt from the tags)
+			local function refreshSpectateAfterListChange(_, _)
 				local previouslySpectatedCharacter = nil
-				if v31_spectatablePlayers[v27_spectateIndex] then
-					previouslySpectatedCharacter = v31_spectatablePlayers[v27_spectateIndex]
+				if spectatablePlayers[spectateIndex] then
+					previouslySpectatedCharacter = spectatablePlayers[spectateIndex]
 				end
 
 				updateAndSortPlayerList()
 
-				if #v31_spectatablePlayers == 0 then
-					v0.setSpectatorStuff(nil)
-					v4.Visible = false 
+				if #spectatablePlayers == 0 then
+					spectate.setSpectatorStuff(nil)
+					spectateHud.Visible = false
 					return
 				end
 
-				local newTargetIndex = v27_spectateIndex
+				local newTargetIndex = spectateIndex
 				if previouslySpectatedCharacter then
 					local foundOldTarget = false
-					for i, plrChar in ipairs(v31_spectatablePlayers) do
-						if plrChar == previouslySpectatedCharacter then
-							newTargetIndex = i
+					for index, playerCharacter in ipairs(spectatablePlayers) do
+						if playerCharacter == previouslySpectatedCharacter then
+							newTargetIndex = index
 							foundOldTarget = true
 							break
 						end
 					end
-					if not foundOldTarget then 
-						newTargetIndex = 1 
+					if not foundOldTarget then
+						newTargetIndex = 1
 					end
-				else 
+				else
 					newTargetIndex = 1
 				end
-				
-				v27_spectateIndex = math.max(1, math.min(newTargetIndex, #v31_spectatablePlayers))
+
+				spectateIndex = math.max(1, math.min(newTargetIndex, #spectatablePlayers))
 				pcall(function()
-					if #v31_spectatablePlayers > 0 and validateSpectateTarget(v31_spectatablePlayers[v27_spectateIndex]) then
-						v0.setSpectatorStuff(v31_spectatablePlayers[v27_spectateIndex])
-					else 
+					if #spectatablePlayers > 0 and validateSpectateTarget(spectatablePlayers[spectateIndex]) then
+						spectate.setSpectatorStuff(spectatablePlayers[spectateIndex])
+					else
 						emergencySpectateReset()
 					end
 				end)
 			end
 
-			updateAndSortPlayerList() 
-			if #v31_spectatablePlayers > 0 then
-				v27_spectateIndex = 1 
-				v0.setSpectatorStuff(v31_spectatablePlayers[v27_spectateIndex])
+			updateAndSortPlayerList()
+			if #spectatablePlayers > 0 then
+				spectateIndex = 1
+				spectate.setSpectatorStuff(spectatablePlayers[spectateIndex])
 			else
-				v0.setSpectatorStuff(nil) 
-				v4.Visible = false 
-				return 
+				spectate.setSpectatorStuff(nil)
+				spectateHud.Visible = false
+				return
 			end
 
-			playerListUpdateConnections.inGameAdded = v9:GetInstanceAddedSignal("in-game"):Connect(function(v82_charJoined)
-				v61_setSpectatorTag(v82_charJoined)
-				refreshSpectateAfterListChange(v82_charJoined, "joined")
+			playerListUpdateConnections.inGameAdded = collectionService:GetInstanceAddedSignal("in-game"):Connect(function(joinedCharacter)
+				setSpectatorTag(joinedCharacter)
+				refreshSpectateAfterListChange(joinedCharacter, "joined")
 			end)
 
-			playerListUpdateConnections.deadAdded = v9:GetInstanceAddedSignal("dead"):Connect(function(v83_charDied)
-				refreshSpectateAfterListChange(v83_charDied, "died")
+			playerListUpdateConnections.deadAdded = collectionService:GetInstanceAddedSignal("dead"):Connect(function(diedCharacter)
+				refreshSpectateAfterListChange(diedCharacter, "died")
 			end)
 
-			playerListUpdateConnections.deadRemoved = v9:GetInstanceRemovedSignal("dead"):Connect(function(v86_charRevived) 
-				if v9:HasTag(v86_charRevived, "in-game") then 
-					refreshSpectateAfterListChange(v86_charRevived, "revived")
+			playerListUpdateConnections.deadRemoved = collectionService:GetInstanceRemovedSignal("dead"):Connect(function(revivedCharacter)
+				if collectionService:HasTag(revivedCharacter, "in-game") then
+					refreshSpectateAfterListChange(revivedCharacter, "revived")
 				end
 			end)
-			
-			playerListUpdateConnections.inGameRemoved = v9:GetInstanceRemovedSignal("in-game"):Connect(function(v87_charLeft) 
-				if v87_charLeft and v87_charLeft:FindFirstChild("tag") then
-					v87_charLeft.tag:Destroy()
+
+			playerListUpdateConnections.inGameRemoved = collectionService:GetInstanceRemovedSignal("in-game"):Connect(function(leftCharacter)
+				if leftCharacter and leftCharacter:FindFirstChild("tag") then
+					leftCharacter.tag:Destroy()
 				end
-				
+
 				pcall(function()
-					refreshSpectateAfterListChange(v87_charLeft, "left")
+					refreshSpectateAfterListChange(leftCharacter, "left")
 				end)
 			end)
-			
+
 			pcall(function()
-				for _, playerModel in pairs(v31_spectatablePlayers) do 
-					v61_setSpectatorTag(playerModel)
+				for _, playerModel in pairs(spectatablePlayers) do
+					setSpectatorTag(playerModel)
 				end
 			end)
 
-			if v4_visibility_cleanup_conn then v4_visibility_cleanup_conn:Disconnect() v4_visibility_cleanup_conn = nil end
-			v4_visibility_cleanup_conn = v4:GetPropertyChangedSignal("Visible"):Connect(function()
-				if v4.Visible == false then 
-					if v4_visibility_cleanup_conn then v4_visibility_cleanup_conn:Disconnect() v4_visibility_cleanup_conn = nil end
-					for name, conn in pairs(playerListUpdateConnections) do
-						if conn then conn:Disconnect() playerListUpdateConnections[name] = nil end
+			if spectateHudCleanupConnection then
+				spectateHudCleanupConnection:Disconnect()
+				spectateHudCleanupConnection = nil
+			end
+			spectateHudCleanupConnection = spectateHud:GetPropertyChangedSignal("Visible"):Connect(function()
+				if spectateHud.Visible == false then
+					if spectateHudCleanupConnection then
+						spectateHudCleanupConnection:Disconnect()
+						spectateHudCleanupConnection = nil
 					end
-					table.clear(v31_spectatablePlayers) 
+					for name, connection in pairs(playerListUpdateConnections) do
+						if connection then
+							connection:Disconnect()
+							playerListUpdateConnections[name] = nil
+						end
+					end
+					table.clear(spectatablePlayers)
 				end
 			end)
+		else
+			if healthbarsHud then
+				healthbarsHud.Visible = false
+			end
+			if freeCamModule then
+				freeCamModule.stopFreecam()
+			end
+			freeCamActive = false
+			if spectateButton then
+				spectateButton.ImageColor3 = Color3.fromRGB(255, 255, 255)
+			end
+			contextActionService:UnbindAction("next")
+			contextActionService:UnbindAction("previous")
+			contextActionService:UnbindAction("spectateReset")
 
-		else 
-			if v14 then v14.Visible = false end
-			if v26_freeCamModule then v26_freeCamModule.stopFreecam() end
-			v30_isFreeCamActive = false 
-			if v6 then v6.ImageColor3 = Color3.fromRGB(255, 255, 255) end
-			v8:UnbindAction("next")
-			v8:UnbindAction("previous")
-			v8:UnbindAction("spectateReset")
-
-			if v16 and not v16.Value then 
-				if v3 and v12 and v12.Parent then 
-					v3.CameraSubject = v12 
+			if gameOverSetting and not gameOverSetting.Value then
+				if currentCamera and humanoid and humanoid.Parent then
+					currentCamera.CameraSubject = humanoid
 				end
 			end
 
-			v27_spectateIndex = 1 
+			spectateIndex = 1
 
-			if v29_nextButtonClickConn then v29_nextButtonClickConn:Disconnect() v29_nextButtonClickConn = nil end
-			if v28_prevButtonClickConn then v28_prevButtonClickConn:Disconnect() v28_prevButtonClickConn = nil end
+			if nextButtonClickConnection then
+				nextButtonClickConnection:Disconnect()
+				nextButtonClickConnection = nil
+			end
+			if previousButtonClickConnection then
+				previousButtonClickConnection:Disconnect()
+				previousButtonClickConnection = nil
+			end
 
-			cleanupSpectateTargetConnections() 
+			cleanupSpectateTargetConnections()
 
-			for _, playerModel in pairs(v9:GetTagged("in-game")) do 
+			for _, playerModel in pairs(collectionService:GetTagged("in-game")) do
 				if playerModel and playerModel:FindFirstChild("tag") then
 					playerModel.tag:Destroy()
 				end
@@ -597,93 +714,140 @@ v0.setSpectateStuff = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, _, _, v12, v1
 		end
 	end)
 
-	if v34_freeCamButtonClickConn then v34_freeCamButtonClickConn:Disconnect() v34_freeCamButtonClickConn = nil end
-	if l_freeCam_0 then
-		v34_freeCamButtonClickConn = l_freeCam_0.MouseButton1Click:Connect(function()
-			v30_isFreeCamActive = not v30_isFreeCamActive 
-			if v18 and v18.buttonClick then v18.buttonClick:Play() end
+	if freeCamButtonClickConnection then
+		freeCamButtonClickConnection:Disconnect()
+		freeCamButtonClickConnection = nil
+	end
+	if freeCamButton then
+		freeCamButtonClickConnection = freeCamButton.MouseButton1Click:Connect(function()
+			freeCamActive = not freeCamActive
+			if regularSoundEffects and regularSoundEffects.buttonClick then
+				regularSoundEffects.buttonClick:Play()
+			end
 
-			if v30_isFreeCamActive then 
-				if l_freeCam_0.shadow then l_freeCam_0.shadow.TextColor3 = Color3.fromRGB(0, 255, 0) end
-				if v26_freeCamModule then v26_freeCamModule.startFreecam() end
-			else 
-				if l_freeCam_0.shadow then l_freeCam_0.shadow.TextColor3 = Color3.fromRGB(255, 255, 127) end
-				if v26_freeCamModule then v26_freeCamModule.stopFreecam() end
+			if freeCamActive then
+				if freeCamButton.shadow then
+					freeCamButton.shadow.TextColor3 = Color3.fromRGB(0, 255, 0)
+				end
+				if freeCamModule then
+					freeCamModule.startFreecam()
+				end
+			else
+				if freeCamButton.shadow then
+					freeCamButton.shadow.TextColor3 = Color3.fromRGB(255, 255, 127)
+				end
+				if freeCamModule then
+					freeCamModule.stopFreecam()
+				end
 			end
 		end)
 	end
 
-    -- [FIX INICIO] Limpieza completa de todas las conexiones al morir
-	if v35_localPlayerDiedConn then v35_localPlayerDiedConn:Disconnect() v35_localPlayerDiedConn = nil end
-	if v12 then  -- v12 is actually the Humanoid in this module scope
-		v35_localPlayerDiedConn = v12.Died:Connect(function()
-			if v35_localPlayerDiedConn then v35_localPlayerDiedConn:Disconnect() v35_localPlayerDiedConn = nil end 
-			
-            -- Detener freecam si está activa
-			if v26_freeCamModule then v26_freeCamModule.stopFreecam() end
-			v30_isFreeCamActive = false 
-			
-			if v16 then v16.Value = false end
-			v4.Visible = false 
-            
-            -- Desvincular todas las acciones de CAS
-			v8:UnbindAction("spectate")
-			v8:UnbindAction("next")
-			v8:UnbindAction("previous")
-			v8:UnbindAction("spectateReset")
-			
-            -- Limpiar eventos de clic de botones
-			if v29_nextButtonClickConn then v29_nextButtonClickConn:Disconnect() v29_nextButtonClickConn = nil end
-			if v28_prevButtonClickConn then v28_prevButtonClickConn:Disconnect() v28_prevButtonClickConn = nil end
-            if v32_spectateButtonBindConn then v32_spectateButtonBindConn:Disconnect() v32_spectateButtonBindConn = nil end
-            
-            -- Ocultar botón principal
-			if v5 then v5.Visible = false end 
+	-- full clean-up of every connection when the local player dies
+	if humanoidDiedConnection then
+		humanoidDiedConnection:Disconnect()
+		humanoidDiedConnection = nil
+	end
+	if humanoid then
+		humanoidDiedConnection = humanoid.Died:Connect(function()
+			if humanoidDiedConnection then
+				humanoidDiedConnection:Disconnect()
+				humanoidDiedConnection = nil
+			end
+
+			-- stop the free camera if it is active
+			if freeCamModule then
+				freeCamModule.stopFreecam()
+			end
+			freeCamActive = false
+
+			if gameOverSetting then
+				gameOverSetting.Value = false
+			end
+			spectateHud.Visible = false
+
+			-- unbind every ContextActionService action
+			contextActionService:UnbindAction("spectate")
+			contextActionService:UnbindAction("next")
+			contextActionService:UnbindAction("previous")
+			contextActionService:UnbindAction("spectateReset")
+
+			-- clear the button click events
+			if nextButtonClickConnection then
+				nextButtonClickConnection:Disconnect()
+				nextButtonClickConnection = nil
+			end
+			if previousButtonClickConnection then
+				previousButtonClickConnection:Disconnect()
+				previousButtonClickConnection = nil
+			end
+			if spectateButtonBindConnection then
+				spectateButtonBindConnection:Disconnect()
+				spectateButtonBindConnection = nil
+			end
+
+			-- hide the main button's HUD
+			if buttonsHud then
+				buttonsHud.Visible = false
+			end
 		end)
 	end
-    -- [FIX FIN]
 
-	if v36_playerListEmptyCheckConn then v36_playerListEmptyCheckConn:Disconnect() v36_playerListEmptyCheckConn = nil end
-	v36_playerListEmptyCheckConn = v9:GetInstanceRemovedSignal("in-game"):Connect(function()
+	if playerListEmptyCheckConnection then
+		playerListEmptyCheckConnection:Disconnect()
+		playerListEmptyCheckConnection = nil
+	end
+	playerListEmptyCheckConnection = collectionService:GetInstanceRemovedSignal("in-game"):Connect(function()
 		local livePlayerCount = 0
-		for _, char_model in pairs(v9:GetTagged("in-game")) do
-			if not v9:HasTag(char_model, "dead") then
+		for _, characterModel in pairs(collectionService:GetTagged("in-game")) do
+			if not collectionService:HasTag(characterModel, "dead") then
 				livePlayerCount = livePlayerCount + 1
 			end
 		end
-		if livePlayerCount <= 0 and v4.Visible == true then
-			v4.Visible = false
+		if livePlayerCount <= 0 and spectateHud.Visible == true then
+			spectateHud.Visible = false
 		end
 	end)
 
-	if v16 then 
-		if v37_externalFreeCamChangedConn then v37_externalFreeCamChangedConn:Disconnect() v37_externalFreeCamChangedConn = nil end
-		v37_externalFreeCamChangedConn = v16:GetPropertyChangedSignal("Value"):Connect(function()
-			if v16.Value == true then 
-				v30_isFreeCamActive = true
-				if l_freeCam_0 and l_freeCam_0.shadow then l_freeCam_0.shadow.TextColor3 = Color3.fromRGB(0, 255, 0) end
-				if v4 and v4.Visible then
-					v4.Visible = false 
+	if gameOverSetting then
+		if gameOverChangedConnection then
+			gameOverChangedConnection:Disconnect()
+			gameOverChangedConnection = nil
+		end
+		gameOverChangedConnection = gameOverSetting:GetPropertyChangedSignal("Value"):Connect(function()
+			if gameOverSetting.Value == true then
+				freeCamActive = true
+				if freeCamButton and freeCamButton.shadow then
+					freeCamButton.shadow.TextColor3 = Color3.fromRGB(0, 255, 0)
 				end
-			else 
-				v30_isFreeCamActive = false
-				if l_freeCam_0 and l_freeCam_0.shadow then 
-					l_freeCam_0.shadow.TextColor3 = Color3.fromRGB(255,255,127) 
+				if spectateHud and spectateHud.Visible then
+					spectateHud.Visible = false
+				end
+			else
+				freeCamActive = false
+				if freeCamButton and freeCamButton.shadow then
+					freeCamButton.shadow.TextColor3 = Color3.fromRGB(255, 255, 127)
 				end
 			end
 		end)
 	end
 
-	if v38_mainSpectateButtonVisibleConn then v38_mainSpectateButtonVisibleConn:Disconnect() v38_mainSpectateButtonVisibleConn = nil end
-	if v5 then 
-		v38_mainSpectateButtonVisibleConn = v5:GetPropertyChangedSignal("Visible"):Connect(v74_updateSpectateButtonAndBinds)
+	if buttonsHudVisibleConnection then
+		buttonsHudVisibleConnection:Disconnect()
+		buttonsHudVisibleConnection = nil
+	end
+	if buttonsHud then
+		buttonsHudVisibleConnection = buttonsHud:GetPropertyChangedSignal("Visible"):Connect(updateSpectateButtonAndBinds)
 	end
 
-	if v39_deviceChangedConn then v39_deviceChangedConn:Disconnect() v39_deviceChangedConn = nil end
-	if v1 then 
-		v39_deviceChangedConn = v1:GetAttributeChangedSignal("currentActiveDevice"):Connect(v74_updateSpectateButtonAndBinds)
+	if deviceChangedConnection then
+		deviceChangedConnection:Disconnect()
+		deviceChangedConnection = nil
+	end
+	if stats then
+		deviceChangedConnection = stats:GetAttributeChangedSignal("currentActiveDevice"):Connect(updateSpectateButtonAndBinds)
 	end
 
-	v74_updateSpectateButtonAndBinds() 
+	updateSpectateButtonAndBinds()
 end
-return v0
+return spectate

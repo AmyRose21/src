@@ -1,100 +1,124 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    AFK BUTTON  (client side)
 
+    AFK toggle of the HUD buttons (hud.buttons.afkButton). While the buttons HUD is visible the
+    "afk" action is bound (Q / ButtonY and the button's click): a player who can play is put in
+    AFK ("addAfk"), a player already in AFK (no "canPlay" tag on the character) is taken out
+    ("removeAfk"); the button icon turns yellow and the "afkMessage" label appears while AFK.
+    A short task after wiring mirrors the server state once (the tag may still be replicating).
+    The module is required and called by buttons/init.luau; nothing else uses it.
+
+    setAfkStuff(...) arguments (from the call site in buttons/init.luau):
+       1  stats                  Folder        PlayerGui.stats (currentActiveDevice attribute)
+       2  buttonsModule          module        require(script) of buttons/init.luau (activateButton / enableButton)
+       3  afkButton              ImageButton   hud.buttons.afkButton (icon colour, bind icon, MouseButton1Click)
+       4  actionsRemote          RemoteEvent   remotes.actions (FireServer "addAfk" / "removeAfk")
+       5  character              Model         the local player's character ("canPlay" tag)
+       6  contextActionService   ContextActionService (bind / unbind "afk")
+       7  collectionService      CollectionService ("canPlay" tag)
+       8  _                      UserInputService (unused)
+       9  buttonsHud             GuiObject     hud.buttons (afkMessage child, Visible, Destroying)
+      10  dataStorage            module        client dataStorage (requestAsset for the bind icons)
+
+    Comments that were written in Spanish in the decompiled file were translated.
+]]
 return {
-    setAfkStuff = function(v0, v1, v2, v3, v4, v5, v6, _, v8, v9) --[[ Line: 3 ]] --[[ Name: setAfkStuff ]]
-        
-        -- [FIX MEMORY LEAK] Limpieza preventiva
-        v5:UnbindAction("afk")
-        
-        local l_afkMessage_0 = v8:WaitForChild("afkMessage")
-        local v11 = nil
-        local v12 = nil
-        local v13 = nil
-        
-        -- [FIX] Limpieza al destruir la GUI (Muerte/Reinicio)
-        local destroyConnection = nil
-        destroyConnection = v8.Destroying:Connect(function()
-            if destroyConnection then destroyConnection:Disconnect() destroyConnection = nil end
-            v5:UnbindAction("afk")
-        end)
+	setAfkStuff = function(stats, buttonsModule, afkButton, actionsRemote, character, contextActionService, collectionService, _, buttonsHud, dataStorage)
+		-- [FIX MEMORY LEAK] preventive clean-up
+		contextActionService:UnbindAction("afk")
 
-        -- [NUEVO: ACTUALIZACIÓN VISUAL INICIAL]
-        -- Comprobamos si el servidor nos quitó el tag "canPlay" (significa que estamos AFK guardados)
-        task.spawn(function()
-            -- Esperamos un poco a que el tag se replique del servidor al cliente
-            task.wait(0.5)
-            
-            -- Si el personaje existe y NO tiene "canPlay", significa que está AFK
-            if v4 and v4.Parent and not v6:HasTag(v4, "canPlay") then
-                v2.ImageColor3 = Color3.fromRGB(255, 255, 0) -- Amarillo (Activo)
-                l_afkMessage_0.Visible = true
-            else
-                v2.ImageColor3 = Color3.fromRGB(255, 255, 255) -- Blanco (Inactivo)
-                l_afkMessage_0.Visible = false
-            end
-        end)
+		local afkMessage = buttonsHud:WaitForChild("afkMessage")
+		local buttonClickConnection = nil
+		local buttonsHudVisibleConnection = nil
+		local deviceChangedConnection = nil
 
-        local function _(v14, v15) --[[ Line: 16 ]]
-            -- upvalues: v2 (copy), l_afkMessage_0 (copy)
-            v2.ImageColor3 = v14
-            l_afkMessage_0.Visible = v15
-        end
-        
-        local function v19(v17, v18) --[[ Line: 23 ]]
-            -- upvalues: v1 (copy), v2 (copy), v6 (copy), v4 (copy), l_afkMessage_0 (copy), v3 (copy)
-            if v17 == "afk" and v18 == Enum.UserInputState.Begin then
-                -- [FIX] Verificar que la GUI siga existiendo antes de actuar
-                if not v2 or not v2.Parent or not l_afkMessage_0.Parent then return end
+		-- [FIX] clean-up when the GUI is destroyed (death / restart)
+		local destroyConnection = nil
+		destroyConnection = buttonsHud.Destroying:Connect(function()
+			if destroyConnection then
+				destroyConnection:Disconnect()
+				destroyConnection = nil
+			end
+			contextActionService:UnbindAction("afk")
+		end)
 
-                v1.activateButton(v2)
-                v1.enableButton(v2)
-                
-                -- Si puede jugar, lo ponemos AFK
-                if v6:HasTag(v4, "canPlay") then
-                    v2.ImageColor3 = Color3.fromRGB(255, 255, 0)
-                    l_afkMessage_0.Visible = true
-                    v3:FireServer("addAfk")
+		-- [NEW: INITIAL VISUAL UPDATE]
+		-- Check whether the server removed the "canPlay" tag from us (meaning we are AFK)
+		task.spawn(function()
+			-- wait a little so the tag replicates from the server to the client
+			task.wait(0.5)
+
+			-- if the character exists and does NOT have "canPlay", the player is AFK
+			if character and character.Parent and not collectionService:HasTag(character, "canPlay") then
+				afkButton.ImageColor3 = Color3.fromRGB(255, 255, 0) -- yellow (active)
+				afkMessage.Visible = true
+			else
+				afkButton.ImageColor3 = Color3.fromRGB(255, 255, 255) -- white (inactive)
+				afkMessage.Visible = false
+			end
+		end)
+
+		-- never called
+		local function setAfkVisual(imageColor3, visible)
+			afkButton.ImageColor3 = imageColor3
+			afkMessage.Visible = visible
+		end
+
+		local function onAfkAction(actionName, inputState)
+			if actionName == "afk" and inputState == Enum.UserInputState.Begin then
+				-- [FIX] make sure the GUI still exists before acting
+				if not afkButton or not afkButton.Parent or not afkMessage.Parent then
 					return
 				end
-                
-                -- Si NO puede jugar (ya está AFK), lo quitamos del AFK
-                if not v6:HasTag(v4, "canPlay") then
-                    v2.ImageColor3 = Color3.fromRGB(255, 255, 255)
-                    l_afkMessage_0.Visible = false
-                    v3:FireServer("removeAfk")
-                end
-            end
-        end
-        
-        local function v20() --[[ Line: 52 ]]
-            -- upvalues: v8 (copy), v0 (copy), v2 (copy), v9 (copy), v11 (ref), v19 (copy), v5 (copy)
-            if v8.Visible == true then
-                if v0:GetAttribute("currentActiveDevice") == "computer" then
-                    v2.bind.Visible = true
-                    v2.bind.Image = "rbxassetid://" .. v9.requestAsset("bindIcons", "Q")
-                elseif v0:GetAttribute("currentActiveDevice") == "xbox" then
-                    v2.bind.Visible = true
-                    v2.bind.Image = "rbxassetid://" .. v9.requestAsset("bindIcons", "ButtonY")
-                elseif v0:GetAttribute("currentActiveDevice") == "playstation" then
-                    v2.bind.Visible = true
-                    v2.bind.Image = "rbxassetid://" .. v9.requestAsset("bindIcons", "ButtonTriangle")
-                elseif v0:GetAttribute("currentActiveDevice") == "mobile" then
-                    v2.bind.Visible = false
-                end
-                v11 = v2.MouseButton1Click:Connect(function() --[[ Line: 85 ]]
-                    v19("afk", Enum.UserInputState.Begin)
-                end)
-                v5:BindAction("afk", v19, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonY)
-                return
+
+				buttonsModule.activateButton(afkButton)
+				buttonsModule.enableButton(afkButton)
+
+				-- if the player can play, put them in AFK
+				if collectionService:HasTag(character, "canPlay") then
+					afkButton.ImageColor3 = Color3.fromRGB(255, 255, 0)
+					afkMessage.Visible = true
+					actionsRemote:FireServer("addAfk")
+					return
+				end
+
+				-- if the player can NOT play (already AFK), take them out of AFK
+				if not collectionService:HasTag(character, "canPlay") then
+					afkButton.ImageColor3 = Color3.fromRGB(255, 255, 255)
+					afkMessage.Visible = false
+					actionsRemote:FireServer("removeAfk")
+				end
 			end
-			if v11 ~= nil then
-				v11:Disconnect()
-				v11 = nil
+		end
+
+		local function updateAfkBinds()
+			if buttonsHud.Visible == true then
+				if stats:GetAttribute("currentActiveDevice") == "computer" then
+					afkButton.bind.Visible = true
+					afkButton.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "Q")
+				elseif stats:GetAttribute("currentActiveDevice") == "xbox" then
+					afkButton.bind.Visible = true
+					afkButton.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonY")
+				elseif stats:GetAttribute("currentActiveDevice") == "playstation" then
+					afkButton.bind.Visible = true
+					afkButton.bind.Image = "rbxassetid://" .. dataStorage.requestAsset("bindIcons", "ButtonTriangle")
+				elseif stats:GetAttribute("currentActiveDevice") == "mobile" then
+					afkButton.bind.Visible = false
+				end
+				buttonClickConnection = afkButton.MouseButton1Click:Connect(function()
+					onAfkAction("afk", Enum.UserInputState.Begin)
+				end)
+				contextActionService:BindAction("afk", onAfkAction, false, Enum.KeyCode.Q, Enum.KeyCode.ButtonY)
+				return
 			end
-			v5:UnbindAction("afk")
-        end
-        v12 = v8:GetPropertyChangedSignal("Visible"):Connect(v20)
-        v13 = v0:GetAttributeChangedSignal("currentActiveDevice"):Connect(v20)
-        v20()
-    end
+			if buttonClickConnection ~= nil then
+				buttonClickConnection:Disconnect()
+				buttonClickConnection = nil
+			end
+			contextActionService:UnbindAction("afk")
+		end
+		buttonsHudVisibleConnection = buttonsHud:GetPropertyChangedSignal("Visible"):Connect(updateAfkBinds)
+		deviceChangedConnection = stats:GetAttributeChangedSignal("currentActiveDevice"):Connect(updateAfkBinds)
+		updateAfkBinds()
+	end
 }

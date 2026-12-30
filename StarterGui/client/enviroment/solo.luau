@@ -1,42 +1,50 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    SOLO STATE  (client side)
 
+    Keeps the "solo" attribute of the local player's stats folder up to date: it is set when a
+    single survivor is left against three or more EXEs (and nobody has escaped yet) and cleared
+    when the round ends (no "in-game" players left). enviroment/init.luau requires this module and
+    calls setSoloState once from setEnviromentSystem; requestEnviroment reads the attribute.
+
+    setSoloState(...) arguments (from the call in StarterGui/client/enviroment/init.luau):
+      stats               Instance        PlayerGui.stats (attribute store)
+      collectionService   CollectionService  tag queries and tag signals
+      displayPlayers      Folder          ReplicatedStorage.displayPlayers (one folder per player)
+]]
 return {
-    setSoloState = function(v0, v1, v2) --[[ Line: 4 ]] --[[ Name: setSoloState ]]
-        local v3 = nil
-        local v4 = nil
-        local v5 = nil
-        local v6 = nil
-        local function v10() --[[ Line: 16 ]]
-            -- upvalues: v1 (copy), v2 (copy), v0 (copy)
-            if #v1:GetTagged("alive") == 1 and #v1:GetTagged("downed") <= 0 and #v1:GetTagged("exe") >= 3 then
-                local v7 = false
-                for _, v9 in pairs(v2:GetChildren()) do
-                    if v7 == false and v9:FindFirstChild("escaped") then
-                        v7 = true
-                    end
-                end
-                if v7 == false then
-                    v0:SetAttribute("solo", true)
-                end
-            end
-        end
-        v3 = v1:GetInstanceRemovedSignal("in-game"):Connect(function() --[[ Line: 52 ]]
-            -- upvalues: v1 (copy), v0 (copy)
-            if #v1:GetTagged("in-game") <= 0 then
-                v0:SetAttribute("solo", false)
-            end
-        end)
-        v4 = v1:GetInstanceRemovedSignal("alive"):Connect(function() --[[ Line: 63 ]]
-            -- upvalues: v10 (copy)
-            v10()
-        end)
-        v5 = v1:GetInstanceRemovedSignal("downed"):Connect(function() --[[ Line: 69 ]]
-            -- upvalues: v10 (copy)
-            v10()
-        end)
-        v6 = v1:GetInstanceAddedSignal("exe"):Connect(function() --[[ Line: 75 ]]
-            -- upvalues: v10 (copy)
-            v10()
-        end)
-    end
+	setSoloState = function(stats, collectionService, displayPlayers)
+		-- the four connections below are stored in these locals and never disconnected
+		local inGameRemovedConnection = nil
+		local aliveRemovedConnection = nil
+		local downedRemovedConnection = nil
+		local exeAddedConnection = nil
+		-- solo round: exactly one player alive, nobody downed, three or more EXEs and nobody escaped
+		local function checkSoloState()
+			if #collectionService:GetTagged("alive") == 1 and #collectionService:GetTagged("downed") <= 0 and #collectionService:GetTagged("exe") >= 3 then
+				local someoneEscaped = false
+				for _, playerFolder in pairs(displayPlayers:GetChildren()) do
+					if someoneEscaped == false and playerFolder:FindFirstChild("escaped") then
+						someoneEscaped = true
+					end
+				end
+				if someoneEscaped == false then
+					stats:SetAttribute("solo", true)
+				end
+			end
+		end
+		inGameRemovedConnection = collectionService:GetInstanceRemovedSignal("in-game"):Connect(function()
+			if #collectionService:GetTagged("in-game") <= 0 then
+				stats:SetAttribute("solo", false)
+			end
+		end)
+		aliveRemovedConnection = collectionService:GetInstanceRemovedSignal("alive"):Connect(function()
+			checkSoloState()
+		end)
+		downedRemovedConnection = collectionService:GetInstanceRemovedSignal("downed"):Connect(function()
+			checkSoloState()
+		end)
+		exeAddedConnection = collectionService:GetInstanceAddedSignal("exe"):Connect(function()
+			checkSoloState()
+		end)
+	end
 }

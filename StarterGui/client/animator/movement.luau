@@ -1,39 +1,83 @@
+--[[
+    ANIMATOR · MOVEMENT  (client side)
+
+    Walk speed / jump power bookkeeping for the local character. animator/init.luau calls
+    lockClimbingMovement, setRunningMechanic, setMovementAttributes and setSpeedAttributes once,
+    right after the character morphs. They only set things up (signal connections, the run action
+    binding, the mobile run button, a Heartbeat loop); the WalkSpeed is always written through
+    setWalkSpeed (adds the DivaDoll / IsRougePrime running bonus).
+
+    checkMovementAttributes(attributeNames, stats) returns false when any of the listed
+    attributes is true on stats. Three fixed lists are used: jumpBlockingAttributes and
+    moveBlockingAttributes (both { isDowned, isDead, isStunned }) and runBlockingAttributes
+    (an empty table, so that check always passes).
+
+    lockClimbingMovement(...) arguments (from the real call site in animator/init.luau):
+      stats                Instance    PlayerGui.stats (attribute store): owns "isClimbing"
+      humanoid             Humanoid    Climbing / StateChanged signals
+      humanoidRootPart     Part        its LinearVelocity children are frozen while climbing
+
+    setRunningMechanic(...) arguments (from the real call site in animator/init.luau):
+      humanoid             Humanoid    GetState / Died
+      stats                Instance    attribute store: isRunning, canRun, canMove, runningSpeed,
+                                       walkingSpeed
+      displaySettings      Instance    displayStats.<player>.settings (value object "runToggle":
+                                       true = the run key toggles, false = hold)
+      contextActionService ContextActionService (binds "run" / "runToggle" to LeftShift / ButtonL2)
+      userInputService     UserInputService (TouchEnabled shows the mobile run button)
+      mobileButtons        module      client mobileButtons (createMobileButton)
+      hud                  Instance    parent of the mobile run button
+
+    setMovementAttributes(...) arguments (from the real call site in animator/init.luau):
+      stats                Instance    attribute store: walkingSpeed, runningSpeed, canMove, canRun,
+                                       canJump, jumpPower, climbingSpeed, isRunning, isDowned,
+                                       isDead, isStunned
+      display              Instance    displayPlayers.<player> (a "grabbing" child blocks running)
+      humanoid             Humanoid    WalkSpeed / JumpPower are written here
+      _                    module      animator/shortcuts (not used here)
+
+    setSpeedAttributes(...) arguments (from the real call site in animator/init.luau):
+      stats                Instance    attribute store: receives "currentSpeed" (humanoid speed)
+      humanoid             Humanoid    Running signal
+
+    The Spanish comments of the original were translated to English.
+]]
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
-local v0 = {}
-local v1 = {
+local movement = {}
+local jumpBlockingAttributes = {
 	"isDowned",
 	"isDead",
 	"isStunned"
 }
-local v2 = {
+local moveBlockingAttributes = {
 	"isDowned",
 	"isDead",
 	"isStunned"
 }
-local v3 = {}
+local runBlockingAttributes = {}
 
-local function checkMovementAttributes(v4, v5)
-	local v6 = true
-	for _, v8 in pairs(v4) do
-		if v6 == true and v5:GetAttribute(v8) == true then
-			v6 = false
+local function checkMovementAttributes(attributeNames, stats)
+	local canAct = true
+	for _, attributeName in pairs(attributeNames) do
+		if canAct == true and stats:GetAttribute(attributeName) == true then
+			canAct = false
 		end
 	end
-	return v6
+	return canAct
 end
 
-local function setWalkSpeed(v10, v11)
-	if v11 <= 0 then
-		v10.WalkSpeed = 0
+local function setWalkSpeed(humanoid, speed)
+	if speed <= 0 then
+		humanoid.WalkSpeed = 0
 		return
 	end
-	local character = v10.Parent
-	local finalSpeed = v11
+	local character = humanoid.Parent
+	local finalSpeed = speed
 	if character and (character:GetAttribute("DivaDoll") or character:GetAttribute("IsRougePrime")) then
-		if v11 > 22 then
+		if speed > 22 then
 			local isLMS = ReplicatedStorage:GetAttribute("LMSActive") == true
 			local bonus = 0
 			if isLMS then
@@ -44,230 +88,231 @@ local function setWalkSpeed(v10, v11)
 			finalSpeed = finalSpeed + bonus
 		end
 	end
-	v10.WalkSpeed = finalSpeed
+	humanoid.WalkSpeed = finalSpeed
 end
 
-v0.lockClimbingMovement = function(v13, v14, v15)
-	local v16 = nil
-	local v17 = nil
-	v16 = v14.Climbing:Connect(function()
-		if v13:GetAttribute("isClimbing") == false then
-			local v18 = nil
-			local v19 = nil
-			for _, v21 in pairs(v15:GetChildren()) do
-				if v21.ClassName == "LinearVelocity" then
-					v21.Enabled = false
+function movement.lockClimbingMovement(stats, humanoid, humanoidRootPart)
+	local climbingConnection = nil
+	local stateChangedConnection = nil
+	climbingConnection = humanoid.Climbing:Connect(function()
+		if stats:GetAttribute("isClimbing") == false then
+			local childAddedConnection = nil
+			local isClimbingChangedConnection = nil
+			for _, child in pairs(humanoidRootPart:GetChildren()) do
+				if child.ClassName == "LinearVelocity" then
+					child.Enabled = false
 				end
 			end
-			v18 = v15.ChildAdded:Connect(function(v22)
-				if v22.ClassName == "LinearVelocity" then
-					v22.Enabled = true
+			childAddedConnection = humanoidRootPart.ChildAdded:Connect(function(newChild)
+				if newChild.ClassName == "LinearVelocity" then
+					newChild.Enabled = true
 				end
 			end)
-			v19 = v13:GetAttributeChangedSignal("isClimbing"):Connect(function()
-				if v13:GetAttribute("isClimbing") == false then
-					v19:Disconnect()
-					v19 = nil
-					v18:Disconnect()
-					v18 = nil
-					for _, v26 in pairs(v15:GetChildren()) do
-						if v26.ClassName == "LinearVelocity" and v26.Enabled == false then
-							v26.Enabled = true
+			isClimbingChangedConnection = stats:GetAttributeChangedSignal("isClimbing"):Connect(function()
+				if stats:GetAttribute("isClimbing") == false then
+					isClimbingChangedConnection:Disconnect()
+					isClimbingChangedConnection = nil
+					childAddedConnection:Disconnect()
+					childAddedConnection = nil
+					for _, child in pairs(humanoidRootPart:GetChildren()) do
+						if child.ClassName == "LinearVelocity" and child.Enabled == false then
+							child.Enabled = true
 						end
 					end
 				end
 			end)
-			v13:SetAttribute("isClimbing", true)
+			stats:SetAttribute("isClimbing", true)
 		end
 	end)
-	v17 = v14.StateChanged:Connect(function(v27)
-		if v27 == Enum.HumanoidStateType.Climbing and v13:GetAttribute("isClimbing") == true then
-			v13:SetAttribute("isClimbing", false)
+	-- Humanoid.StateChanged passes (oldState, newState): the flag is dropped once climbing ended
+	stateChangedConnection = humanoid.StateChanged:Connect(function(oldState)
+		if oldState == Enum.HumanoidStateType.Climbing and stats:GetAttribute("isClimbing") == true then
+			stats:SetAttribute("isClimbing", false)
 		end
 	end)
 end
 
-v0.setRunningMechanic = function(v28, v29, v30, v31, v32, v33, v34)
-	local v35 = nil
-	local v36 = nil
-	local v37 = nil
-	local v38 = false
-	local v39 = v33.createMobileButton("run", "run", "runButton", false, v34, true)
-	local l_runToggle_0 = v30:WaitForChild("runToggle")
-	local function runningChecker(v41, v42)
-		if v41 == "run" and checkMovementAttributes(v3, v29) == true then
-			if v42 == Enum.UserInputState.Begin then
-				v29:SetAttribute("isRunning", true)
-				if v29:GetAttribute("canRun") == true and checkMovementAttributes(v3, v29) == true and v29:GetAttribute("canMove") == true and checkMovementAttributes(v2, v29) == true and v28:GetState() ~= Enum.HumanoidStateType.Climbing then
-					setWalkSpeed(v28, v29:GetAttribute("runningSpeed"))
+function movement.setRunningMechanic(humanoid, stats, displaySettings, contextActionService, userInputService, mobileButtons, hud)
+	local runToggleChangedConnection = nil
+	local runButtonClickedConnection = nil
+	local diedConnection = nil
+	local toggleActive = false
+	local runButton = mobileButtons.createMobileButton("run", "run", "runButton", false, hud, true)
+	local runToggleSetting = displaySettings:WaitForChild("runToggle")
+	local function runningChecker(actionName, inputState)
+		if actionName == "run" and checkMovementAttributes(runBlockingAttributes, stats) == true then
+			if inputState == Enum.UserInputState.Begin then
+				stats:SetAttribute("isRunning", true)
+				if stats:GetAttribute("canRun") == true and checkMovementAttributes(runBlockingAttributes, stats) == true and stats:GetAttribute("canMove") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true and humanoid:GetState() ~= Enum.HumanoidStateType.Climbing then
+					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
 					return
 				end
-			elseif v42 == Enum.UserInputState.End then
-				v29:SetAttribute("isRunning", false)
-				if v29:GetAttribute("canRun") == true and checkMovementAttributes(v3, v29) == true and v29:GetAttribute("canMove") == true and checkMovementAttributes(v2, v29) == true and v28:GetState() ~= Enum.HumanoidStateType.Climbing then
-					setWalkSpeed(v28, v29:GetAttribute("walkingSpeed"))
+			elseif inputState == Enum.UserInputState.End then
+				stats:SetAttribute("isRunning", false)
+				if stats:GetAttribute("canRun") == true and checkMovementAttributes(runBlockingAttributes, stats) == true and stats:GetAttribute("canMove") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true and humanoid:GetState() ~= Enum.HumanoidStateType.Climbing then
+					setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 				end
 			end
 		end
 	end
-	local function runToggle(v44, v45)
-		if v44 == "runToggle" and v45 == Enum.UserInputState.Begin then
-			if v38 == false then
-				v38 = true
-				v39.button.ImageColor3 = Color3.fromRGB(0, 255, 0)
+	local function runToggle(actionName, inputState)
+		if actionName == "runToggle" and inputState == Enum.UserInputState.Begin then
+			if toggleActive == false then
+				toggleActive = true
+				runButton.button.ImageColor3 = Color3.fromRGB(0, 255, 0)
 				runningChecker("run", Enum.UserInputState.Begin)
 				return
 			end
-			v38 = false
-			v39.button.ImageColor3 = Color3.fromRGB(255, 255, 255)
+			toggleActive = false
+			runButton.button.ImageColor3 = Color3.fromRGB(255, 255, 255)
 			runningChecker("run", Enum.UserInputState.End)
 		end
 	end
 	local function setRunningType()
-		if l_runToggle_0.Value == true then
-			v31:UnbindAction("run")
-			v31:BindAction("runToggle", runToggle, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL2)
+		if runToggleSetting.Value == true then
+			contextActionService:UnbindAction("run")
+			contextActionService:BindAction("runToggle", runToggle, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL2)
 			return
 		end
-		v31:UnbindAction("runToggle")
-		v31:BindAction("run", runningChecker, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL2)
+		contextActionService:UnbindAction("runToggle")
+		contextActionService:BindAction("run", runningChecker, false, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL2)
 	end
 	setRunningType()
-	v35 = l_runToggle_0:GetPropertyChangedSignal("Value"):Connect(function()
+	runToggleChangedConnection = runToggleSetting:GetPropertyChangedSignal("Value"):Connect(function()
 		setRunningType()
 	end)
-	v36 = v39.button.MouseButton1Click:Connect(function()
+	runButtonClickedConnection = runButton.button.MouseButton1Click:Connect(function()
 		runToggle("runToggle", Enum.UserInputState.Begin)
 	end)
-	if v32.TouchEnabled then
-		v39.Visible = true
+	if userInputService.TouchEnabled then
+		runButton.Visible = true
 	end
-	v37 = v28.Died:Connect(function()
-		v31:UnbindAction("run")
-		v31:UnbindAction("runToggle")
+	diedConnection = humanoid.Died:Connect(function()
+		contextActionService:UnbindAction("run")
+		contextActionService:UnbindAction("runToggle")
 	end)
 end
 
-v0.setMovementAttributes = function(v48, v49, v50, _)
-	local v52 = false
-	local v53 = nil
-	local v54 = nil
-	local v55 = nil
-	local v56 = nil
-	local v57 = nil
-	local v58 = nil
-	local v59 = nil
-	local v60 = nil
-	local v61 = nil
-	local function checkExternalAttribute(v62)
-		if v48:GetAttribute(v62) == true then
-			v50.JumpPower = 0
-			setWalkSpeed(v50, 0)
+function movement.setMovementAttributes(stats, display, humanoid, _)
+	local isClimbing = false
+	local stateChangedConnection = nil
+	local runningSpeedChangedConnection = nil
+	local walkingSpeedChangedConnection = nil
+	local canMoveChangedConnection = nil
+	local canJumpChangedConnection = nil
+	local canRunChangedConnection = nil
+	local isDownedChangedConnection = nil
+	local isDeadChangedConnection = nil
+	local isStunnedChangedConnection = nil
+	local function checkExternalAttribute(attributeName)
+		if stats:GetAttribute(attributeName) == true then
+			humanoid.JumpPower = 0
+			setWalkSpeed(humanoid, 0)
 			return
 		end
-		if v48:GetAttribute(v62) == false then
-			if checkMovementAttributes(v2, v48) == true and v48:GetAttribute("canMove") == true then
-				if v48:GetAttribute("isRunning") == true then
-					setWalkSpeed(v50, v48:GetAttribute("runningSpeed"))
+		if stats:GetAttribute(attributeName) == false then
+			if checkMovementAttributes(moveBlockingAttributes, stats) == true and stats:GetAttribute("canMove") == true then
+				if stats:GetAttribute("isRunning") == true then
+					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
 				else
-					setWalkSpeed(v50, v48:GetAttribute("walkingSpeed"))
+					setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 				end
 			end
-			if v48:GetAttribute("canJump") == true and checkMovementAttributes(v1, v48) == true then
-				v50.JumpPower = v48:GetAttribute("jumpPower")
+			if stats:GetAttribute("canJump") == true and checkMovementAttributes(jumpBlockingAttributes, stats) == true then
+				humanoid.JumpPower = stats:GetAttribute("jumpPower")
 			end
 		end
 	end
-	v53 = v50.StateChanged:Connect(function(_, newState)
-		if newState == Enum.HumanoidStateType.Climbing and v52 == false then
-			v52 = true
-			setWalkSpeed(v50, v48:GetAttribute("climbingSpeed"))
+	stateChangedConnection = humanoid.StateChanged:Connect(function(_, newState)
+		if newState == Enum.HumanoidStateType.Climbing and isClimbing == false then
+			isClimbing = true
+			setWalkSpeed(humanoid, stats:GetAttribute("climbingSpeed"))
 			return
 		end
-		if newState ~= Enum.HumanoidStateType.Climbing and v52 == true then
-			v52 = false
-			if checkMovementAttributes(v2, v48) == true and v48:GetAttribute("canMove") == true then
-				if v48:GetAttribute("canRun") == true and v48:GetAttribute("isRunning") == true then
-					setWalkSpeed(v50, v48:GetAttribute("runningSpeed"))
-				elseif v48:GetAttribute("isRunning") == false then
-					setWalkSpeed(v50, v48:GetAttribute("walkingSpeed"))
+		if newState ~= Enum.HumanoidStateType.Climbing and isClimbing == true then
+			isClimbing = false
+			if checkMovementAttributes(moveBlockingAttributes, stats) == true and stats:GetAttribute("canMove") == true then
+				if stats:GetAttribute("canRun") == true and stats:GetAttribute("isRunning") == true then
+					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+				elseif stats:GetAttribute("isRunning") == false then
+					setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 				end
 			end
 		end
 	end)
-	v54 = v48:GetAttributeChangedSignal("runningSpeed"):Connect(function()
-		if v48:GetAttribute("isRunning") == true and v48:GetAttribute("canMove") == true and v48:GetAttribute("canRun") == true and checkMovementAttributes(v2, v48) == true then
-			setWalkSpeed(v50, v48:GetAttribute("runningSpeed"))
+	runningSpeedChangedConnection = stats:GetAttributeChangedSignal("runningSpeed"):Connect(function()
+		if stats:GetAttribute("isRunning") == true and stats:GetAttribute("canMove") == true and stats:GetAttribute("canRun") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true then
+			setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
 		end
 	end)
-	v55 = v48:GetAttributeChangedSignal("walkingSpeed"):Connect(function()
-		if v48:GetAttribute("isRunning") == false and v48:GetAttribute("canMove") == true and checkMovementAttributes(v2, v48) == true then
-			setWalkSpeed(v50, v48:GetAttribute("walkingSpeed"))
+	walkingSpeedChangedConnection = stats:GetAttributeChangedSignal("walkingSpeed"):Connect(function()
+		if stats:GetAttribute("isRunning") == false and stats:GetAttribute("canMove") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true then
+			setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 		end
 	end)
-	v56 = v48:GetAttributeChangedSignal("canMove"):Connect(function()
-		if v48:GetAttribute("canMove") == false then
-			setWalkSpeed(v50, 0)
+	canMoveChangedConnection = stats:GetAttributeChangedSignal("canMove"):Connect(function()
+		if stats:GetAttribute("canMove") == false then
+			setWalkSpeed(humanoid, 0)
 			return
 		end
-		if v48:GetAttribute("canMove") == true and checkMovementAttributes(v2, v48) == true then
-			if v48:GetAttribute("isRunning") == true and v49:FindFirstChild("grabbing") == nil then
-				setWalkSpeed(v50, v48:GetAttribute("runningSpeed"))
-			elseif v48:GetAttribute("isRunning") == false or v49:FindFirstChild("grabbing") then
-				setWalkSpeed(v50, v48:GetAttribute("walkingSpeed"))
+		if stats:GetAttribute("canMove") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true then
+			if stats:GetAttribute("isRunning") == true and display:FindFirstChild("grabbing") == nil then
+				setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+			elseif stats:GetAttribute("isRunning") == false or display:FindFirstChild("grabbing") then
+				setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 			end
 		end
 	end)
-	v57 = v48:GetAttributeChangedSignal("canJump"):Connect(function()
-		if v48:GetAttribute("canJump") == false then
-			v50.JumpPower = 0
+	canJumpChangedConnection = stats:GetAttributeChangedSignal("canJump"):Connect(function()
+		if stats:GetAttribute("canJump") == false then
+			humanoid.JumpPower = 0
 			return
 		end
-		if v48:GetAttribute("canJump") == true and checkMovementAttributes(v1, v48) == true then
-			v50.UseJumpPower = true
-			v50.JumpPower = v48:GetAttribute("jumpPower") or 63
+		if stats:GetAttribute("canJump") == true and checkMovementAttributes(jumpBlockingAttributes, stats) == true then
+			humanoid.UseJumpPower = true
+			humanoid.JumpPower = stats:GetAttribute("jumpPower") or 63
 		end
 	end)
-	v48:GetAttributeChangedSignal("jumpPower"):Connect(function()
-		if v48:GetAttribute("canJump") ~= false and checkMovementAttributes(v1, v48) == true then
-			v50.UseJumpPower = true
-			v50.JumpPower = v48:GetAttribute("jumpPower") or 63
+	stats:GetAttributeChangedSignal("jumpPower"):Connect(function()
+		if stats:GetAttribute("canJump") ~= false and checkMovementAttributes(jumpBlockingAttributes, stats) == true then
+			humanoid.UseJumpPower = true
+			humanoid.JumpPower = stats:GetAttribute("jumpPower") or 63
 		end
 	end)
-	v58 = v48:GetAttributeChangedSignal("canRun"):Connect(function()
-		if v48:GetAttribute("canRun") == false then
-			if checkMovementAttributes(v2, v48) == true then
-				setWalkSpeed(v50, v48:GetAttribute("walkingSpeed"))
+	canRunChangedConnection = stats:GetAttributeChangedSignal("canRun"):Connect(function()
+		if stats:GetAttribute("canRun") == false then
+			if checkMovementAttributes(moveBlockingAttributes, stats) == true then
+				setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 				return
 			end
-		elseif v48:GetAttribute("canRun") == true and checkMovementAttributes(v2, v48) == true then
-			if v48:GetAttribute("isRunning") == true then
-				setWalkSpeed(v50, v48:GetAttribute("runningSpeed"))
+		elseif stats:GetAttribute("canRun") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true then
+			if stats:GetAttribute("isRunning") == true then
+				setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
 				return
 			end
-			setWalkSpeed(v50, v48:GetAttribute("walkingSpeed"))
+			setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 		end
 	end)
-	v59 = v48:GetAttributeChangedSignal("isDowned"):Connect(function()
+	isDownedChangedConnection = stats:GetAttributeChangedSignal("isDowned"):Connect(function()
 		checkExternalAttribute("isDowned")
 	end)
-	v60 = v48:GetAttributeChangedSignal("isDead"):Connect(function()
+	isDeadChangedConnection = stats:GetAttributeChangedSignal("isDead"):Connect(function()
 		checkExternalAttribute("isDead")
 	end)
-	v61 = v48:GetAttributeChangedSignal("isStunned"):Connect(function()
+	isStunnedChangedConnection = stats:GetAttributeChangedSignal("isStunned"):Connect(function()
 		checkExternalAttribute("isStunned")
 	end)
-	local character = v50.Parent
+	local character = humanoid.Parent
 	local DEFAULT_WALK_SPEED = 10
 	local DEFAULT_RUN_SPEED = 30
 	local LERP_ALPHA = 0.1
 	RunService.Heartbeat:Connect(function()
 		if not character or not character.Parent then return end
-		if v48:GetAttribute("isDead") or v48:GetAttribute("isDowned") or v48:GetAttribute("isStunned") or character:HasTag("recentlyRevived") then
+		if stats:GetAttribute("isDead") or stats:GetAttribute("isDowned") or stats:GetAttribute("isStunned") or character:HasTag("recentlyRevived") then
 			return
 		end
-		local currentWalk = v48:GetAttribute("walkingSpeed")
-		local currentRun = v48:GetAttribute("runningSpeed")
+		local currentWalk = stats:GetAttribute("walkingSpeed")
+		local currentRun = stats:GetAttribute("runningSpeed")
 		local correctedStats = {}
 		if currentWalk < DEFAULT_WALK_SPEED and currentWalk > 0 then
 			local newWalk = math.lerp(currentWalk, DEFAULT_WALK_SPEED, LERP_ALPHA)
@@ -287,8 +332,8 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 			"shieldBoost", "teammateBoost", "hallucinating", "shot",
 			"charging", "pushing", "flying", "slashing",
 			"invisible", "revivedBoost",
-			"thiefSpeedPhase1", "thiefSpeedPhase2", 
-			"spinning", "thiefSpinning"             
+			"thiefSpeedPhase1", "thiefSpeedPhase2",
+			"spinning", "thiefSpinning"
 		}
 		for _, tag in ipairs(buffTags) do
 			if character:HasTag(tag) then
@@ -307,7 +352,7 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 			elseif character:HasTag("kolossos") then maxRun = 41
 			elseif character:HasTag("sallytrue") then maxRun = 41
 			elseif character:HasTag("dante") then maxRun = 33 -- [DANTE · S58] pasiva: 31.5 / 33 en LMS (speedsBoosts)
-			elseif character:HasTag("exe") then maxRun = 39 end 
+			elseif character:HasTag("exe") then maxRun = 39 end
 			if currentWalk > maxWalk then
 				correctedStats.walkingSpeed = maxWalk
 			end
@@ -317,11 +362,11 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 		end
 		if next(correctedStats) then
 			for stat, value in pairs(correctedStats) do
-				v48:SetAttribute(stat, value)
+				stats:SetAttribute(stat, value)
 			end
 		end
 		local hrp = character:FindFirstChild("HumanoidRootPart")
-		if hrp and v50.FloorMaterial ~= Enum.Material.Air then
+		if hrp and humanoid.FloorMaterial ~= Enum.Material.Air then
 			local isBeingPushed = false
 			for _, child in ipairs(hrp:GetChildren()) do
 				if child:IsA("LinearVelocity") or child:IsA("VectorForce") or child:IsA("AlignPosition") then
@@ -337,10 +382,10 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 				end
 			end
 
-			-- [FIX] Añadimos dropDashing y peelingOut a la lista de ignorados en el suelo
+			-- [FIX] dropDashing and peelingOut added to the list of tags ignored while on the ground
 			if not isBeingPushed and not character:HasTag("stunned") and not character:HasTag("knocked") and not character:HasTag("sliding") and not character:HasTag("rolling") and not character:HasTag("spinning") and not character:HasTag("thiefSpinning") and not character:HasTag("flying") and not character:HasTag("dropDashing") and not character:HasTag("peelingOut") then
 				local currentVel = hrp.AssemblyLinearVelocity
-				local targetVel = v50.MoveDirection * v50.WalkSpeed
+				local targetVel = humanoid.MoveDirection * humanoid.WalkSpeed
 				local newX = currentVel.X + (targetVel.X - currentVel.X) * 0.35
 				local newZ = currentVel.Z + (targetVel.Z - currentVel.Z) * 0.35
 				hrp.AssemblyLinearVelocity = Vector3.new(newX, currentVel.Y, newZ)
@@ -357,9 +402,9 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 	local flutterBodyVelocity = nil
 	local flutterSfx = nil
 	local flutterAnimTrack = nil
-	local animator = v50:FindFirstChildOfClass("Animator")
+	local animator = humanoid:FindFirstChildOfClass("Animator")
 	if not animator then
-		animator = Instance.new("Animator", v50)
+		animator = Instance.new("Animator", humanoid)
 	end
 	local flutterAnim = Instance.new("Animation")
 	flutterAnim.AnimationId = "rbxassetid://71588626457294"
@@ -368,16 +413,16 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 		flutterAnimTrack.Priority = Enum.AnimationPriority.Action2
 		flutterAnimTrack.Looped = true
 	end
-	v50.Jumping:Connect(function(isActive)
+	humanoid.Jumping:Connect(function(isActive)
 		if isActive then
-			local char = v50.Parent
+			local char = humanoid.Parent
 			if char and (char:HasTag("rouge") or char:HasTag("eggman") or char:HasTag("fiona")) then
 				dj_Armed = true
 				dj_Used = false
 			end
 		end
 	end)
-	v50.StateChanged:Connect(function(_, newState)
+	humanoid.StateChanged:Connect(function(_, newState)
 		if newState == Enum.HumanoidStateType.Landed then
 			dj_Armed = false
 			dj_Used = false
@@ -392,10 +437,10 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 	end)
 
 	local function handleSpecialJump()
-		local char = v50.Parent
+		local char = humanoid.Parent
 		if not char then return end
-		if v48:GetAttribute("isDowned") or v48:GetAttribute("isStunned") or v48:GetAttribute("isDead") then return end
-		local state = v50:GetState()
+		if stats:GetAttribute("isDowned") or stats:GetAttribute("isStunned") or stats:GetAttribute("isDead") then return end
+		local state = humanoid:GetState()
 		local isInAir = (state == Enum.HumanoidStateType.Freefall or state == Enum.HumanoidStateType.Jumping)
 		if (char:HasTag("rouge") or char:HasTag("eggman") or char:HasTag("fiona")) then
 			if isInAir and dj_Armed and not dj_Used then
@@ -411,8 +456,8 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 				dj_Cooldown = now + cdTime
 				local hrp = char.PrimaryPart
 				if hrp then
-					local moveDirection = v50.MoveDirection * v50.WalkSpeed
-					local jumpForce = (v50.JumpPower > 0 and v50.JumpPower or 60) * 1.15
+					local moveDirection = humanoid.MoveDirection * humanoid.WalkSpeed
+					local jumpForce = (humanoid.JumpPower > 0 and humanoid.JumpPower or 60) * 1.15
 					hrp.AssemblyLinearVelocity = Vector3.new(moveDirection.X, jumpForce, moveDirection.Z)
 					local sfx = Instance.new("Sound")
 					sfx.SoundId = "rbxassetid://1295417556"
@@ -453,10 +498,10 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 						if flutterAnimTrack then flutterAnimTrack:Play(0.1) end
 						task.spawn(function()
 							while flutterActive and hrp and hrp.Parent do
-								if v50.FloorMaterial ~= Enum.Material.Air or v50:GetState() == Enum.HumanoidStateType.Landed then
+								if humanoid.FloorMaterial ~= Enum.Material.Air or humanoid:GetState() == Enum.HumanoidStateType.Landed then
 									break
 								end
-								if v48:GetAttribute("isStunned") or v48:GetAttribute("isDowned") then
+								if stats:GetAttribute("isStunned") or stats:GetAttribute("isDowned") then
 									flutterActive = false
 									if flutterBodyVelocity then flutterBodyVelocity:Destroy() end
 									if flutterSfx then flutterSfx:Destroy() end
@@ -474,10 +519,10 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 
 	local activeTouch = nil
 	local inputConnections = {}
-	table.insert(inputConnections, UserInputService.InputBegan:Connect(function(input, gpe)
-		if gpe then return end
+	table.insert(inputConnections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then return end
 		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
-			-- [NUEVO] Si Amy presiona saltar y está siendo cargada, le exige al servidor que la suelte.
+			-- [NEW] When Amy presses jump while being carried, she asks the server to drop her
 			if character and character:HasTag("CarriedBySonic") then
 				ReplicatedStorage.remotes.actions:FireServer("requestPeelOutDrop")
 			end
@@ -497,7 +542,7 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 						if activeTouch then return end
 						if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 							activeTouch = input
-							-- [NUEVO] Soporte en pantalla táctil para la misma acción
+							-- [NEW] Touch screen support for the same action
 							if character and character:HasTag("CarriedBySonic") then
 								ReplicatedStorage.remotes.actions:FireServer("requestPeelOutDrop")
 							end
@@ -514,7 +559,7 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 		end
 	end)
 
-	table.insert(inputConnections, v50.Died:Connect(function()
+	table.insert(inputConnections, humanoid.Died:Connect(function()
 		for _, conn in ipairs(inputConnections) do
 			if conn then conn:Disconnect() end
 		end
@@ -523,9 +568,9 @@ v0.setMovementAttributes = function(v48, v49, v50, _)
 	end))
 end
 
-v0.setSpeedAttributes = function(v65, v66)
-	v66.Running:Connect(function(v67)
-		v65:SetAttribute("currentSpeed", v67)
+function movement.setSpeedAttributes(stats, humanoid)
+	humanoid.Running:Connect(function(speed)
+		stats:SetAttribute("currentSpeed", speed)
 	end)
 end
-return v0
+return movement

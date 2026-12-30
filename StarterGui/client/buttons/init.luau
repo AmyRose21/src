@@ -1,126 +1,162 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    HUD BUTTONS  (client side)
 
-local v0 = {}
-v0.setButtons = function(v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25) --[[ Line: 3 ]] --[[ Name: setButtons ]]
-    -- upvalues: v0 (copy)
-    local v26 = require(script.afk)
-    local v27 = require(script.settings)
-    local v28 = require(script.spectate)
-    local v29 = TweenInfo.new(0.05, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v30 = TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-    local v31 = TweenInfo.new(0.05, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, true, 0)
-    local v32 = {
-        afkTweenSize = v8:Create(v17.afkButton.icon, v31, {
-            Size = UDim2.new(1.5, 0, 1.5, 0)
-        }), 
-        afkTweenPosition = v8:Create(v17.afkButton.icon, v31, {
-            Position = UDim2.new(-0.25, 0, -0.25, 0)
-        }), 
-        settingsTweenSize = v8:Create(v17.settingsButton.icon, v31, {
-            Size = UDim2.new(1.5, 0, 1.5, 0)
-        }), 
-        settingsTweenPosition = v8:Create(v17.settingsButton.icon, v31, {
-            Position = UDim2.new(-0.25, 0, -0.25, 0)
-        }), 
-        spectateTweenSize = v8:Create(v17.spectateButton.icon, v31, {
-            Size = UDim2.new(1.5, 0, 1.5, 0)
-        }), 
-        spectateTweenPosition = v8:Create(v17.spectateButton.icon, v31, {
-            Position = UDim2.new(-0.25, 0, -0.25, 0)
-        })
-    }
-    v0.setButtonFeedback = function(v33) --[[ Line: 39 ]] --[[ Name: setButtonFeedback ]]
-        -- upvalues: v8 (copy), v29 (copy), v6 (copy)
-        local l_icon_0 = v33.icon
-        local v35 = v8:Create(l_icon_0, v29, {
-            Size = UDim2.new(1.2, 0, 1.2, 0)
-        })
-        local v36 = v8:Create(l_icon_0, v29, {
-            Position = UDim2.new(-0.1, 0, -0.1, 0)
-        })
-        local v37 = false
-        local v38 = nil
-        local v39 = nil
-        v38 = v33.MouseEnter:Connect(function() --[[ Line: 58 ]]
-            -- upvalues: v37 (ref), v35 (ref), v36 (ref), v8 (ref), l_icon_0 (copy), v29 (ref), v6 (ref)
-            if v37 == false then
-                v37 = true
-                v35:Cancel()
-                v36:Cancel()
-                v35 = v8:Create(l_icon_0, v29, {
-                    Size = UDim2.new(1.2, 0, 1.2, 0)
-                })
-                v36 = v8:Create(l_icon_0, v29, {
-                    Position = UDim2.new(-0.1, 0, -0.1, 0)
-                })
-                v35:Play()
-                v36:Play()
-                v6.soundEffects.regularSoundEffects.recharged:Play()
-                l_icon_0.ImageColor3 = Color3.fromRGB(255, 255, 0)
-            end
-        end)
-        v39 = v33.MouseLeave:Connect(function() --[[ Line: 89 ]]
-            -- upvalues: v37 (ref), v35 (ref), v36 (ref), v8 (ref), l_icon_0 (copy), v29 (ref)
-            if v37 == true then
-                v37 = false
-                v35:Cancel()
-                v36:Cancel()
-                v35 = v8:Create(l_icon_0, v29, {
-                    Size = UDim2.new(1, 0, 1, 0)
-                })
-                v36 = v8:Create(l_icon_0, v29, {
-                    Position = UDim2.new(0, 0, 0, 0)
-                })
-                v35:Play()
-                v36:Play()
-                l_icon_0.ImageColor3 = Color3.fromRGB(255, 255, 255)
-            end
-        end)
-    end
-    v0.activateButton = function(v40) --[[ Line: 118 ]] --[[ Name: activateButton ]]
-        -- upvalues: v17 (copy), v32 (copy), v6 (copy)
-        if v40 == v17.afkButton then
-            v32.afkTweenSize:Play()
-            v32.afkTweenPosition:Play()
-        elseif v40 == v17.settingsButton then
-            v32.settingsTweenSize:Play()
-            v32.settingsTweenPosition:Play()
-        elseif v40 == v17.spectateButton then
-            v32.spectateTweenSize:Play()
-            v32.spectateTweenPosition:Play()
-        end
-        v6.soundEffects.regularSoundEffects.buttonClick:Play()
-    end
-    v0.enableButton = function(v41) --[[ Line: 147 ]] --[[ Name: enableButton ]]
-        -- upvalues: v8 (copy), v30 (copy), v5 (copy)
-        local l_pattern_0 = v41.pattern
-        local v43 = l_pattern_0.stain:Clone()
-        v43.Rotation = math.random(-360, 360)
-        v43.ImageColor3 = Color3.fromRGB(255, 0, 0)
-        v43.Size = UDim2.new(1.5, 0, 2, 0)
-        v43.Position = UDim2.new(math.random(-40, 40) / 100, 0, math.random(-40, 40) / 100, 0)
-        v43.Parent = l_pattern_0
-        v8:Create(v43, v30, {
-            ImageTransparency = 1
-        }):Play()
-        v5:AddItem(v43, 1)
-    end
-    v0.setButtonFeedback(v11)
-    v0.setButtonFeedback(v12)
-    v0.setButtonFeedback(v13)
-	v26.setAfkStuff(v1, require(script), v11, v14, v2, v10, v9, v7, v17, v22)
-    v28.setSpectateStuff(v1, require(script), v4, v15, v17, v12, v8, v10, v9, v7, v2, v3, v20, v18, v19, v21, v22, v24)
-    v27.setSettingsStuff(v1, v3, require(script), v13, v16, v17, v6, v10, v7, v22, v23, v24, v14, v25)
-    v17.Visible = true
-    local v44 = nil
-    if v9:HasTag(v2, "selected") then
-        v17.Visible = false
-    end
-    v44 = v9:GetInstanceAddedSignal("selected"):Connect(function(v45) --[[ Line: 199 ]]
-        -- upvalues: v2 (copy), v17 (copy)
-        if v45 == v2 then
-            v17.Visible = false
-        end
-    end)
+    Entry point of the HUD buttons (hud.buttons: afkButton, settingsButton, spectateButton).
+    setButtons wires the three buttons: a hover feedback (icon grows 1.2x and turns yellow with
+    the "recharged" sound), activateButton (press: the icon pulses through the reversing tweens
+    and the "buttonClick" sound plays) and enableButton (a red cloned "stain" fades out over
+    one second and is removed by Debris). It then hands the shared objects to the three
+    button modules (afk, spectate, settings), shows the buttons HUD and hides it for good once
+    the local character is tagged "selected". init.client.luau calls setButtons once; the
+    sub-modules call activateButton / enableButton through `require(script)`.
+
+    setButtons(...) arguments (from the call site in init.client.luau):
+       1  stats                  Folder        PlayerGui.stats (attribute store; passed on to afk / spectate / settings)
+       2  character              Model         the local player's character ("selected" tag; passed on)
+       3  humanoid               Humanoid      the local player's Humanoid (passed to spectate / settings)
+       4  currentCamera          Camera        workspace.CurrentCamera (passed to spectate)
+       5  debris                 Debris        removes the stain clones
+       6  soundService           SoundService  soundEffects.regularSoundEffects (recharged / buttonClick; passed to settings)
+       7  userInputService       UserInputService (passed to afk / spectate / settings)
+       8  tweenService           TweenService  hover / pulse / stain tweens (passed to spectate)
+       9  collectionService      CollectionService ("selected" tag; passed on)
+      10  contextActionService   ContextActionService (passed on)
+      11  afkButton              ImageButton   hud.buttons.afkButton (hover feedback, passed to afk)
+      12  spectateButton         ImageButton   hud.buttons.spectateButton (hover feedback, passed to spectate)
+      13  settingsButton         ImageButton   hud.buttons.settingsButton (hover feedback, passed to settings)
+      14  actionsRemote          RemoteEvent   remotes.actions (passed to afk / spectate / settings)
+      15  spectateHud            GuiObject     hud.spectate (passed to spectate)
+      16  settingsHud            GuiObject     hud.settings (passed to settings)
+      17  buttonsHud             GuiObject     hud.buttons (afkButton / settingsButton / spectateButton, Visible)
+      18  healthbarsHud          GuiObject     hud.healthbars (passed to spectate)
+      19  healthbars             module        require(script.healthbars) (passed to spectate)
+      20  tag                    BillboardGui  localStorage.tag (passed to spectate)
+      21  gameOverSetting        BoolValue     settingsDisplay.gameOver (passed to spectate)
+      22  dataStorage            module        require(script.dataStorage) (passed to afk / spectate / settings)
+      23  settings               Instance      displayStats.<player>.settings (passed to settings)
+      24  regularSoundEffects    Folder        soundEffects.regularSoundEffects (passed to spectate / settings)
+      25  mobileButtonPositions  GuiObject     hud.mobileButtonPositions (passed to settings)
+]]
+local module = {}
+function module.setButtons(stats, character, humanoid, currentCamera, debris, soundService, userInputService, tweenService, collectionService, contextActionService, afkButton, spectateButton, settingsButton, actionsRemote, spectateHud, settingsHud, buttonsHud, healthbarsHud, healthbars, tag, gameOverSetting, dataStorage, settings, regularSoundEffects, mobileButtonPositions)
+	local afkModule = require(script.afk)
+	local settingsModule = require(script.settings)
+	local spectateModule = require(script.spectate)
+	local hoverTweenInfo = TweenInfo.new(0.05, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local stainFadeTweenInfo = TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
+	local pulseTweenInfo = TweenInfo.new(0.05, Enum.EasingStyle.Sine, Enum.EasingDirection.Out, 0, true, 0)
+	-- the tweens activateButton plays for each button (they reverse on their own)
+	local activeTweens = {
+		afkTweenSize = tweenService:Create(buttonsHud.afkButton.icon, pulseTweenInfo, {
+			Size = UDim2.new(1.5, 0, 1.5, 0)
+		}),
+		afkTweenPosition = tweenService:Create(buttonsHud.afkButton.icon, pulseTweenInfo, {
+			Position = UDim2.new(-0.25, 0, -0.25, 0)
+		}),
+		settingsTweenSize = tweenService:Create(buttonsHud.settingsButton.icon, pulseTweenInfo, {
+			Size = UDim2.new(1.5, 0, 1.5, 0)
+		}),
+		settingsTweenPosition = tweenService:Create(buttonsHud.settingsButton.icon, pulseTweenInfo, {
+			Position = UDim2.new(-0.25, 0, -0.25, 0)
+		}),
+		spectateTweenSize = tweenService:Create(buttonsHud.spectateButton.icon, pulseTweenInfo, {
+			Size = UDim2.new(1.5, 0, 1.5, 0)
+		}),
+		spectateTweenPosition = tweenService:Create(buttonsHud.spectateButton.icon, pulseTweenInfo, {
+			Position = UDim2.new(-0.25, 0, -0.25, 0)
+		})
+	}
+	-- hover: the icon grows, turns yellow and plays the "recharged" sound
+	function module.setButtonFeedback(button)
+		local icon = button.icon
+		local hoverSizeTween = tweenService:Create(icon, hoverTweenInfo, {
+			Size = UDim2.new(1.2, 0, 1.2, 0)
+		})
+		local hoverPositionTween = tweenService:Create(icon, hoverTweenInfo, {
+			Position = UDim2.new(-0.1, 0, -0.1, 0)
+		})
+		local hovering = false
+		local mouseEnterConnection = nil
+		local mouseLeaveConnection = nil
+		mouseEnterConnection = button.MouseEnter:Connect(function()
+			if hovering == false then
+				hovering = true
+				hoverSizeTween:Cancel()
+				hoverPositionTween:Cancel()
+				hoverSizeTween = tweenService:Create(icon, hoverTweenInfo, {
+					Size = UDim2.new(1.2, 0, 1.2, 0)
+				})
+				hoverPositionTween = tweenService:Create(icon, hoverTweenInfo, {
+					Position = UDim2.new(-0.1, 0, -0.1, 0)
+				})
+				hoverSizeTween:Play()
+				hoverPositionTween:Play()
+				soundService.soundEffects.regularSoundEffects.recharged:Play()
+				icon.ImageColor3 = Color3.fromRGB(255, 255, 0)
+			end
+		end)
+		mouseLeaveConnection = button.MouseLeave:Connect(function()
+			if hovering == true then
+				hovering = false
+				hoverSizeTween:Cancel()
+				hoverPositionTween:Cancel()
+				hoverSizeTween = tweenService:Create(icon, hoverTweenInfo, {
+					Size = UDim2.new(1, 0, 1, 0)
+				})
+				hoverPositionTween = tweenService:Create(icon, hoverTweenInfo, {
+					Position = UDim2.new(0, 0, 0, 0)
+				})
+				hoverSizeTween:Play()
+				hoverPositionTween:Play()
+				icon.ImageColor3 = Color3.fromRGB(255, 255, 255)
+			end
+		end)
+	end
+	-- press feedback of one of the three buttons
+	function module.activateButton(button)
+		if button == buttonsHud.afkButton then
+			activeTweens.afkTweenSize:Play()
+			activeTweens.afkTweenPosition:Play()
+		elseif button == buttonsHud.settingsButton then
+			activeTweens.settingsTweenSize:Play()
+			activeTweens.settingsTweenPosition:Play()
+		elseif button == buttonsHud.spectateButton then
+			activeTweens.spectateTweenSize:Play()
+			activeTweens.spectateTweenPosition:Play()
+		end
+		soundService.soundEffects.regularSoundEffects.buttonClick:Play()
+	end
+	-- a red stain clone on the button pattern that fades out and is removed after one second
+	function module.enableButton(button)
+		local pattern = button.pattern
+		local stain = pattern.stain:Clone()
+		stain.Rotation = math.random(-360, 360)
+		stain.ImageColor3 = Color3.fromRGB(255, 0, 0)
+		stain.Size = UDim2.new(1.5, 0, 2, 0)
+		stain.Position = UDim2.new(math.random(-40, 40) / 100, 0, math.random(-40, 40) / 100, 0)
+		stain.Parent = pattern
+		tweenService:Create(stain, stainFadeTweenInfo, {
+			ImageTransparency = 1
+		}):Play()
+		debris:AddItem(stain, 1)
+	end
+	module.setButtonFeedback(afkButton)
+	module.setButtonFeedback(spectateButton)
+	module.setButtonFeedback(settingsButton)
+	-- (require(script) hands this module table to the sub-modules, as in the decompiled source)
+	afkModule.setAfkStuff(stats, require(script), afkButton, actionsRemote, character, contextActionService, collectionService, userInputService, buttonsHud, dataStorage)
+	spectateModule.setSpectateStuff(stats, require(script), currentCamera, spectateHud, buttonsHud, spectateButton, tweenService, contextActionService, collectionService, userInputService, character, humanoid, tag, healthbarsHud, healthbars, gameOverSetting, dataStorage, regularSoundEffects)
+	settingsModule.setSettingsStuff(stats, humanoid, require(script), settingsButton, settingsHud, buttonsHud, soundService, contextActionService, userInputService, dataStorage, settings, regularSoundEffects, actionsRemote, mobileButtonPositions)
+	buttonsHud.Visible = true
+	local selectedTagConnection = nil
+	if collectionService:HasTag(character, "selected") then
+		buttonsHud.Visible = false
+	end
+	-- the buttons stay hidden once the local character is selected
+	selectedTagConnection = collectionService:GetInstanceAddedSignal("selected"):Connect(function(taggedInstance)
+		if taggedInstance == character then
+			buttonsHud.Visible = false
+		end
+	end)
 end
-return v0
+return module

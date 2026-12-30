@@ -1,5 +1,18 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    ANIMATOR · SPEED BOOSTS  (client side)
 
+    Keeps the "runningSpeed" attribute of the local player in line with the speed boosts that
+    are active on the character's tags. animator/init.luau calls setSpeedBoosts once, right after
+    the character morphs. The module returns a table with that single function.
+
+    setSpeedBoosts(...) arguments (from the real call site in animator/init.luau):
+      character          Model         the local player's character (its tags select the boosts)
+      collectionService  CollectionService (one added / removed listener per boost tag)
+      stats              Instance      PlayerGui.stats (attribute store; "runningSpeed" is written)
+      dataStorage        module        client dataStorage (requestAsset "speedsBoosts": every entry
+                                        is { runningSpeed, requiredTag }; the two default entries have
+                                        no tag and are skipped, defaultRunningSpeed is the base speed)
+]]
 return {
 	setSpeedBoosts = function(character, collectionService, stats, dataStorage)
 		local speedsData = dataStorage.requestAsset("speedsBoosts")

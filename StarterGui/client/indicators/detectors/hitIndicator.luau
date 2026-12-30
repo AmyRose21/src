@@ -1,67 +1,98 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    HIT INDICATOR  (client side)
 
-local v0 = {}
-v0.setHitIndicator = function(v1, v2, v3, v4) --[[ Line: 3 ]] --[[ Name: setHitIndicator ]]
-    -- upvalues: v0 (copy)
-    local v5 = Color3.fromRGB(254, 254, 254)
-    local v6 = v2.requestSpeedRadiusBoostColor()
-    local v7 = nil
-    v0.requestTeammateOutlineColor = function() --[[ Line: 14 ]] --[[ Name: requestTeammateOutlineColor ]]
-        -- upvalues: v5 (copy)
-        return v5
-    end
-    v7 = v4:GetInstanceAddedSignal("damagedTarget"):Connect(function(v8) --[[ Line: 21 ]]
-        -- upvalues: v4 (copy), v3 (copy), v1 (copy), v5 (copy), v6 (copy)
-        if #v4:GetTagged("blackout") <= 0 and v8 ~= v3 and v4:HasTag(v3, "alive") and not v4:HasTag(v3, "hallucinations") and v4:HasTag(v8, "alive") and v8:FindFirstChild("hitIndicator") == nil then
-            if v8:FindFirstChild("shieldTag") == nil and v8:FindFirstChild("healTag") == nil then
-                v1.setHighlightColors(v8, v5)
-                v1.showHighlight(v8, 0, false)
-                v1.createTag(v8, v5, nil, false)
-                v1.changeTag(v8, v5, nil)
-            end
-            local v9 = nil
-            local v10 = nil
-            v9 = v8.ChildRemoved:Connect(function(v11) --[[ Line: 51 ]]
-                -- upvalues: v8 (copy), v1 (ref), v5 (ref)
-                if (v11.Name == "shieldTag" or v11.Name == "healTag") and v8:FindFirstChild("shieldTag") == nil and v8:FindFirstChild("healTag") == nil then
-                    v1.setHighlightColors(v8, v5)
-                    v1.showHighlight(v8, 0, false)
-                    v1.createTag(v8, v5, nil, false)
-                    v1.changeTag(v8, v5, nil)
-                end
-            end)
-            do
-                local l_v9_0, l_v10_0 = v9, v10
-                l_v10_0 = v4:GetInstanceRemovedSignal("alive"):Connect(function(v14) --[[ Line: 73 ]]
-                    -- upvalues: v8 (copy), v3 (ref), l_v10_0 (ref), l_v9_0 (ref), v1 (ref)
-                    if v14 == v8 or v14 == v3 then
-                        l_v10_0:Disconnect()
-                        l_v10_0 = nil
-                        l_v9_0:Disconnect()
-                        l_v9_0 = nil
-                        v1.hideHighlight(v8)
-                        v1.removeTag(v8)
-                    end
-                end)
-                task.delay(4, function() --[[ Line: 96 ]]
-                    -- upvalues: l_v10_0 (ref), l_v9_0 (ref), v1 (ref), v8 (copy), v5 (ref), v4 (ref), v3 (ref), v6 (ref)
-                    if l_v10_0 ~= nil then
-                        l_v10_0:Disconnect()
-                        l_v10_0 = nil
-                        l_v9_0:Disconnect()
-                        l_v9_0 = nil
-                        if v1.getHighlightColor(v8) == v5 then
-                            if v4:HasTag(v3, "speedRadius") and v4:HasTag(v8, "speedRadiusBoost") then
-                                v1.setHighlightColors(v8, v6)
-                            else
-                                v1.hideHighlight(v8)
-                            end
-                        end
-                        v1.removeTag(v8)
-                    end
-                end)
-            end
-        end
-    end)
+    When the server tags a character "damagedTarget", this module paints that
+    character with the survivor (teammate) colour, gives it a name tag and shows it
+    for 4 seconds - unless a blackout is running, the target is the local character,
+    either of them is not "alive", the local character has "hallucinations" or the
+    target already owns a "hitIndicator". A "shieldTag" or "healTag" on the target
+    postpones the painting until both are gone. When the target or the local character
+    stops being "alive" the indicator is removed at once; when the 4 seconds run out
+    the name tag always goes and a target that still has the teammate colour is
+    recoloured with the speed-radius boost colour (local "speedRadius" + target
+    "speedRadiusBoost") or hidden.
+
+    It also publishes the survivor colour the other detectors ask for
+    (requestTeammateOutlineColor, read by sensorDetector).
+
+    setHitIndicator(...) arguments (from the call in indicators/init.luau):
+      shortcuts          module       indicators/shortcuts
+      abilityDetector    module       detectors/abilityDetector (requestSpeedRadiusBoostColor)
+      character          Model        the local player's character
+      collectionService  CollectionService (tag queries and signals)
+]]
+
+local hitIndicator = {}
+
+function hitIndicator.setHitIndicator(shortcuts, abilityDetector, character, collectionService)
+	local teammateOutlineColor = Color3.fromRGB(254, 254, 254)
+	local speedRadiusBoostColor = abilityDetector.requestSpeedRadiusBoostColor()
+	local damagedTargetConnection = nil
+	function hitIndicator.requestTeammateOutlineColor()
+		return teammateOutlineColor
+	end
+	damagedTargetConnection = collectionService:GetInstanceAddedSignal("damagedTarget"):Connect(function(damagedTarget)
+		if #collectionService:GetTagged("blackout") <= 0
+			and damagedTarget ~= character
+			and collectionService:HasTag(character, "alive")
+			and not collectionService:HasTag(character, "hallucinations")
+			and collectionService:HasTag(damagedTarget, "alive")
+			and damagedTarget:FindFirstChild("hitIndicator") == nil then
+
+			if damagedTarget:FindFirstChild("shieldTag") == nil and damagedTarget:FindFirstChild("healTag") == nil then
+				shortcuts.setHighlightColors(damagedTarget, teammateOutlineColor)
+				shortcuts.showHighlight(damagedTarget, 0, false)
+				shortcuts.createTag(damagedTarget, teammateOutlineColor, nil, false)
+				shortcuts.changeTag(damagedTarget, teammateOutlineColor, nil)
+			end
+			local childRemovedConnectionRegister = nil
+			local aliveRemovedConnectionRegister = nil
+			childRemovedConnectionRegister = damagedTarget.ChildRemoved:Connect(function(removedChild)
+				if (removedChild.Name == "shieldTag" or removedChild.Name == "healTag")
+					and damagedTarget:FindFirstChild("shieldTag") == nil
+					and damagedTarget:FindFirstChild("healTag") == nil then
+
+					shortcuts.setHighlightColors(damagedTarget, teammateOutlineColor)
+					shortcuts.showHighlight(damagedTarget, 0, false)
+					shortcuts.createTag(damagedTarget, teammateOutlineColor, nil, false)
+					shortcuts.changeTag(damagedTarget, teammateOutlineColor, nil)
+				end
+			end)
+			do
+				-- scope copies made by the decompiler: the cleanup callbacks below close over
+				-- these copies; the outer variables above are never read again
+				local childRemovedConnection, aliveRemovedConnection = childRemovedConnectionRegister, aliveRemovedConnectionRegister
+				aliveRemovedConnection = collectionService:GetInstanceRemovedSignal("alive"):Connect(function(instance)
+					if instance == damagedTarget or instance == character then
+						aliveRemovedConnection:Disconnect()
+						aliveRemovedConnection = nil
+						childRemovedConnection:Disconnect()
+						childRemovedConnection = nil
+						shortcuts.hideHighlight(damagedTarget)
+						shortcuts.removeTag(damagedTarget)
+					end
+				end)
+				task.delay(4, function()
+					if aliveRemovedConnection ~= nil then
+						aliveRemovedConnection:Disconnect()
+						aliveRemovedConnection = nil
+						childRemovedConnection:Disconnect()
+						childRemovedConnection = nil
+						if shortcuts.getHighlightColor(damagedTarget) == teammateOutlineColor then
+							if collectionService:HasTag(character, "speedRadius")
+								and collectionService:HasTag(damagedTarget, "speedRadiusBoost") then
+
+								shortcuts.setHighlightColors(damagedTarget, speedRadiusBoostColor)
+							else
+								shortcuts.hideHighlight(damagedTarget)
+							end
+						end
+						shortcuts.removeTag(damagedTarget)
+					end
+				end)
+			end
+		end
+	end)
 end
-return v0
+
+return hitIndicator

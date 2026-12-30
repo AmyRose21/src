@@ -1,81 +1,94 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    EXE DETECTOR  (client side)
+
+    Starts once the LOCAL character is tagged "exe" (the first signal connection
+    disconnects itself). From then on every other "exe" gets a red name tag, a red
+    outline and a radar arrow, characters tagged "invisible" are made see-through
+    (sensorDetector.hideTarget) and decoys get a cyan name tag plus an outline-only
+    Highlight. A decoy's tag and Highlight are removed when the decoy tag leaves the
+    local character or when the local humanoid dies. Other "exe" instances losing the
+    tag lose their radar arrow.
+
+    setExeDetector(...) arguments (from the call in indicators/init.luau):
+      shortcuts          module       indicators/shortcuts
+      sensorDetector     module       detectors/sensorDetector (hideTarget)
+      collectionService  CollectionService (tag signals)
+      character          Model        the local player's character
+      humanoid           Humanoid     the local character's Humanoid (Died)
+]]
 
 return {
-    setExeDetector = function(v0, v1, v2, v3, v4) --[[ Line: 3 ]] --[[ Name: setExeDetector ]]
-        local v5 = Color3.fromRGB(255, 0, 0)
-        local _ = Color3.fromRGB(0, 0, 0)
-        local v7 = Color3.fromRGB(255, 0, 0)
-        local v8 = Color3.fromRGB(170, 255, 255)
-        local v9 = nil
-        v9 = v2:GetInstanceAddedSignal("exe"):Connect(function(v10) --[[ Line: 18 ]]
-            -- upvalues: v3 (copy), v9 (ref), v2 (copy), v0 (copy), v5 (copy), v7 (copy), v1 (copy), v8 (copy), v4 (copy)
-            if v10 == v3 then
-                v9:Disconnect()
-                v9 = nil
-                local v11 = nil
-                local v12 = nil
-                local v13 = nil
-                local v14 = nil
-                v11 = v2:GetInstanceAddedSignal("exe"):Connect(function(v15) --[[ Line: 37 ]]
-                    -- upvalues: v3 (ref), v0 (ref), v5 (ref), v7 (ref)
-                    if v15 ~= v3 then
-                        v0.createTag(v15, v5, nil)
-                        v0.setHighlightColors(v15, v7)
-                        v0.showHighlight(v15, 0)
-                        v0.createDirectionalIndicator(v15, v5)
-                    end
-                end)
-                v12 = v2:GetInstanceAddedSignal("invisible"):Connect(function(v16) --[[ Line: 52 ]]
-                    -- upvalues: v3 (ref), v1 (ref)
-                    if v16 ~= v3 then
-                        v1.hideTarget(v16, 2, 0.999)
-                    end
-                end)
-                v13 = v2:GetInstanceAddedSignal("decoy"):Connect(function(v17) --[[ Line: 62 ]]
-                    -- upvalues: v0 (ref), v8 (ref), v4 (ref), v2 (ref), v3 (ref)
-                    local l_Highlight_0 = Instance.new("Highlight")
-                    l_Highlight_0.Parent = v17
-                    l_Highlight_0.FillTransparency = 1
-                    v0.createTag(v17, v8, nil)
-                    v0.setHighlightColors(v17, v8)
-                    local v19 = nil
-                    local v20 = nil
-                    v19 = v4.Died:Connect(function() --[[ Line: 82 ]]
-                        -- upvalues: l_Highlight_0 (copy), v17 (copy)
-                        l_Highlight_0:Destroy()
-                        if v17:FindFirstChild("tag") then
-                            v17.tag:Destroy()
-                        end
-                    end)
-                    v20 = v2:GetInstanceRemovedSignal("decoy"):Connect(function(v21) --[[ Line: 95 ]]
-                        -- upvalues: v3 (ref), l_Highlight_0 (copy), v17 (copy), v20 (ref), v19 (ref)
-                        if v21 == v3 then
-                            l_Highlight_0:Destroy()
-                            if v17:FindFirstChild("tag") then
-                                v17.tag:Destroy()
-                            end
-                            v20:Disconnect()
-                            v20 = nil
-                            v19:Disconnect()
-                            v19 = nil
-                        end
-                    end)
-                end)
-                v14 = v2:GetInstanceRemovedSignal("exe"):Connect(function(v22) --[[ Line: 122 ]]
-                    -- upvalues: v3 (ref), v0 (ref)
-                    if v22 ~= v3 then
-                        v0.removeSpecificDirectionalIndicator(v22)
-                    end
-                end)
-                for _, v24 in pairs(v2:GetTagged("exe")) do
-                    if v24 ~= v3 then
-                        v0.createTag(v24, v5, nil)
-                        v0.setHighlightColors(v24, v7)
-                        v0.showHighlight(v24, 0)
-                        v0.createDirectionalIndicator(v24, v5)
-                    end
-                end
-            end
-        end)
-    end
+	setExeDetector = function(shortcuts, sensorDetector, collectionService, character, humanoid)
+		local exeColor = Color3.fromRGB(255, 0, 0)
+		-- never read in the original; kept so the declaration order stays identical
+		local _ = Color3.fromRGB(0, 0, 0)
+		local exeOutlineColor = Color3.fromRGB(255, 0, 0)
+		local decoyColor = Color3.fromRGB(170, 255, 255)
+		local exeAddedConnection = nil
+		exeAddedConnection = collectionService:GetInstanceAddedSignal("exe"):Connect(function(instance)
+			if instance == character then
+				exeAddedConnection:Disconnect()
+				exeAddedConnection = nil
+				local otherExeAddedConnection = nil
+				local invisibleAddedConnection = nil
+				local decoyAddedConnection = nil
+				local exeRemovedConnection = nil
+				otherExeAddedConnection = collectionService:GetInstanceAddedSignal("exe"):Connect(function(otherExe)
+					if otherExe ~= character then
+						shortcuts.createTag(otherExe, exeColor, nil)
+						shortcuts.setHighlightColors(otherExe, exeOutlineColor)
+						shortcuts.showHighlight(otherExe, 0)
+						shortcuts.createDirectionalIndicator(otherExe, exeColor)
+					end
+				end)
+				invisibleAddedConnection = collectionService:GetInstanceAddedSignal("invisible"):Connect(function(invisibleCharacter)
+					if invisibleCharacter ~= character then
+						sensorDetector.hideTarget(invisibleCharacter, 2, 0.999)
+					end
+				end)
+				decoyAddedConnection = collectionService:GetInstanceAddedSignal("decoy"):Connect(function(decoy)
+					local highlight = Instance.new("Highlight")
+					highlight.Parent = decoy
+					highlight.FillTransparency = 1
+					shortcuts.createTag(decoy, decoyColor, nil)
+					shortcuts.setHighlightColors(decoy, decoyColor)
+					local humanoidDiedConnection = nil
+					local decoyRemovedConnection = nil
+					humanoidDiedConnection = humanoid.Died:Connect(function()
+						highlight:Destroy()
+						if decoy:FindFirstChild("tag") then
+							decoy.tag:Destroy()
+						end
+					end)
+					decoyRemovedConnection = collectionService:GetInstanceRemovedSignal("decoy"):Connect(function(removedInstance)
+						-- kept as in the original: the removed instance is compared with the LOCAL
+						-- character, not with this decoy
+						if removedInstance == character then
+							highlight:Destroy()
+							if decoy:FindFirstChild("tag") then
+								decoy.tag:Destroy()
+							end
+							decoyRemovedConnection:Disconnect()
+							decoyRemovedConnection = nil
+							humanoidDiedConnection:Disconnect()
+							humanoidDiedConnection = nil
+						end
+					end)
+				end)
+				exeRemovedConnection = collectionService:GetInstanceRemovedSignal("exe"):Connect(function(removedInstance)
+					if removedInstance ~= character then
+						shortcuts.removeSpecificDirectionalIndicator(removedInstance)
+					end
+				end)
+				for _, otherExe in pairs(collectionService:GetTagged("exe")) do
+					if otherExe ~= character then
+						shortcuts.createTag(otherExe, exeColor, nil)
+						shortcuts.setHighlightColors(otherExe, exeOutlineColor)
+						shortcuts.showHighlight(otherExe, 0)
+						shortcuts.createDirectionalIndicator(otherExe, exeColor)
+					end
+				end
+			end
+		end)
+	end
 }

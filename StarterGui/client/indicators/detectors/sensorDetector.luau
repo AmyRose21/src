@@ -1,291 +1,380 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
--- sensorDetector.luau
+--[[
+    SENSOR DETECTOR  (client side)
 
-local v0 = {}
--- [FIX] Variables de conexión externa
+    Three trackers for the survivor side, started when the local character is alive or
+    morphed:
+      * invisible players: a character tagged "invisible" is made see-through (if the
+        tag is already gone when the handler runs, its parts are restored instead);
+        there is no "invisible removed" handler here (hideTarget, also used by exeDetector)
+      * sensors: while at least one "sensor" exists, every 0.25 s every "alive"
+        character within 40 studs of a sensor gets a cyan outline, name tag and radar
+        arrow (unless a shield, a heal, the team rule or an earlier colour hides it);
+        players tagged "indicated" are shown in red while the local player is not the exe
+      * structures: while the local player is NOT the exe, "structure" instances within
+        40 studs of a sensor (turrets / remote traps, except the local player's own kit)
+        get a blue enabled Highlight
+
+    hideTarget(target, matchTransparency, appliedTransparency) walks the descendants of
+    the target: decals / textures named "blood" or "wound" become fully transparent
+    when appliedTransparency >= 0.5 and fully visible otherwise; parts whose
+    transparency equals matchTransparency (or every part when it is 2) get 0.999 when
+    appliedTransparency >= 0.9 and appliedTransparency otherwise.
+
+    The Spanish comments of the hand-written additions were translated to English.
+
+    setSensorDetector(...) arguments (from the call in indicators/init.luau):
+      shortcuts          module       indicators/shortcuts
+      hitIndicator       module       detectors/hitIndicator (requestTeammateOutlineColor)
+      collectionService  CollectionService (tag queries and signals)
+      runService         RunService   Stepped / RenderStepped loops
+      character          Model        the local player's character
+      _                  Humanoid     the local character's Humanoid (not used here)
+      stats              Instance     PlayerGui.stats (its "isDead" attribute stops the structure loop)
+]]
+
+local sensorDetector = {}
+-- [FIX] module-level connection variables (translated), so a restarted loop replaces the old one
 local sensorLoopConnection = nil
 local structureLoopConnection = nil
 
-v0.setSensorDetector = function(v1, v2, v3, v4, v5, v6, v7) 
-    local _ = {}
-    local v9 = nil
-    local v10 = nil
-    local v11 = nil
-    local v12 = Color3.fromRGB(0, 200, 255)
-    local v13 = Color3.fromRGB(0, 135, 255)
-    local v14 = Color3.fromRGB(255, 0, 0)
-    local v15 = v2.requestTeammateOutlineColor()
+function sensorDetector.setSensorDetector(shortcuts, hitIndicator, collectionService, runService, character, _, stats)
+	-- never read in the original; kept so the declaration order stays identical
+	local _ = {}
+	local aliveAddedConnection = nil
+	local morphedAddedConnection = nil
+	local structureAddedConnection = nil
+	local sensorColor = Color3.fromRGB(0, 200, 255)
+	local structureColor = Color3.fromRGB(0, 135, 255)
+	local indicatedTargetColor = Color3.fromRGB(255, 0, 0)
+	local teammateOutlineColor = hitIndicator.requestTeammateOutlineColor()
 
-    -- [FIX] Función hideTarget corregida (Del fix anterior)
-    v0.hideTarget = function(v17, v18, v19)
-	-- [OPTIMIZADO] Buscamos en TODOS los descendientes del personaje (incluyendo Torso y Cabeza)
-	for _, v23 in pairs(v17:GetDescendants()) do
-		if (v23:IsA("Decal") or v23:IsA("Texture")) then
-			local lowName = string.lower(v23.Name)
-			-- Si contiene la palabra "blood" (sangre) o "wound" (herida), la ocultamos
-			if string.find(lowName, "blood") or string.find(lowName, "wound") then
-				if v19 >= 0.5 then 
-					v23.Transparency = 1 
-				else 
-					v23.Transparency = 0 
+	-- [FIX] hideTarget function fixed (from the previous fix) (translated)
+	function sensorDetector.hideTarget(target, matchTransparency, appliedTransparency)
+		-- [OPTIMIZED] we search ALL the descendants of the character (including Torso and Head)
+		-- (translated)
+		for _, descendant in pairs(target:GetDescendants()) do
+			if (descendant:IsA("Decal") or descendant:IsA("Texture")) then
+				local lowName = string.lower(descendant.Name)
+				-- if the name contains the word "blood" or "wound", hide / show it (translated)
+				if string.find(lowName, "blood") or string.find(lowName, "wound") then
+					if appliedTransparency >= 0.5 then
+						descendant.Transparency = 1
+					else
+						descendant.Transparency = 0
+					end
 				end
-			end
-		elseif (v23:IsA("BasePart") or v23:IsA("UnionOperation") or v23:IsA("MeshPart")) then
-			-- Filtros de colisión e hitboxes del juego
-			if v23.Name ~= "collision" and v23.Name ~= "main" and v23.Name ~= "hitbox"
-				and v23.Name ~= "grabPart" and v23.Name ~= "spindash" and v23.Name ~= "spindashHitbox"
-				and v23.Name ~= "chargeHitbox" and v23.Parent.Name ~= "spindashChargeFrames"
-				and v23.Name ~= "HumanoidRootPart" and v23.Name ~= "CollisionPart" and v23.Parent.Name ~= "RigBuffer" then
-				
-				if v23.Transparency == v18 or v18 == 2 then
-					if v19 >= 0.9 then 
-						v23.Transparency = 0.999 
-					else 
-						v23.Transparency = v19 
+			elseif (descendant:IsA("BasePart") or descendant:IsA("UnionOperation") or descendant:IsA("MeshPart")) then
+				-- collision filters and hitboxes of the game (translated)
+				if descendant.Name ~= "collision"
+					and descendant.Name ~= "main"
+					and descendant.Name ~= "hitbox"
+					and descendant.Name ~= "grabPart"
+					and descendant.Name ~= "spindash"
+					and descendant.Name ~= "spindashHitbox"
+					and descendant.Name ~= "chargeHitbox"
+					and descendant.Parent.Name ~= "spindashChargeFrames"
+					and descendant.Name ~= "HumanoidRootPart"
+					and descendant.Name ~= "CollisionPart"
+					and descendant.Parent.Name ~= "RigBuffer" then
+
+					if descendant.Transparency == matchTransparency or matchTransparency == 2 then
+						if appliedTransparency >= 0.9 then
+							descendant.Transparency = 0.999
+						else
+							descendant.Transparency = appliedTransparency
+						end
 					end
 				end
 			end
 		end
 	end
-end
 
-    local function v27() -- setInvisiblePlayers
-        local v16 = nil
-        v16 = v3:GetInstanceAddedSignal("invisible"):Connect(function(v24)
-            if v24 ~= v5 then
-                if v3:HasTag(v24, "invisible") then
-                    local l_head_0 = v24:WaitForChild("head"):WaitForChild("head")
-                    if l_head_0.Transparency == 2 then
-                        v0.hideTarget(v24, 2, 0.999)
-                        return
-                    else
-                        local v26 = nil
-                        v26 = l_head_0:GetPropertyChangedSignal("Transparency"):Connect(function() 
-                            if l_head_0.Transparency == 2 or l_head_0.Transparency == 0 then
-                                v26:Disconnect()
-                                v26 = nil
-                                if v3:HasTag(v24, "invisible") and l_head_0.Transparency == 2 then
-                                    v0.hideTarget(v24, 2, 0.999)
-                                end
-                            end
-                        end)
-                        return
-                    end
-                else
-                    v0.hideTarget(v24, 0.999, 0)
-                end
-            end
-        end)
-    end
+	local function setInvisiblePlayers()
+		local invisibleAddedConnection = nil
+		invisibleAddedConnection = collectionService:GetInstanceAddedSignal("invisible"):Connect(function(instance)
+			if instance ~= character then
+				if collectionService:HasTag(instance, "invisible") then
+					local head = instance:WaitForChild("head"):WaitForChild("head")
+					if head.Transparency == 2 then
+						sensorDetector.hideTarget(instance, 2, 0.999)
+						return
+					else
+						local headTransparencyConnection = nil
+						headTransparencyConnection = head:GetPropertyChangedSignal("Transparency"):Connect(function()
+							if head.Transparency == 2 or head.Transparency == 0 then
+								headTransparencyConnection:Disconnect()
+								headTransparencyConnection = nil
+								if collectionService:HasTag(instance, "invisible") and head.Transparency == 2 then
+									sensorDetector.hideTarget(instance, 2, 0.999)
+								end
+							end
+						end)
+						return
+					end
+				else
+					sensorDetector.hideTarget(instance, 0.999, 0)
+				end
+			end
+		end)
+	end
 
-    local function v61(_) -- setSensors
-        local v29 = false
-        local v30 = nil
-        local v31 = nil
-        -- v32 era la conexion del loop
-        local v33 = nil
+	local function setSensors(_)
+		local scanBusy = false
+		local indicatedAddedConnection = nil
+		local sensorAddedConnection = nil
+		-- the loop connection itself lives in the module-level sensorLoopConnection
+		local aliveRemovedConnection = nil
 
-        local function v55() -- setSensorLoops
-            -- [FIX] Limpieza
-            if sensorLoopConnection then sensorLoopConnection:Disconnect() sensorLoopConnection = nil end
+		local function setSensorLoops()
+			-- [FIX] cleanup (translated)
+			if sensorLoopConnection then
+				sensorLoopConnection:Disconnect()
+				sensorLoopConnection = nil
+			end
 
-            local v34 = nil
-            v34 = v3:GetInstanceRemovedSignal("sensor"):Connect(function(_)
-                if #v3:GetTagged("sensor") <= 0 then
-                    v34:Disconnect()
-                    v34 = nil
-                    if sensorLoopConnection then sensorLoopConnection:Disconnect() sensorLoopConnection = nil end
-                    for _, v37 in pairs(v3:GetTagged("morphed")) do
-                        if v37:FindFirstChildOfClass("Highlight") and v37:FindFirstChildOfClass("Highlight").OutlineColor == v12 then
-                            v1.removeTag(v37)
-                            v1.hideHighlight(v37)
-                            v1.removeSpecificDirectionalIndicator(v37)
-                        end
-                    end
-                end
-            end)
-            
-			sensorLoopConnection = v4.Stepped:Connect(function()
-				if v29 == false then
-					v29 = true
-					for _, v39 in pairs(v3:GetTagged("alive")) do
-						if v39:HasTag("TimeEraseActive") then continue end -- [AÑADIDO] Ignorar a Amy en Borrado de Tiempo
-						if v39 ~= v5 and v39:FindFirstChild("HumanoidRootPart") then
-							local v40 = false
-                            local l_HumanoidRootPart_0 = v39.HumanoidRootPart
-                            for _, v43 in pairs(v3:GetTagged("sensor")) do
-                                if (v43.main.Position - l_HumanoidRootPart_0.Position).Magnitude <= 40 and v40 == false and v3:HasTag(v5, "alive") then
-                                    v40 = true
-                                end
-                            end
-                            -- Lógica de resaltado (sin cambios)
-                            if v40 == true and v39:FindFirstChild("shieldTag") == nil and v39:FindFirstChild("healTag") == nil then
-                                local v44 = v1.getHighlightColor(v39)
-                                local l_Highlight_0 = v39:FindFirstChildOfClass("Highlight")
-                                local v46 = v3:HasTag(v5, "team1") and "team1" or v3:HasTag(v5, "team2") and "team2" or nil
-                                local v47 = true
-                                if v44 ~= v12 or l_Highlight_0.OutlineTransparency ~= 0 then
-                                    if v3:HasTag(v5, "beingHealed") and v3:HasTag(v39, "healing") then
-                                        v47 = false
-                                    elseif v44 == v15 and l_Highlight_0.OutlineTransparency <= 0 then
-                                        v47 = false
-                                    elseif v3:HasTag(v5, "speedRadius") and v3:HasTag(v39, "speedRadiusBoost") then
-                                        v47 = false
-                                    elseif v46 ~= nil and not v3:HasTag(v39, v46) then
-                                        v47 = false
-                                    end
-                                    if v47 == true then
-                                        v1.setHighlightColors(v39, v12)
-                                        v1.showHighlight(v39, 0)
-                                        v1.createDirectionalIndicator(v39, v12)
-                                        v1.createTag(v39, v12, nil)
-                                        v1.changeTag(v39, v12, nil)
-                                    end
-                                end
-                            elseif v40 == false or v39:FindFirstChild("shieldTag") or v39:FindFirstChild("healTag") then
-                                local l_tag_0 = v39:FindFirstChild("tag")
-                                if l_tag_0 ~= nil and l_tag_0:FindFirstChild("username").TextColor3 == v12 then
-                                    v1.removeTag(v39)
-                                    v1.removeSpecificDirectionalIndicator(v39)
-                                    local v49 = v1.getHighlightColor(v39)
-                                    if v49 == v12 then
-                                        v1.hideHighlight(v39)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                    task.wait(0.25)
-                    v29 = false
-                end
-            end)
-            
-            v33 = v3:GetInstanceRemovedSignal("alive"):Connect(function(v51) 
-                local v52 = v1.getDirectionalIndicatorColor(v51)
-                local l_Highlight_2 = v51:FindFirstChildOfClass("Highlight")
-                if l_Highlight_2 ~= nil and l_Highlight_2.OutlineColor == v12 then
-                    v1.removeTag(v51)
-                    v1.hideHighlight(v51)
-                end
-                if v52 == v12 then
-                    v1.removeSpecificDirectionalIndicator(v51)
-                end
-            end)
-        end
-        v30 = v3:GetInstanceAddedSignal("indicated"):Connect(function(v56)
-            if v56 ~= v5 and not v3:HasTag(v5, "exe") then
-                v1.setHighlightColors(v56, v14)
-                v1.showHighlight(v56, 0)
-                v1.createDirectionalIndicator(v56, v14)
-                if v0.hideTarget then v0.hideTarget(v56, 1, 0.999) end
+			local sensorRemovedConnection = nil
+			sensorRemovedConnection = collectionService:GetInstanceRemovedSignal("sensor"):Connect(function(_)
+				if #collectionService:GetTagged("sensor") <= 0 then
+					sensorRemovedConnection:Disconnect()
+					sensorRemovedConnection = nil
+					if sensorLoopConnection then
+						sensorLoopConnection:Disconnect()
+						sensorLoopConnection = nil
+					end
+					for _, morphedCharacter in pairs(collectionService:GetTagged("morphed")) do
+						if morphedCharacter:FindFirstChildOfClass("Highlight")
+							and morphedCharacter:FindFirstChildOfClass("Highlight").OutlineColor == sensorColor then
 
-                local v57 = nil
-                do
-                    local l_v57_0 = v57
-                    l_v57_0 = v3:GetInstanceRemovedSignal("indicated"):Connect(function(v59)
-                        if v59 == v56 then
-                            l_v57_0:Disconnect()
-                            l_v57_0 = nil
-                            if not v3:HasTag(v5, "exe") then
-                                v1.hideHighlight(v56)
-                            end
-                            v1.removeSpecificDirectionalIndicator(v56)
-                            if v0.hideTarget then v0.hideTarget(v56, 0.999, 1) end
-                        end
-                    end)
-                end
-            end
-        end)
-        if #v3:GetTagged("sensor") > 0 and sensorLoopConnection == nil then
-            v55()
-        end
-        v31 = v3:GetInstanceAddedSignal("sensor"):Connect(function(_)
-            if #v3:GetTagged("sensor") > 0 and sensorLoopConnection == nil then
-                v55()
-            end
-        end)
-    end
-    v9 = v3:GetInstanceAddedSignal("alive"):Connect(function(v62) 
-        if v62 == v5 then
-            v9:Disconnect()
-            v9 = nil
-            v61()
-        end
-    end)
-    v27()
-    v10 = v3:GetInstanceAddedSignal("morphed"):Connect(function(v63)
-        if v63 == v5 then
-            v10:Disconnect()
-            v10 = nil
-            if not v3:HasTag(v5, "exe") then
-                local v64 = nil
-                local v65 = nil
-                local v66 = nil
-                local v67 = false
-                do
-                    local l_v64_0, l_v65_0, l_v67_0 = v64, v65, v67
-                    local function v78() -- setStructureLoop
-                        -- [FIX] Limpieza
-                        if structureLoopConnection then structureLoopConnection:Disconnect() structureLoopConnection = nil end
+							shortcuts.removeTag(morphedCharacter)
+							shortcuts.hideHighlight(morphedCharacter)
+							shortcuts.removeSpecificDirectionalIndicator(morphedCharacter)
+						end
+					end
+				end
+			end)
 
-                        structureLoopConnection = v4.RenderStepped:Connect(function() 
-                            if l_v67_0 == false then
-                                l_v67_0 = true
-								for _, v72 in pairs(v3:GetTagged("structure")) do
-									if v72 and v72.PrimaryPart then
-										local v73 = false
-										local v74 = true
-										if v3:HasTag(v72, "turret") and v3:HasTag(v5, "eggman") then
-											v74 = false
-										elseif v3:HasTag(v72, "remoteTrap") and (v3:HasTag(v5, "rouge") or v3:HasTag(v5, "fiona")) then
-											v74 = false
+			sensorLoopConnection = runService.Stepped:Connect(function()
+				if scanBusy == false then
+					scanBusy = true
+					for _, aliveTarget in pairs(collectionService:GetTagged("alive")) do
+						if aliveTarget:HasTag("TimeEraseActive") then
+							continue -- [ADDED] ignore Amy during Time Erase (translated)
+						end
+						if aliveTarget ~= character and aliveTarget:FindFirstChild("HumanoidRootPart") then
+							local nearSensor = false
+							local humanoidRootPart = aliveTarget.HumanoidRootPart
+							for _, sensor in pairs(collectionService:GetTagged("sensor")) do
+								if (sensor.main.Position - humanoidRootPart.Position).Magnitude <= 40
+									and nearSensor == false
+									and collectionService:HasTag(character, "alive") then
+
+									nearSensor = true
+								end
+							end
+							-- highlight logic (unchanged) (translated)
+							if nearSensor == true
+								and aliveTarget:FindFirstChild("shieldTag") == nil
+								and aliveTarget:FindFirstChild("healTag") == nil then
+
+								local outlineColor = shortcuts.getHighlightColor(aliveTarget)
+								local highlight = aliveTarget:FindFirstChildOfClass("Highlight")
+								local localTeam = collectionService:HasTag(character, "team1") and "team1"
+									or collectionService:HasTag(character, "team2") and "team2"
+									or nil
+								local canHighlight = true
+								if outlineColor ~= sensorColor or highlight.OutlineTransparency ~= 0 then
+									if collectionService:HasTag(character, "beingHealed")
+										and collectionService:HasTag(aliveTarget, "healing") then
+
+										canHighlight = false
+									elseif outlineColor == teammateOutlineColor and highlight.OutlineTransparency <= 0 then
+										canHighlight = false
+									elseif collectionService:HasTag(character, "speedRadius")
+										and collectionService:HasTag(aliveTarget, "speedRadiusBoost") then
+
+										canHighlight = false
+									elseif localTeam ~= nil and not collectionService:HasTag(aliveTarget, localTeam) then
+										canHighlight = false
+									end
+									if canHighlight == true then
+										shortcuts.setHighlightColors(aliveTarget, sensorColor)
+										shortcuts.showHighlight(aliveTarget, 0)
+										shortcuts.createDirectionalIndicator(aliveTarget, sensorColor)
+										shortcuts.createTag(aliveTarget, sensorColor, nil)
+										shortcuts.changeTag(aliveTarget, sensorColor, nil)
+									end
+								end
+							elseif nearSensor == false
+								or aliveTarget:FindFirstChild("shieldTag")
+								or aliveTarget:FindFirstChild("healTag") then
+
+								local tag = aliveTarget:FindFirstChild("tag")
+								if tag ~= nil and tag:FindFirstChild("username").TextColor3 == sensorColor then
+									shortcuts.removeTag(aliveTarget)
+									shortcuts.removeSpecificDirectionalIndicator(aliveTarget)
+									local currentOutlineColor = shortcuts.getHighlightColor(aliveTarget)
+									if currentOutlineColor == sensorColor then
+										shortcuts.hideHighlight(aliveTarget)
+									end
+								end
+							end
+						end
+					end
+					task.wait(0.25)
+					scanBusy = false
+				end
+			end)
+
+			aliveRemovedConnection = collectionService:GetInstanceRemovedSignal("alive"):Connect(function(instance)
+				local indicatorColor = shortcuts.getDirectionalIndicatorColor(instance)
+				local highlight = instance:FindFirstChildOfClass("Highlight")
+				if highlight ~= nil and highlight.OutlineColor == sensorColor then
+					shortcuts.removeTag(instance)
+					shortcuts.hideHighlight(instance)
+				end
+				if indicatorColor == sensorColor then
+					shortcuts.removeSpecificDirectionalIndicator(instance)
+				end
+			end)
+		end
+		indicatedAddedConnection = collectionService:GetInstanceAddedSignal("indicated"):Connect(function(indicatedTarget)
+			if indicatedTarget ~= character and not collectionService:HasTag(character, "exe") then
+				shortcuts.setHighlightColors(indicatedTarget, indicatedTargetColor)
+				shortcuts.showHighlight(indicatedTarget, 0)
+				shortcuts.createDirectionalIndicator(indicatedTarget, indicatedTargetColor)
+				if sensorDetector.hideTarget then
+					sensorDetector.hideTarget(indicatedTarget, 1, 0.999)
+				end
+
+				local indicatedRemovedConnectionRegister = nil
+				do
+					-- scope copy made by the decompiler: the callback below closes over this copy
+					local indicatedRemovedConnection = indicatedRemovedConnectionRegister
+					indicatedRemovedConnection = collectionService:GetInstanceRemovedSignal("indicated"):Connect(function(removedInstance)
+						if removedInstance == indicatedTarget then
+							indicatedRemovedConnection:Disconnect()
+							indicatedRemovedConnection = nil
+							if not collectionService:HasTag(character, "exe") then
+								shortcuts.hideHighlight(indicatedTarget)
+							end
+							shortcuts.removeSpecificDirectionalIndicator(indicatedTarget)
+							if sensorDetector.hideTarget then
+								sensorDetector.hideTarget(indicatedTarget, 0.999, 1)
+							end
+						end
+					end)
+				end
+			end
+		end)
+		if #collectionService:GetTagged("sensor") > 0 and sensorLoopConnection == nil then
+			setSensorLoops()
+		end
+		sensorAddedConnection = collectionService:GetInstanceAddedSignal("sensor"):Connect(function(_)
+			if #collectionService:GetTagged("sensor") > 0 and sensorLoopConnection == nil then
+				setSensorLoops()
+			end
+		end)
+	end
+	aliveAddedConnection = collectionService:GetInstanceAddedSignal("alive"):Connect(function(instance)
+		if instance == character then
+			aliveAddedConnection:Disconnect()
+			aliveAddedConnection = nil
+			setSensors()
+		end
+	end)
+	setInvisiblePlayers()
+	morphedAddedConnection = collectionService:GetInstanceAddedSignal("morphed"):Connect(function(instance)
+		if instance == character then
+			morphedAddedConnection:Disconnect()
+			morphedAddedConnection = nil
+			if not collectionService:HasTag(character, "exe") then
+				-- in the original build this slot held the structure loop connection; the loop
+				-- now lives in the module-level structureLoopConnection (see the note below),
+				-- so this slot and its copy are never assigned
+				local unusedStructureLoopConnectionRegister = nil
+				local isDeadConnectionRegister = nil
+				-- never read in the original; kept so the declaration order stays identical
+				local _ = nil
+				local structureScanBusyRegister = false
+				do
+					-- scope copies made by the decompiler: the callbacks below close over these
+					-- copies; the outer variables above are never read again
+					local unusedStructureLoopConnection, isDeadConnection, structureScanBusy = unusedStructureLoopConnectionRegister,
+						isDeadConnectionRegister, structureScanBusyRegister
+					local function setStructureLoop()
+						-- [FIX] cleanup (translated)
+						if structureLoopConnection then
+							structureLoopConnection:Disconnect()
+							structureLoopConnection = nil
+						end
+
+						structureLoopConnection = runService.RenderStepped:Connect(function()
+							if structureScanBusy == false then
+								structureScanBusy = true
+								for _, structure in pairs(collectionService:GetTagged("structure")) do
+									if structure and structure.PrimaryPart then
+										local nearSensor = false
+										local canHighlight = true
+										if collectionService:HasTag(structure, "turret") and collectionService:HasTag(character, "eggman") then
+											canHighlight = false
+										elseif collectionService:HasTag(structure, "remoteTrap")
+											and (collectionService:HasTag(character, "rouge") or collectionService:HasTag(character, "fiona")) then
+
+											canHighlight = false
 										end
-										if v74 == true then
-											for _, v76 in pairs(v3:GetTagged("sensor")) do
-												if v73 == false and (v72.PrimaryPart.Position - v76.PrimaryPart.Position).Magnitude <= 40 then
-													v73 = true
+										if canHighlight == true then
+											for _, sensor in pairs(collectionService:GetTagged("sensor")) do
+												if nearSensor == false
+													and (structure.PrimaryPart.Position - sensor.PrimaryPart.Position).Magnitude <= 40 then
+
+													nearSensor = true
 												end
 											end
-											local v77 = v72:FindFirstChildOfClass("Highlight") or v72:FindFirstChild("highlight")
-											if v77 ~= nil then
-												if v73 == true and v77.Enabled ~= true then
-													v77.OutlineColor = v13
-													v77.FillColor = v13
-													v77.Enabled = true
-													v1.showHighlight(v72, 0)
-												elseif v73 == false and v77.Enabled == true then
-													v77.Enabled = false
-													v1.hideHighlight(v72)
+											local highlight = structure:FindFirstChildOfClass("Highlight") or structure:FindFirstChild("highlight")
+											if highlight ~= nil then
+												if nearSensor == true and highlight.Enabled ~= true then
+													highlight.OutlineColor = structureColor
+													highlight.FillColor = structureColor
+													highlight.Enabled = true
+													shortcuts.showHighlight(structure, 0)
+												elseif nearSensor == false and highlight.Enabled == true then
+													highlight.Enabled = false
+													shortcuts.hideHighlight(structure)
 												end
 											end
 										end
 									end
-                                end
-                                task.wait(0.25)
-                                l_v67_0 = false
-                            end
-                        end)
-                    end
-                    if #v3:GetTagged("structure") > 0 and structureLoopConnection == nil then
-                        v78()
-                    end
-                    -- (El resto del código de estructura es igual, solo asegurate de usar structureLoopConnection en lugar de l_v64_0)
-                     v11 = v3:GetInstanceAddedSignal("structure"):Connect(function(v79)
-                        if structureLoopConnection == nil then
-                            v78()
-                        end
-                        -- ...
-                     end)
+								end
+								task.wait(0.25)
+								structureScanBusy = false
+							end
+						end)
+					end
+					if #collectionService:GetTagged("structure") > 0 and structureLoopConnection == nil then
+						setStructureLoop()
+					end
+					-- (the rest of the structure code is the same; just make sure to use
+					-- structureLoopConnection instead of the old local loop connection) (translated)
+					structureAddedConnection = collectionService:GetInstanceAddedSignal("structure"):Connect(function(_)
+						if structureLoopConnection == nil then
+							setStructureLoop()
+						end
+						-- ...
+					end)
 
-                     l_v65_0 = v7:GetAttributeChangedSignal("isDead"):Connect(function()
-                        if v7:GetAttribute("isDead") == true then
-                            if structureLoopConnection then structureLoopConnection:Disconnect() structureLoopConnection = nil end
-                            -- ...
-                        end
-                     end)
-                end
-            end
-        end
-    end)
+					isDeadConnection = stats:GetAttributeChangedSignal("isDead"):Connect(function()
+						if stats:GetAttribute("isDead") == true then
+							if structureLoopConnection then
+								structureLoopConnection:Disconnect()
+								structureLoopConnection = nil
+							end
+							-- ...
+						end
+					end)
+				end
+			end
+		end
+	end)
 end
-return v0
+
+return sensorDetector

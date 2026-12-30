@@ -1,6 +1,37 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
--- REFACTORIZADO Y OPTIMIZADO PARA MAYOR RENDIMIENTO Y LECTURA
+--[[
+    ANIMATOR · SHORTCUTS  (client side)
 
+    Animation state machines for the local character, driven by stats attributes, children of
+    the player's display folder and CollectionService tags. animator/init.luau calls
+    setShortcuts once, right after the character morphs, and then the exported functions below
+    (all defined inside setShortcuts, so they only exist after it ran).
+
+    setShortcuts(...) arguments (from the real call site in animator/init.luau):
+      character          Model         the local player's character
+      humanoid           Humanoid      character.Humanoid (CameraOffset / WalkSpeed tweens)
+      stats              Instance      PlayerGui.stats (attribute store)
+      dataStorage        module        client dataStorage (requestAsset / createAnimation)
+      mainAnimations     table         animationTables "mainAnimations" table of the current form
+      tweenService       TweenService
+      collectionService  CollectionService
+
+    Exported functions, with the arguments animator/init.luau passes:
+      setPlayerOffset(currentCharacterName)        characters.<name>[1] is the camera height offset
+                                                  (also defines setDefaultOffset, called by downed.luau,
+                                                  continue.luau and animator/init.luau, and the unused
+                                                  getDefaultOffset)
+      setPushedAnimator(display, hrp, otherAnimations)
+      setDownedAnimator(otherAnimations, downedAnimations, downed, runService, display)
+      setGrabbedAnimations(display, otherAnimations)
+      setHallucinationsAnimation(otherAnimations)
+      setDeathAnimations(secondaryAnimations, otherAnimations, hrp)
+      setAmyHammerAnimations(downedAnimations)
+      setStunnedAnimations(secondaryAnimations)
+      setPushedAnimation(hrp, otherAnimations)
+      setSpringBoostAnimations(hrp, secondaryAnimations)
+      (display = displayPlayers.<player>; its children "pushed", "grappled", "Pickup" and "grabbed"
+      drive the pushed / grabbed animators)
+]]
 local shortcuts = {}
 
 function shortcuts.setShortcuts(character, humanoid, stats, dataStorage, mainAnimations, tweenService, collectionService)
@@ -316,86 +347,86 @@ function shortcuts.setShortcuts(character, humanoid, stats, dataStorage, mainAni
 			local currentHammerState = "NONE"
 			local loopConnection = nil
 
-			local function checkToolStatus()
-					if not character or not character.Parent then
-						if loopConnection then loopConnection:Disconnect() end
-						return
-					end
-					
-					-- FIX: Solo cancelar animaciones si está en SuperForm real, no por ser AmyPrime
-					local isSuper = character:GetAttribute("IsSuperForm") == true
-					
-					local myPlayer = game.Players:GetPlayerFromCharacter(character)
-					local hasThrownHammer = myPlayer and #collectionService:GetTagged(myPlayer.Name .. "'s projectile") > 0
-					
-					local arm1 = character:FindFirstChild("arm1")
-					local currentHammer = arm1 and arm1:FindFirstChild("hammer")
-					
-					local isDowned = downedAnimations.downedIdle.IsPlaying or downedAnimations.downedMove.IsPlaying
-					local isLandingOrRolling = (mainAnimations.land.IsPlaying and mainAnimations.land.Weight > 0.01) or (mainAnimations.movingLand.IsPlaying and mainAnimations.movingLand.Weight > 0.01)
-					
-					if not currentHammer or isSuper or hasThrownHammer or isDowned or isLandingOrRolling then
-						if currentHammerState ~= "NONE" then
-							if hammerIdle.IsPlaying then hammerIdle:Stop(0.2) end
-							if hammerWalk.IsPlaying then hammerWalk:Stop(0.2) end
-							if hammerRun.IsPlaying then hammerRun:Stop(0.2) end
-							if hammerSprint.IsPlaying then hammerSprint:Stop(0.2) end
-							if hammerFall.IsPlaying then hammerFall:Stop(0.2) end
-							currentHammerState = "NONE"
-						end
-						return
-					end
-					
-					local targetState = "IDLE"
-					if mainAnimations.jump.IsPlaying or mainAnimations.fall.IsPlaying then
-						targetState = "FALL"
-					elseif mainAnimations.sprint.IsPlaying then
-						targetState = "SPRINT"
-					elseif mainAnimations.run.IsPlaying then
-						targetState = "RUN"
-					elseif mainAnimations.walk.IsPlaying then
-						targetState = "WALK"
-					end
-					
-					if currentHammerState ~= targetState then
-						if currentHammerState == "IDLE" then hammerIdle:Stop(0.2)
-						elseif currentHammerState == "WALK" then hammerWalk:Stop(0.2)
-						elseif currentHammerState == "RUN" then hammerRun:Stop(0.2)
-						elseif currentHammerState == "SPRINT" then hammerSprint:Stop(0.2)
-						elseif currentHammerState == "FALL" then hammerFall:Stop(0.25)
-						end
-						
-						if targetState == "IDLE" then hammerIdle:Play(0.2)
-						elseif targetState == "WALK" then hammerWalk:Play(0.2)
-						elseif targetState == "RUN" then hammerRun:Play(0.2)
-						elseif targetState == "SPRINT" then hammerSprint:Play(0.2)
-						elseif targetState == "FALL" then hammerFall:Play(0.25)
-						end
-						
-						currentHammerState = targetState
-					end
-					
-					if targetState == "SPRINT" then
-						local spd = mainAnimations.sprint.Speed
-						hammerSprint:AdjustSpeed(spd > 0 and spd or 1)
-					elseif targetState == "RUN" then
-						local spd = mainAnimations.run.Speed
-						hammerRun:AdjustSpeed(spd > 0 and spd or 1)
-					elseif targetState == "WALK" then
-						local spd = mainAnimations.walk.Speed
-						hammerWalk:AdjustSpeed(spd > 0 and spd or 1)
-					end
+		local function checkToolStatus()
+				if not character or not character.Parent then
+					if loopConnection then loopConnection:Disconnect() end
+					return
 				end
+				
+				-- FIX: Solo cancelar animaciones si está en SuperForm real, no por ser AmyPrime
+				local isSuper = character:GetAttribute("IsSuperForm") == true
+				
+				local myPlayer = game.Players:GetPlayerFromCharacter(character)
+				local hasThrownHammer = myPlayer and #collectionService:GetTagged(myPlayer.Name .. "'s projectile") > 0
+				
+				local arm1 = character:FindFirstChild("arm1")
+				local currentHammer = arm1 and arm1:FindFirstChild("hammer")
+				
+				local isDowned = downedAnimations.downedIdle.IsPlaying or downedAnimations.downedMove.IsPlaying
+				local isLandingOrRolling = (mainAnimations.land.IsPlaying and mainAnimations.land.Weight > 0.01) or (mainAnimations.movingLand.IsPlaying and mainAnimations.movingLand.Weight > 0.01)
+				
+				if not currentHammer or isSuper or hasThrownHammer or isDowned or isLandingOrRolling then
+					if currentHammerState ~= "NONE" then
+						if hammerIdle.IsPlaying then hammerIdle:Stop(0.2) end
+						if hammerWalk.IsPlaying then hammerWalk:Stop(0.2) end
+						if hammerRun.IsPlaying then hammerRun:Stop(0.2) end
+						if hammerSprint.IsPlaying then hammerSprint:Stop(0.2) end
+						if hammerFall.IsPlaying then hammerFall:Stop(0.2) end
+						currentHammerState = "NONE"
+					end
+					return
+				end
+				
+				local targetState = "IDLE"
+				if mainAnimations.jump.IsPlaying or mainAnimations.fall.IsPlaying then
+					targetState = "FALL"
+				elseif mainAnimations.sprint.IsPlaying then
+					targetState = "SPRINT"
+				elseif mainAnimations.run.IsPlaying then
+					targetState = "RUN"
+				elseif mainAnimations.walk.IsPlaying then
+					targetState = "WALK"
+				end
+				
+				if currentHammerState ~= targetState then
+					if currentHammerState == "IDLE" then hammerIdle:Stop(0.2)
+					elseif currentHammerState == "WALK" then hammerWalk:Stop(0.2)
+					elseif currentHammerState == "RUN" then hammerRun:Stop(0.2)
+					elseif currentHammerState == "SPRINT" then hammerSprint:Stop(0.2)
+					elseif currentHammerState == "FALL" then hammerFall:Stop(0.25)
+					end
+					
+					if targetState == "IDLE" then hammerIdle:Play(0.2)
+					elseif targetState == "WALK" then hammerWalk:Play(0.2)
+					elseif targetState == "RUN" then hammerRun:Play(0.2)
+					elseif targetState == "SPRINT" then hammerSprint:Play(0.2)
+					elseif targetState == "FALL" then hammerFall:Play(0.25)
+					end
+					
+					currentHammerState = targetState
+				end
+				
+				if targetState == "SPRINT" then
+					local spd = mainAnimations.sprint.Speed
+					hammerSprint:AdjustSpeed(spd > 0 and spd or 1)
+				elseif targetState == "RUN" then
+					local spd = mainAnimations.run.Speed
+					hammerRun:AdjustSpeed(spd > 0 and spd or 1)
+				elseif targetState == "WALK" then
+					local spd = mainAnimations.walk.Speed
+					hammerWalk:AdjustSpeed(spd > 0 and spd or 1)
+				end
+			end
 
-			loopConnection = game:GetService("RunService").Heartbeat:Connect(checkToolStatus)
+		loopConnection = game:GetService("RunService").Heartbeat:Connect(checkToolStatus)
 
-			local destroyConn
-			destroyConn = character.Destroying:Connect(function()
-				if destroyConn then destroyConn:Disconnect() end
-				if loopConnection then loopConnection:Disconnect() end
-			end)
-		end
+		local destroyConn
+		destroyConn = character.Destroying:Connect(function()
+			if destroyConn then destroyConn:Disconnect() end
+			if loopConnection then loopConnection:Disconnect() end
+		end)
 	end
+end
 
 end
 

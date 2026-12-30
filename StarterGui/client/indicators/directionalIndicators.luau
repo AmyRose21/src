@@ -1,66 +1,95 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    DIRECTIONAL INDICATORS  (client side)
 
-local v0 = {}
--- [FIX] Variable externa
+    Runs the radar arrows. As soon as the indicator list receives its first child, a
+    Stepped loop updates every child (one radar frame per tracked target, named after
+    it): the target model is looked up in the workspace or through its tag, the
+    direction from the camera to the target is computed and the radar frame and its
+    arrow are placed accordingly; the frame is hidden while the target is on screen.
+    The loop stops when the list empties or when the indicator GUI loses its list or
+    its parent, and a second call to setDirectionalIndicators first disconnects the
+    loop left by the previous one.
+
+    The Spanish comments of the hand-written additions were translated to English.
+
+    setDirectionalIndicators(...) arguments (from the call in indicators/init.luau):
+      currentCamera      Camera       workspace.CurrentCamera (position, look vector, WorldToScreenPoint;
+                                       the previous version of this file called it "playerPos")
+      indicatorList      Instance     hud.indicators.list (children = directional indicator frames)
+      indicatorsHud      Instance     hud.indicators (its "list" child and its Parent are watched)
+      runService         RunService   Stepped loop
+      collectionService  CollectionService (fallback lookup of a target through its tag)
+]]
+
+local directionalIndicators = {}
+-- [FIX] external variable (translated): the Stepped loop connection, shared by every call
 local updateConnection = nil
 
-v0.setDirectionalIndicators = function(v0_playerPos, v1, v2, v3, v4) 
-    local v5 = false
-    local v6 = nil
-    local v7 = nil
-    
-    -- [FIX] Limpieza si se vuelve a llamar la función
-    if updateConnection then
-        updateConnection:Disconnect()
-        updateConnection = nil
-    end
+function directionalIndicators.setDirectionalIndicators(currentCamera, indicatorList, indicatorsHud, runService,
+	collectionService)
+	local loopStarted = false
+	local childAddedConnection = nil
+	local childRemovedConnection = nil
 
-    v6 = v1.ChildAdded:Connect(function(_) 
-        if v5 == false then
-            v5 = true
-            if updateConnection == nil then
-                updateConnection = v3.Stepped:Connect(function() 
-                    -- Si la GUI desaparece o el jugador muere, paramos esto
-                    if not v2 or not v2.list or not v2.Parent then
-                         if updateConnection then updateConnection:Disconnect() updateConnection = nil end
-                         return
-                    end
+	-- [FIX] cleanup when the function is called again (translated)
+	if updateConnection then
+		updateConnection:Disconnect()
+		updateConnection = nil
+	end
 
-                    for _, v11 in pairs(v2.list:GetChildren()) do
-                        local v12 = workspace:FindFirstChild(v11.Name) or v4:GetTagged(v11.Name)[1]
-                        if v12 ~= nil then
-                            local l_PrimaryPart_0 = v12.PrimaryPart
-                            local l_radar_0 = v11:FindFirstChild("radar")
-                            if l_radar_0 ~= nil and l_PrimaryPart_0 ~= nil then
-                                local l_arrow_0 = l_radar_0.arrow
-                                local l_Position_0 = v0_playerPos.CFrame.Position
-                                local l_Unit_0 = (CFrame.new(l_Position_0, l_Position_0 + v0_playerPos.CFrame.LookVector * Vector3.new(1, 0, 1, 0)):PointToObjectSpace(l_PrimaryPart_0.Position) * Vector3.new(1, 0, 1, 0)).Unit
-                                local v18 = math.atan2(l_Unit_0.Z, l_Unit_0.X)
-                                l_radar_0.Position = UDim2.new(0.435, l_Unit_0.X * 150, 0.41, l_Unit_0.Z * 150)
-                                l_arrow_0.Position = UDim2.new(0.333, l_Unit_0.X * 25, 0.213, l_Unit_0.Z * 25)
-                                l_arrow_0.Rotation = math.deg(v18)
-                                local _, v20 = v0_playerPos:WorldToScreenPoint(l_PrimaryPart_0.Position)
-                                if v20 then
-                                    v11.Visible = false
-                                else
-                                    v11.Visible = true
-                                end
-                            end
-                        end
-                    end
-                end)
-            end
-        end
-    end)
+	childAddedConnection = indicatorList.ChildAdded:Connect(function(_)
+		if loopStarted == false then
+			loopStarted = true
+			if updateConnection == nil then
+				updateConnection = runService.Stepped:Connect(function()
+					-- if the GUI disappears or the player dies, we stop this (translated)
+					if not indicatorsHud or not indicatorsHud.list or not indicatorsHud.Parent then
+						if updateConnection then
+							updateConnection:Disconnect()
+							updateConnection = nil
+						end
+						return
+					end
 
-    v7 = v1.ChildRemoved:Connect(function() 
-        if #v1:GetChildren() <= 0 and v5 == true then
-            v5 = false
-            if updateConnection ~= nil then
-                updateConnection:Disconnect()
-                updateConnection = nil
-            end
-        end
-    end)
+					for _, indicatorFrame in pairs(indicatorsHud.list:GetChildren()) do
+						local targetModel = workspace:FindFirstChild(indicatorFrame.Name)
+							or collectionService:GetTagged(indicatorFrame.Name)[1]
+						if targetModel ~= nil then
+							local primaryPart = targetModel.PrimaryPart
+							local radar = indicatorFrame:FindFirstChild("radar")
+							if radar ~= nil and primaryPart ~= nil then
+								local arrow = radar.arrow
+								local cameraPosition = currentCamera.CFrame.Position
+								local flatDirection = (CFrame.new(cameraPosition,
+									cameraPosition + currentCamera.CFrame.LookVector * Vector3.new(1, 0, 1, 0)
+								):PointToObjectSpace(primaryPart.Position) * Vector3.new(1, 0, 1, 0)).Unit
+								local angle = math.atan2(flatDirection.Z, flatDirection.X)
+								radar.Position = UDim2.new(0.435, flatDirection.X * 150, 0.41, flatDirection.Z * 150)
+								arrow.Position = UDim2.new(0.333, flatDirection.X * 25, 0.213, flatDirection.Z * 25)
+								arrow.Rotation = math.deg(angle)
+								local _, onScreen = currentCamera:WorldToScreenPoint(primaryPart.Position)
+								if onScreen then
+									indicatorFrame.Visible = false
+								else
+									indicatorFrame.Visible = true
+								end
+							end
+						end
+					end
+				end)
+			end
+		end
+	end)
+
+	childRemovedConnection = indicatorList.ChildRemoved:Connect(function()
+		if #indicatorList:GetChildren() <= 0 and loopStarted == true then
+			loopStarted = false
+			if updateConnection ~= nil then
+				updateConnection:Disconnect()
+				updateConnection = nil
+			end
+		end
+	end)
 end
-return v0
+
+return directionalIndicators

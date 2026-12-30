@@ -1,63 +1,82 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    SELECTION CAMERA LOOP  (client side)
 
-local v0 = {}
+    Handles the camera of the character selection screen: setCameraLoop gives the camera back to
+    the player when the selection screen is hidden or the humanoid dies, and setSelectionCamera
+    places it on one of the "cameraN" targets of the selection intro. selection/init.luau requires
+    this module and calls both functions from enableSelectionScreen.
 
-v0.setCameraLoop = function(v1, v2, v3, v4, v5, _, _, _) --[[ Line: 3 ]] --[[ Name: setCameraLoop ]]
-	-- upvalues: v0 (copy)
+    setCameraLoop(...) arguments (from the call in StarterGui/client/selection/init.luau):
+      currentCamera      Camera         workspace.CurrentCamera
+      humanoid           Humanoid       the local player's humanoid (camera subject, Died signal)
+      screen             GuiObject      selectionHud.screen (its Visible property is watched)
+      selectionIntro     Instance       workspace.game.selectionIntro (holds the "cameraN" targets)
+      currentMap         Instance       workspace.game.currentMap (waited on for its selection cameras)
+      _                  RunService     not used
+      _                  TweenService   not used
+      _                  module         clientReplication.screenEffects, not used
+
+    setSelectionCamera(cameraName) arguments (same caller):
+      cameraName         string         "camera1" / "camera3" (picked at random) or "camera2"
+]]
+local cameraLoop = {}
+
+function cameraLoop.setCameraLoop(currentCamera, humanoid, screen, selectionIntro, currentMap, _, _, _)
+	-- TweenInfo built by the original and never used (kept on purpose)
 	local _ = TweenInfo.new(15, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
-	local v10 = nil
-	local _ = v5:FindFirstChildOfClass("Folder"):WaitForChild("default"):WaitForChild("cameras"):WaitForChild("selection")
-	local v12 = nil
-	local v13 = nil
-	local v14 = nil
-	
-	v12 = v3:GetPropertyChangedSignal("Visible"):Connect(function() --[[ Line: 37 ]]
-		-- upvalues: v3 (copy), v12 (ref), v14 (ref), v10 (ref), v1 (copy), v2 (copy), v13 (ref)
-		if v3.Visible == false then
-			v12:Disconnect()
-			v12 = nil
-			if v14 ~= nil then
-				v14:Disconnect()
-				v14 = nil
+	local pendingCameraTween = nil -- never assigned in the original, so always nil
+	-- yields until the selection cameras of the current map exist; the folder itself is not used
+	local _ = currentMap:FindFirstChildOfClass("Folder"):WaitForChild("default"):WaitForChild("cameras")
+		:WaitForChild("selection")
+	local visibleConnection = nil
+	local diedConnection = nil
+	local pendingCameraTweenConnection = nil -- never assigned in the original, so always nil
+
+	visibleConnection = screen:GetPropertyChangedSignal("Visible"):Connect(function()
+		if screen.Visible == false then
+			visibleConnection:Disconnect()
+			visibleConnection = nil
+			if pendingCameraTweenConnection ~= nil then
+				pendingCameraTweenConnection:Disconnect()
+				pendingCameraTweenConnection = nil
 			end
-			if v10 ~= nil then
-				v10:Cancel()
-				v10 = nil
+			if pendingCameraTween ~= nil then
+				pendingCameraTween:Cancel()
+				pendingCameraTween = nil
 			end
-			v1.CameraType = Enum.CameraType.Custom
-			v1.CameraSubject = v2
-			v13:Disconnect()
-			v13 = nil
+			currentCamera.CameraType = Enum.CameraType.Custom
+			currentCamera.CameraSubject = humanoid
+			diedConnection:Disconnect()
+			diedConnection = nil
 		end
 	end)
-	
-	v13 = v2.Died:Connect(function() --[[ Line: 75 ]]
-		-- upvalues: v10 (ref), v14 (ref), v1 (copy), v2 (copy)
-		if v10 ~= nil then
-			v10:Cancel()
-			v10 = nil
+
+	diedConnection = humanoid.Died:Connect(function()
+		if pendingCameraTween ~= nil then
+			pendingCameraTween:Cancel()
+			pendingCameraTween = nil
 		end
-		if v14 ~= nil then
-			v14:Disconnect()
-			v14 = nil
+		if pendingCameraTweenConnection ~= nil then
+			pendingCameraTweenConnection:Disconnect()
+			pendingCameraTweenConnection = nil
 		end
-		v1.CameraType = Enum.CameraType.Custom
-		v1.CameraSubject = v2
+		currentCamera.CameraType = Enum.CameraType.Custom
+		currentCamera.CameraSubject = humanoid
 	end)
-	
-	v0.setSelectionCamera = function(v15)
-		if v15 then
-			v1.CameraType = Enum.CameraType.Scriptable
-	
-			local foundCframe = v4:WaitForChild(v15, 1)
-			if foundCframe then
-				v1.CFrame = foundCframe.CFrame
+
+	function cameraLoop.setSelectionCamera(cameraName)
+		if cameraName then
+			currentCamera.CameraType = Enum.CameraType.Scriptable
+
+			local cameraTarget = selectionIntro:WaitForChild(cameraName, 1)
+			if cameraTarget then
+				currentCamera.CFrame = cameraTarget.CFrame
 			else
-				warn("Camera target '" .. v15 .. "' not found in time, picking a random camera")
-				v1.CFrame = game.Workspace.game.selectionIntro["camera" .. math.random(1, 2)].CFrame
+				warn("Camera target '" .. cameraName .. "' not found in time, picking a random camera")
+				currentCamera.CFrame = game.Workspace.game.selectionIntro["camera" .. math.random(1, 2)].CFrame
 			end
 		end
 	end
 end
 
-return v0
+return cameraLoop

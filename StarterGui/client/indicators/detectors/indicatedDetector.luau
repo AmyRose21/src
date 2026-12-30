@@ -1,217 +1,258 @@
--- Saved by UniversalSynSaveInstance (Join to Copy Games) https://discord.gg/wx4ThpAsmw
+--[[
+    INDICATED DETECTOR  (client side)
+
+    Runs while the LOCAL character is tagged "canIndicate" (the exe's global
+    indicator; the targets are tracked 3 seconds after the tag arrives). Every other
+    "alive" character that has a folder in displayPlayers gets a yellow outline, a
+    yellow radar arrow and an arrow tag, unless the local player is "blinded" or the
+    target owns a "hallucinations" child; the indicators go when either condition
+    returns, when the target stops being "alive" or when the local character loses
+    "canIndicate". Targets carrying the "TimeEraseActive" tag or the "DivaDoll"
+    attribute are never indicated (hand-written addition). When another character
+    receives "canIndicate" and the LOCAL character has the "DivaDoll" attribute, a
+    warning message and a heartbeat sound are shown (hand-written addition).
+
+    The local character's own highlight follows its "invisible" tag. Note that part
+    of the hand-written "invisible" handling calls shortcuts.hideTarget, a function
+    indicators/shortcuts does not define (kept as in the original).
+
+    setIndicatedDetector(...) arguments (from the call in indicators/init.luau):
+      shortcuts          module       indicators/shortcuts
+      collectionService  CollectionService (tag queries and signals)
+      character          Model        the local player's character
+      displayPlayers     Folder       ReplicatedStorage.displayPlayers (per-player folders by name)
+      _                  Players      (not used here)
+
+    The Spanish comments of the hand-written additions were translated to English.
+]]
 
 return {
-    setIndicatedDetector = function(v0, v1, v2, v3, _) --[[ Line: 3 ]] --[[ Name: setIndicatedDetector ]]
-        local v5 = Color3.fromRGB(255, 255, 0)
-        local v6 = nil
-        local v7 = nil
-        local function v11(v8) --[[ Line: 14 ]] --[[ Name: disconnectConnections ]]
-            for _, v10 in pairs(v8) do
-                if v10 ~= nil then
-                    v10:Disconnect()
-                    v10 = nil
-                end
-            end
-        end
-        local function v29(v12) --[[ Line: 31 ]] --[[ Name: setTarget ]]
-            -- upvalues: v3 (copy), v1 (copy), v2 (copy), v0 (copy), v5 (copy), v11 (copy)
-			
-			--[NUEVA INMUNIDAD - DIVA DOLL ROUGE]
-			if v12:GetAttribute("DivaDoll") then return end
-			if v12:HasTag("TimeEraseActive") then return end -- [AÑADIDO] Evitar ser indicada por la habilidad global
-			
-			
-            if v3:FindFirstChild(v12.Name) then
-                local v13 = v3:WaitForChild(v12.Name)
-                local v14 = nil
-                local v15 = nil
-                local v16 = nil
-                local v17 = nil
-                local v18 = nil
-                if v13:FindFirstChild("hallucinations") == nil and not v1:HasTag(v2, "blinded") then
-                    v0.setHighlightColors(v12, v5, true)
-                    v0.showHighlight(v12, 0, true)
-                    v0.createDirectionalIndicator(v12, v5, nil, true)
-                    v0.createArrowTag(v12, v5, true)
-                end
-                v14 = v1:GetInstanceAddedSignal("blinded"):Connect(function(v19) --[[ Line: 63 ]]
-                    -- upvalues: v2 (ref), v0 (ref), v12 (copy), v5 (ref)
-                    if v19 == v2 and v0.getHighlightColor(v12) == v5 then
-                        v0.hideHighlight(v12)
-                        v0.removeSpecificDirectionalIndicator(v12)
-                        v0.removeArrowTag(v12)
-                    end
-                end)
-                v15 = v1:GetInstanceRemovedSignal("blinded"):Connect(function(v20) --[[ Line: 84 ]]
-                    -- upvalues: v2 (ref), v1 (ref), v12 (copy), v13 (copy), v0 (ref), v5 (ref)
-                    if v20 == v2 and v1:HasTag(v12, "alive") and v1:HasTag(v2, "canIndicate") and v13:FindFirstChild("hallucinations") == nil then
-                        v0.setHighlightColors(v12, v5, true)
-                        v0.showHighlight(v12, 0, true)
-                        v0.createDirectionalIndicator(v12, v5, nil, true)
-                        v0.createArrowTag(v12, v5, true)
-                    end
-                end)
-                v16 = v13.ChildRemoved:Connect(function(v21) --[[ Line: 108 ]]
-                    -- upvalues: v1 (ref), v12 (copy), v2 (ref), v0 (ref), v5 (ref)
-                    if v21.Name == "hallucinations" and v1:HasTag(v12, "alive") and v1:HasTag(v2, "canIndicate") and not v1:HasTag(v2, "blinded") then
-                        v0.setHighlightColors(v12, v5, true)
-                        v0.showHighlight(v12, 0, true)
-                        v0.createDirectionalIndicator(v12, v5, nil, true)
-                        v0.createArrowTag(v12, v5, true)
-                    end
-                end)
-                do
-                    local l_v14_0, l_v15_0, l_v16_0, l_v17_0, l_v18_0 = v14, v15, v16, v17, v18
-                    l_v17_0 = v1:GetInstanceRemovedSignal("alive"):Connect(function(v27) --[[ Line: 132 ]]
-                        -- upvalues: v12 (copy), v11 (ref), l_v17_0 (ref), l_v14_0 (ref), l_v15_0 (ref), l_v16_0 (ref), l_v18_0 (ref), v0 (ref), v5 (ref)
-                        if v27 == v12 then
-                            v11({
-                                l_v17_0, 
-                                l_v14_0, 
-                                l_v15_0, 
-                                l_v16_0, 
-                                l_v18_0
-                            })
-                            if v0.getHighlightColor(v12) == v5 then
-                                v0.hideHighlight(v27)
-                                v0.removeSpecificDirectionalIndicator(v27)
-                                v0.removeArrowTag(v27)
-                            end
-                        end
-                    end)
-                    l_v18_0 = v1:GetInstanceRemovedSignal("canIndicate"):Connect(function(v28) --[[ Line: 155 ]]
-                        -- upvalues: v2 (ref), v11 (ref), l_v17_0 (ref), l_v14_0 (ref), l_v15_0 (ref), l_v16_0 (ref), l_v18_0 (ref)
-                        if v28 == v2 then
-                            v11({
-                                l_v17_0, 
-                                l_v14_0, 
-                                l_v15_0, 
-                                l_v16_0, 
-                                l_v18_0
-                            })
-                        end
-                    end)
-                end
-            end
-        end
-        v6 = v1:GetInstanceAddedSignal("invisible"):Connect(function(v30) --[[ Line: 167 ]]
-            -- upvalues: v2 (copy), v1 (copy), v0 (copy), v11 (copy)
-            
-            -- [FIX] REFRESCAR ESTADO VISUAL
-            if v30 ~= v2 then
-                -- Caso A: Exe marcado se vuelve INVISIBLE
-                if v1:HasTag(v30, "indicated") then
-                    task.delay(0.05, function()
-                        -- Forzamos actualización: Cuerpo -> 0.999, Sangre -> 1
-                        v0.hideTarget(v30, 2, 1) 
-                    end)
-                end
+	setIndicatedDetector = function(shortcuts, collectionService, character, displayPlayers, _)
+		local indicatedColor = Color3.fromRGB(255, 255, 0)
+		local invisibleAddedConnection = nil
+		local canIndicateAddedConnection = nil
+		local function disconnectConnections(connections)
+			for _, connection in pairs(connections) do
+				if connection ~= nil then
+					connection:Disconnect()
+					connection = nil
+				end
+			end
+		end
+		local function setTarget(target)
+			-- [NEW IMMUNITY - DIVA DOLL ROUGE]
+			if target:GetAttribute("DivaDoll") then
+				return
+			end
+			if target:HasTag("TimeEraseActive") then
+				return -- [ADDED] avoid being indicated by the global ability
+			end
 
-                -- Caso B: Detectar cuando se vuelve VISIBLE para restaurar la sangre
-                local v31 = nil
-                v31 = v1:GetInstanceRemovedSignal("invisible"):Connect(function(v33)
-                    if v33 == v30 then
-                        if v31 then v31:Disconnect() v31 = nil end
-                        
-                        -- Si sigue marcado al volverse visible, restauramos: Cuerpo -> 0, Sangre -> 0
-                        if v1:HasTag(v33, "indicated") then
-                             v0.hideTarget(v33, 2, 0)
-                        end
-                    end
-                end)
-            end
+			if displayPlayers:FindFirstChild(target.Name) then
+				local playerEntry = displayPlayers:WaitForChild(target.Name)
+				local blindedAddedConnectionRegister = nil
+				local blindedRemovedConnectionRegister = nil
+				local playerEntryChildRemovedConnectionRegister = nil
+				local aliveRemovedConnectionRegister = nil
+				local canIndicateRemovedConnectionRegister = nil
+				if playerEntry:FindFirstChild("hallucinations") == nil and not collectionService:HasTag(character, "blinded") then
+					shortcuts.setHighlightColors(target, indicatedColor, true)
+					shortcuts.showHighlight(target, 0, true)
+					shortcuts.createDirectionalIndicator(target, indicatedColor, nil, true)
+					shortcuts.createArrowTag(target, indicatedColor, true)
+				end
+				blindedAddedConnectionRegister = collectionService:GetInstanceAddedSignal("blinded"):Connect(function(instance)
+					if instance == character and shortcuts.getHighlightColor(target) == indicatedColor then
+						shortcuts.hideHighlight(target)
+						shortcuts.removeSpecificDirectionalIndicator(target)
+						shortcuts.removeArrowTag(target)
+					end
+				end)
+				blindedRemovedConnectionRegister = collectionService:GetInstanceRemovedSignal("blinded"):Connect(function(instance)
+					if instance == character
+						and collectionService:HasTag(target, "alive")
+						and collectionService:HasTag(character, "canIndicate")
+						and playerEntry:FindFirstChild("hallucinations") == nil then
 
-            -- Lógica Original del Cliente Local (Mantener intacta)
-            if v30 == v2 and v1:HasTag(v2, "invisible") then
-                v0.showHighlight(v2, 0)
-                local v32 = nil -- Renombrado para evitar conflicto con v31 de arriba
-                do
-                    local l_v32_0 = v32
-                    l_v32_0 = v1:GetInstanceRemovedSignal("invisible"):Connect(function(v34) --[[ Line: 181 ]]
-                        if v34 == v2 then
-                            v0.hideHighlight(v2)
-                            v11({
-                                l_v32_0
-                            })
-                        end
-                    end)
-                end
-            end
-        end)
-        v7 = v1:GetInstanceAddedSignal("canIndicate"):Connect(function(v34) --[[ Line: 197 ]]
-            -- upvalues: v2 (copy), v1 (copy), v29 (copy), v5 (copy), v0 (copy), v11 (copy)
-			
-			--[NUEVO] MENSAJE DE ADVERTENCIA EXCLUSIVO PARA DIVA DOLL
-            if v34 ~= v2 and v2:GetAttribute("DivaDoll") then
-                local playerGui = game.Players.LocalPlayer:FindFirstChild("PlayerGui")
-                local hud = playerGui and playerGui:FindFirstChild("gui") and playerGui.gui:FindFirstChild("hud")
-                local msgLabel = hud and hud:FindFirstChild("gamemodeMessage")
-                
-                if msgLabel then
-                    msgLabel.Text = "EL EXE ESTA TRATANDO DE INDICARTE"
-                    msgLabel.Visible = true
-                    msgLabel.TextTransparency = 0
-                    if msgLabel:FindFirstChild("stroke") then
-                        msgLabel.stroke.Transparency = 0
-                    end
-                    
-                    local sfx = game.SoundService:FindFirstChild("soundEffects")
-                    if sfx and sfx:FindFirstChild("regularSoundEffects") and sfx.regularSoundEffects:FindFirstChild("heartbeat") then
-                        sfx.regularSoundEffects.heartbeat:Play()
-                    end
-                    
-                    task.delay(4, function()
-                        local ts = game:GetService("TweenService")
-                        local ti = TweenInfo.new(0.5)
-                        ts:Create(msgLabel, ti, {TextTransparency = 1}):Play()
-                        if msgLabel:FindFirstChild("stroke") then
-                            ts:Create(msgLabel.stroke, ti, {Transparency = 1}):Play()
-                        end
-                        task.delay(0.5, function() msgLabel.Visible = false end)
-                    end)
-                end
-            end
-			
-			
-            if v34 == v2 and v1:HasTag(v2, "canIndicate") then
-                local v35 = nil
-                local v36 = nil
-                do
-                    local l_v35_0, l_v36_0 = v35, v36
-                    task.delay(3, function() --[[ Line: 210 ]]
-                        -- upvalues: v1 (ref), v2 (ref), l_v35_0 (ref), v29 (ref)
-                        if v1:HasTag(v2, "canIndicate") then
-                            l_v35_0 = v1:GetInstanceAddedSignal("alive"):Connect(function(v39) --[[ Line: 216 ]]
-                                -- upvalues: v2 (ref), v29 (ref)
-                                if v39 ~= v2 then
-                                    v29(v39)
-                                end
-                            end)
-                            for _, v41 in pairs(v1:GetTagged("alive")) do
-                                if v41 ~= v2 then
-                                    v29(v41)
-                                end
-                            end
-                        end
-                    end)
-                    l_v36_0 = v1:GetInstanceRemovedSignal("canIndicate"):Connect(function(v42) --[[ Line: 236 ]]
-                        -- upvalues: v2 (ref), v1 (ref), v5 (ref), v0 (ref), v11 (ref), l_v36_0 (ref), l_v35_0 (ref)
-                        if v42 == v2 then
-                            for _, v44 in pairs(v1:GetTagged("alive")) do
-                                if v44:FindFirstChildOfClass("Highlight") and v44:FindFirstChildOfClass("Highlight").OutlineColor == v5 then
-                                    v0.hideHighlight(v44)
-                                    v0.removeSpecificDirectionalIndicator(v44)
-                                    v0.removeArrowTag(v44)
-                                end
-                            end
-                            v11({
-                                l_v36_0, 
-                                l_v35_0
-                            })
-                        end
-                    end)
-                end
-            end
-        end)
-    end
+						shortcuts.setHighlightColors(target, indicatedColor, true)
+						shortcuts.showHighlight(target, 0, true)
+						shortcuts.createDirectionalIndicator(target, indicatedColor, nil, true)
+						shortcuts.createArrowTag(target, indicatedColor, true)
+					end
+				end)
+				playerEntryChildRemovedConnectionRegister = playerEntry.ChildRemoved:Connect(function(removedChild)
+					if removedChild.Name == "hallucinations"
+						and collectionService:HasTag(target, "alive")
+						and collectionService:HasTag(character, "canIndicate")
+						and not collectionService:HasTag(character, "blinded") then
+
+						shortcuts.setHighlightColors(target, indicatedColor, true)
+						shortcuts.showHighlight(target, 0, true)
+						shortcuts.createDirectionalIndicator(target, indicatedColor, nil, true)
+						shortcuts.createArrowTag(target, indicatedColor, true)
+					end
+				end)
+				do
+					-- scope copies made by the decompiler: the callbacks below close over these
+					-- copies; the outer variables above are never read again
+					local blindedAddedConnection, blindedRemovedConnection, playerEntryChildRemovedConnection, aliveRemovedConnection,
+						canIndicateRemovedConnection = blindedAddedConnectionRegister, blindedRemovedConnectionRegister,
+						playerEntryChildRemovedConnectionRegister, aliveRemovedConnectionRegister, canIndicateRemovedConnectionRegister
+					aliveRemovedConnection = collectionService:GetInstanceRemovedSignal("alive"):Connect(function(instance)
+						if instance == target then
+							disconnectConnections({
+								aliveRemovedConnection,
+								blindedAddedConnection,
+								blindedRemovedConnection,
+								playerEntryChildRemovedConnection,
+								canIndicateRemovedConnection
+							})
+							if shortcuts.getHighlightColor(target) == indicatedColor then
+								shortcuts.hideHighlight(instance)
+								shortcuts.removeSpecificDirectionalIndicator(instance)
+								shortcuts.removeArrowTag(instance)
+							end
+						end
+					end)
+					canIndicateRemovedConnection = collectionService:GetInstanceRemovedSignal("canIndicate"):Connect(function(instance)
+						if instance == character then
+							disconnectConnections({
+								aliveRemovedConnection,
+								blindedAddedConnection,
+								blindedRemovedConnection,
+								playerEntryChildRemovedConnection,
+								canIndicateRemovedConnection
+							})
+						end
+					end)
+				end
+			end
+		end
+		invisibleAddedConnection = collectionService:GetInstanceAddedSignal("invisible"):Connect(function(instance)
+			-- [FIX] REFRESH THE VISUAL STATE
+			if instance ~= character then
+				-- Case A: a marked exe becomes INVISIBLE
+				if collectionService:HasTag(instance, "indicated") then
+					task.delay(0.05, function()
+						-- force the update: body -> 0.999, blood -> 1
+						shortcuts.hideTarget(instance, 2, 1)
+					end)
+				end
+
+				-- Case B: detect when it becomes VISIBLE again to restore the blood
+				local invisibleRemovedConnection = nil
+				invisibleRemovedConnection = collectionService:GetInstanceRemovedSignal("invisible"):Connect(function(removedInstance)
+					if removedInstance == instance then
+						if invisibleRemovedConnection then
+							invisibleRemovedConnection:Disconnect()
+							invisibleRemovedConnection = nil
+						end
+
+						-- if it is still marked when it becomes visible, restore: body -> 0, blood -> 0
+						if collectionService:HasTag(removedInstance, "indicated") then
+							shortcuts.hideTarget(removedInstance, 2, 0)
+						end
+					end
+				end)
+			end
+
+			-- original local client logic (kept intact)
+			if instance == character and collectionService:HasTag(character, "invisible") then
+				shortcuts.showHighlight(character, 0)
+				-- renamed in the original to avoid clashing with the connection declared above
+				local localInvisibleRemovedConnectionRegister = nil
+				do
+					-- scope copy made by the decompiler: the callback below closes over this copy
+					local localInvisibleRemovedConnection = localInvisibleRemovedConnectionRegister
+					localInvisibleRemovedConnection = collectionService:GetInstanceRemovedSignal("invisible"):Connect(function(removedInstance)
+						if removedInstance == character then
+							shortcuts.hideHighlight(character)
+							disconnectConnections({
+								localInvisibleRemovedConnection
+							})
+						end
+					end)
+				end
+			end
+		end)
+		canIndicateAddedConnection = collectionService:GetInstanceAddedSignal("canIndicate"):Connect(function(instance)
+			-- [NEW] WARNING MESSAGE EXCLUSIVE TO DIVA DOLL
+			if instance ~= character and character:GetAttribute("DivaDoll") then
+				local playerGui = game.Players.LocalPlayer:FindFirstChild("PlayerGui")
+				local hud = playerGui and playerGui:FindFirstChild("gui") and playerGui.gui:FindFirstChild("hud")
+				local msgLabel = hud and hud:FindFirstChild("gamemodeMessage")
+
+				if msgLabel then
+					msgLabel.Text = "EL EXE ESTA TRATANDO DE INDICARTE"
+					msgLabel.Visible = true
+					msgLabel.TextTransparency = 0
+					if msgLabel:FindFirstChild("stroke") then
+						msgLabel.stroke.Transparency = 0
+					end
+
+					local soundEffects = game.SoundService:FindFirstChild("soundEffects")
+					if soundEffects
+						and soundEffects:FindFirstChild("regularSoundEffects")
+						and soundEffects.regularSoundEffects:FindFirstChild("heartbeat") then
+
+						soundEffects.regularSoundEffects.heartbeat:Play()
+					end
+
+					task.delay(4, function()
+						local tweenService = game:GetService("TweenService")
+						local fadeTweenInfo = TweenInfo.new(0.5)
+						tweenService:Create(msgLabel, fadeTweenInfo, { TextTransparency = 1 }):Play()
+						if msgLabel:FindFirstChild("stroke") then
+							tweenService:Create(msgLabel.stroke, fadeTweenInfo, { Transparency = 1 }):Play()
+						end
+						task.delay(0.5, function()
+							msgLabel.Visible = false
+						end)
+					end)
+				end
+			end
+
+			if instance == character and collectionService:HasTag(character, "canIndicate") then
+				local aliveAddedConnectionRegister = nil
+				local canIndicateRemovedConnectionRegister = nil
+				do
+					-- scope copies made by the decompiler: the callbacks below close over these
+					-- copies; the outer variables above are never read again
+					local aliveAddedConnection, canIndicateRemovedConnection = aliveAddedConnectionRegister,
+						canIndicateRemovedConnectionRegister
+					task.delay(3, function()
+						if collectionService:HasTag(character, "canIndicate") then
+							aliveAddedConnection = collectionService:GetInstanceAddedSignal("alive"):Connect(function(newAlive)
+								if newAlive ~= character then
+									setTarget(newAlive)
+								end
+							end)
+							for _, aliveTarget in pairs(collectionService:GetTagged("alive")) do
+								if aliveTarget ~= character then
+									setTarget(aliveTarget)
+								end
+							end
+						end
+					end)
+					canIndicateRemovedConnection = collectionService:GetInstanceRemovedSignal("canIndicate"):Connect(function(removedInstance)
+						if removedInstance == character then
+							for _, aliveTarget in pairs(collectionService:GetTagged("alive")) do
+								if aliveTarget:FindFirstChildOfClass("Highlight")
+									and aliveTarget:FindFirstChildOfClass("Highlight").OutlineColor == indicatedColor then
+
+									shortcuts.hideHighlight(aliveTarget)
+									shortcuts.removeSpecificDirectionalIndicator(aliveTarget)
+									shortcuts.removeArrowTag(aliveTarget)
+								end
+							end
+							disconnectConnections({
+								canIndicateRemovedConnection,
+								aliveAddedConnection
+							})
+						end
+					end)
+				end
+			end
+		end)
+	end
 }

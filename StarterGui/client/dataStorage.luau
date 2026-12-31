@@ -1491,27 +1491,30 @@ local dataTable = {
                         -- sprintJump = { ID }, (el rig la toma solo, sin tocar mas nada).
                 },
 
-                -- [THE KIT · S74] Animaciones del rig de The Kit (port PursuitCore). El cuerpo
-                -- visible las reproduce TheKitAnimator (StarterGui > client). Las ids de abajo
-                -- son las del JUEGO DE ORIGEN (cajones "Animate" del rig): en ESTE juego no
-                -- cargan si el asset es privado -> re-sube las animaciones en tu cuenta y pon
-                -- aqui las ids nuevas (igual que hiciste con Dante). Mientras tanto el cuerpo usa
-                -- la animacion hermana y la consola dice cual falta (nunca pose T).
+                -- [THE KIT · S74 / S75] Animaciones del rig de The Kit. El cuerpo visible las
+                -- reproduce TheKitAnimator (StarterGui > client); el animador GENERICO del TD
+                -- tambien las carga en el avatar invisible, y por eso el formato es el de Dante:
+                -- idle / walk llevan la misma id 3 VECES y run 4 VECES (posiciones fijas que lee
+                -- animator/animationTables.luau: [2] = herido / sprint, [3]-[4] = exe). Con una
+                -- sola id esas pistas quedan nil y el flujo del cliente se corta en
+                -- playerSounds ANTES de cablear el correr (S75: bug "The Kit no corre").
+                -- ids S75: re-subidas por la duena (Kit_*). Las que faltan siguen siendo las del
+                -- juego de origen: si no cargan, re-sube y cambia la id.
                 thekit = {
-                        idle = { 75493348165314 },
-                        walk = { 95513773004112 },
-                        run = { 137477861538137 },
-                        jump = { 112522355894937 },
-                        fall = { 104052851790726 },
+                        idle = { 122813350321556, 122813350321556, 122813350321556 }, -- Kit idle
+                        walk = { 135425408702982, 135425408702982, 135425408702982 }, -- Kit walk
+                        run = { 105155644800429, 105155644800429, 105155644800429, 105155644800429 }, -- Kit run
+                        jump = { 107256595159518 }, -- Kit jump
+                        fall = { 116696852855395 }, -- Kit_Fall
                         land = { 0 }, -- generico del juego (el rig no trae land)
                         grabbed = { 104708347226899 }, -- generico del juego
                         downed = { 103616339976030, 113559099172074 }, -- downed + crawl (cajones "downed" y "crawl" del rig)
                         dead = { 109515885039822 }, -- cajon "die" del rig
-                        stunned = { 75493348165314 }, -- el original no trae aturdido: usa la de parada
+                        stunned = { 122813350321556 }, -- el original no trae aturdido: usa la de parada
                         hallucinating = { 75783412643676 }, -- generico del juego
                         -- HABILIDADES / PASIVAS (las reproduce TheKitAnimator):
-                        shoot = { 0 }, -- animacion "Shoot" de la Pistola (Animation hija del modulo Pistol del juego original; no viene en el dump: publicala y pon la id). 0 = sin publicar: dispara igual, sin animacion propia
-                        doubleJump = { 82146641661761 } -- pasiva Legendary Cape: Animation hija de KitPassivesClient (el doble salto)
+                        shoot = { 83796216166224 }, -- animacion "shoot" de la Pistola (id de la duena, S75)
+                        doubleJump = { 130191317098822 } -- pasiva Legendary Cape: "Kit_DoubleJump" (id de la duena, S75)
                 }
         },
 
@@ -1727,7 +1730,24 @@ do
                         table.insert(pendingKit, key .. "=SIN PUBLICAR")
                 end
         end
-        print("[THE KIT] animaciones de habilidades (S74): " .. table.concat(pendingKit, ", ") .. " — publica 'Shoot' (Pistola) y pon su id en animations.thekit.")
+        print("[THE KIT] animaciones de habilidades: " .. table.concat(pendingKit, ", "))
+        -- [S75] FORMA PARA EL ANIMADOR GENERICO: animationTables.lua lee idle[2]/[3], walk[2]/[3] y
+        -- run[2]/[3]/[4]. Con una sola id esas pistas quedan nil y el flujo del cliente se corta
+        -- en playerSounds ANTES de cablear el correr (fue el bug "The Kit no corre").
+        local shapeOk, shapeMsg = true, {}
+        for _, entry in ipairs({ { "idle", 3 }, { "walk", 3 }, { "run", 4 } }) do
+                local arr = animsKit and animsKit[entry[1]]
+                local count = type(arr) == "table" and #arr or 0
+                if count < entry[2] then
+                        shapeOk = false
+                        table.insert(shapeMsg, entry[1] .. "=" .. count .. "/" .. entry[2])
+                end
+        end
+        if shapeOk then
+                print("[THE KIT] animaciones con el formato del animador generico (idle/walk x3, run x4): ok")
+        else
+                warn("[THE KIT] ANIMACIONES INCOMPLETAS (" .. table.concat(shapeMsg, ", ") .. "): repite la id de idle/walk 3 veces y la de run 4 veces en animations.thekit, o The Kit NO PODRA CORRER.")
+        end
 end
 
 return dataStorage

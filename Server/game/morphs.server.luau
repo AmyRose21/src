@@ -470,6 +470,82 @@ local function restoreTheKitProxyRoot(characterModel: any)
         characterModel:SetAttribute("TheKitGhostParts", nil)
 end
 
+-- [S75 · PASIVA DE VELOCIDAD] The Kit es un 20 % mas rapido que los demas
+-- supervivientes (incluso que Dante), SIEMPRE. Va por el REGISTRO DE VELOCIDAD
+-- del TD (ServerScriptService > modules > speedEffects, S72) y no tocando
+-- walkingSpeed / runningSpeed: esos dos atributos los vigilan dos correctores
+-- del cliente (speedBoosts los baja a 30 y el Heartbeat de movement.luau los
+-- recorta a 16 / 30), asi que una base de 19.2 / 36 se desharía al instante.
+-- El registro publica el multiplicador como atributos del personaje
+-- (SpeedScaleWalk / SpeedScaleRun = 1.2) y el cliente los aplica al escribir
+-- el WalkSpeed real: 16 x 1.2 = 19.2 al andar, 30 x 1.2 = 36 al correr.
+-- duration = math.huge = sin caducidad; la entrada muere sola cuando el
+-- personaje se reemplaza (respawn) y se quita a proposito si el mismo
+-- personaje se morfa en otro (abajo, junto a restoreTheKitProxyRoot).
+local THEKIT_SPEED_ID = "thekitPassive"
+local THEKIT_SPEED_MULT = 1.2 -- +20 % (edita aqui)
+local theKitSpeedEffects = nil
+local theKitSpeedEffectsWarned = false
+
+local function getTheKitSpeedEffects()
+        if theKitSpeedEffects == nil then
+                local ok, result = pcall(function()
+                        return require(ServerScriptService:FindFirstChild("modules"):FindFirstChild("speedEffects"))
+                end)
+                if ok and type(result) == "table" and type(result.apply) == "function" then
+                        theKitSpeedEffects = result
+                else
+                        theKitSpeedEffects = false
+                        if not theKitSpeedEffectsWarned then
+                                theKitSpeedEffectsWarned = true
+                                warn("[MORPHS][THE KIT] [S75] Sin el modulo modules > speedEffects: la pasiva de velocidad va por atributos directos.")
+                        end
+                end
+        end
+        return theKitSpeedEffects or nil
+end
+
+local function applyTheKitSpeedPassive(player: any): boolean
+        local character = player and player.Character
+        if not character or not character.Parent then
+                return false
+        end
+        local speedEffects = getTheKitSpeedEffects()
+        if speedEffects then
+                local ok, applied = pcall(function()
+                        return speedEffects.apply(player, THEKIT_SPEED_ID, {
+                                walk = THEKIT_SPEED_MULT,
+                                run = THEKIT_SPEED_MULT,
+                                duration = math.huge,
+                        })
+                end)
+                if ok and applied then
+                        return true
+                end
+        end
+        -- respaldo (registro ausente o rechazado): los mismos atributos, escritos aqui
+        character:SetAttribute("SpeedScaleWalk", THEKIT_SPEED_MULT)
+        character:SetAttribute("SpeedScaleRun", THEKIT_SPEED_MULT)
+        return false
+end
+
+local function removeTheKitSpeedPassive(player: any)
+        local speedEffects = getTheKitSpeedEffects()
+        if speedEffects then
+                pcall(function() speedEffects.remove(player, THEKIT_SPEED_ID) end)
+        end
+        -- el respaldo por atributos directos solo se borra si todavia lleva NUESTRO valor
+        local character = player and player.Character
+        if character then
+                if character:GetAttribute("SpeedScaleWalk") == THEKIT_SPEED_MULT then
+                        character:SetAttribute("SpeedScaleWalk", nil)
+                end
+                if character:GetAttribute("SpeedScaleRun") == THEKIT_SPEED_MULT then
+                        character:SetAttribute("SpeedScaleRun", nil)
+                end
+        end
+end
+
 -- Adjunta el rig de The Kit al personaje (pasos [0]-[9], mismo orden y
 -- contrato que el bloque de Dante). Devuelve la densidad compensada del HRP
 -- del proxy (o nil) para el bucle de friccion del final del morph.
@@ -906,6 +982,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         local theKitProxyRootDensity = nil
         if characterName ~= "thekit" then
                 restoreTheKitProxyRoot(currentCharacter)
+                removeTheKitSpeedPassive(player) -- [S75] la pasiva de velocidad es solo de The Kit
         end
         if characterName == "thekit" then
                 local theKitRig = resolveTheKitRig()
@@ -1340,6 +1417,13 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         -- [THE KIT · S74] ATTACH (pasos [0]-[9], mismo contrato que Dante)
         if theKitRigClone then
                 theKitProxyRootDensity = attachTheKitRig(player, currentCharacter, humanoid, humanoidRootPart, theKitRigClone)
+                -- [S75] PASIVA DE VELOCIDAD (+20 % permanente). Va DESPUES del desbloqueo del proxy
+                -- (paso [8], que escribe WalkSpeed 16): el atributo replicado hace que el cliente
+                -- vuelva a aplicar la velocidad con el multiplicador.
+                local viaLedger = applyTheKitSpeedPassive(player)
+                print(string.format("[MORPHS][THE KIT] [S75] Pasiva de velocidad +%d%% aplicada (%s): andar %.1f, correr %.1f.",
+                        math.round((THEKIT_SPEED_MULT - 1) * 100), viaLedger and "registro speedEffects" or "atributos directos",
+                        16 * THEKIT_SPEED_MULT, 30 * THEKIT_SPEED_MULT))
         end
 
         createDisplayFolder(player, characterName)

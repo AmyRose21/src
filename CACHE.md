@@ -3,7 +3,13 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2027-01-01 (Session 74 — S74: THE KIT, the second PursuitCore character, built on Dante's
+> Last updated: 2027-01-01 (Session 75 — S75: THE KIT follow-up: the bug "cannot run" fixed (the
+> generic animator needs idle/walk x3 and run x4 in dataStorage), the owner's animation ids, debug mode
+> ON and following The Kit, permanent +20 % speed through the speed ledger, the "sense" passive (red
+> outline of a hidden killer), double jump +20 % altitude, survivor jump cooldown 1.5 s, death explosion,
+> The Kit's LMS music (180 s) and Dante's timer measured from his track. 9 modified files, 156 + 109
+> checks. See §45.
+> Previous (Session 74 — S74: THE KIT, the second PursuitCore character, built on Dante's
 > proxy-rig architecture: his own non-R15 rig welded to the invisible avatar with the anti-R15 bypass extended
 > to it; Pistol [F, held] (0.2 s per shot, hits delay every EXE cooldown to 0.5 s) and Charge Up [Q] (charge
 > 1 s, Q cancels, the next shot stuns 2 s with knockback 25); passives: double jump, death screen; Fragile
@@ -5382,3 +5388,132 @@ morphs 97 / 180 / 428-430 (constants) / 438 `resolveTheKitRig` / 461 `restoreThe
 299, 356, 410, 467, 932-935, 1500, 1715-1730 · abilities/init (client) 91-93, 650-651, 862-866 ·
 abilityBasics/init 75-80 · healthbars/shortcuts 131-132 · CharacterLoadoutGUI 393, 421, 569 ·
 selection/init 193 · Camara de OM 251 · DanteInstallCheck 169-172, 178.
+
+
+## 45. SESSION 75 (2027-01-01) — S75: THE KIT · "CANNOT RUN" FIXED · ANIMATIONS · DEBUG ON · +20 % SPEED · SENSE · DEATH EXPLOSION · JUMP 1.5 s · LMS MUSIC
+
+### 45.1 Owner request (one message)
+1. The missing animation ids (re-uploaded by the owner): Kit_DoubleJump 130191317098822, Kit_Fall
+   116696852855395, idle 122813350321556, jump 107256595159518, run 105155644800429, walk
+   135425408702982, shoot 83796216166224.
+2. "Apply the debug mode" — and The Kit cannot run (maybe cannot jump either).
+3. Permanent buff: The Kit is 20 % faster than the other survivors (even than Dante).
+4. New passive: The Kit sees the RED OUTLINE of a nearby killer, only while the killer is behind a
+   wall or invisible (anti-camping), like Rouge's sensor drawing.
+5. The double jump is buffed: 20 % more altitude.
+6. The survivors' jump (the jump cooldown) goes from 1.8 s to 1.5 s, as in PursuitCore.
+7. The Kit's last-survivor music: 134172325656985, 3 min, matched to the LMS match timer; Dante's
+   timer is wrong too.
+8. On death The Kit explodes into pieces (the model's parts fly away), as in PursuitCore.
+
+### 45.2 Base
+HEAD `3267e23` ("aja", 2027-01-01) = the S74 zip applied byte for byte by the owner (22 files
+identical to the S74 delivery). The S75 changes sit on top of it: 9 modified files.
+
+### 45.3 The bug "The Kit cannot run" — root cause (found, reproduced, fixed)
+- The TD's GENERIC client animator (`StarterGui/client/animator/animationTables.luau`) builds the
+  proxy's tracks from `dataStorage.animations.<name>` reading FIXED POSITIONS: `run[2]` (sprint),
+  `idle[2]`/`walk[2]`/`run[3]` (injured), `idle[3]`/`walk[3]`/`run[4]` (exe). Dante's entry repeats
+  its id 3-4 times for that reason (S46 convention). The S74 entry for The Kit had ONE id per list,
+  so `mainAnimations.sprint / injured* / exe*` were nil.
+- `playerSounds/init.luau` then does `shortcuts.linkAnimationFootsteps(mainAnimations.injuredWalk, …)`
+  and `mainAnimations.sprint.Changed:Connect(…)` -> error -> the client's "morphed" flow
+  (`animator/init.luau`) dies BEFORE `movement.setRunningMechanic` (LeftShift / L2 / run button are
+  never bound) and `movement.setMovementAttributes` (walk speed / jump power watchers). Result: The
+  Kit walks at the plain speed and cannot run. Same failure family as Dante's S42 bug (then a
+  `WaitForChild("leg1")`).
+- Fix: `animations.thekit` now carries the owner's ids in the Dante shape (idle x3, walk x3, run x4)
+  and the boot report of `dataStorage` checks that shape and warns "The Kit NO PODRA CORRER" if a
+  list is short. The external `TheKitAnimator` is unaffected (it reads `[1]`).
+- Lesson recorded in LEARNING.md: the proxy characters feed TWO animators; whatever the generic one
+  indexes by position must exist in `dataStorage`.
+
+### 45.4 Files — 9 modified (all in the S75 zip with CACHE.md, LEARNING.md and the guide)
+| # | File | Change |
+|---|------|--------|
+| 1 | `StarterGui/client/dataStorage.luau` | `animations.thekit` with the owner's ids (idle/walk x3, run x4, jump, fall, shoot, doubleJump; `stunned` = new idle id) + shape check in the boot report. |
+| 2 | `StarterGui/client/TheKitAnimator.client.luau` | Regenerated (BUILD S75): `DEFAULT_IDS` = the owner's ids (last-resort source). |
+| 3 | `Server/game/morphs.server.luau` | Speed passive: `applyTheKitSpeedPassive` / `removeTheKitSpeedPassive` + helpers (`THEKIT_SPEED_ID = "thekitPassive"`, `THEKIT_SPEED_MULT = 1.2`); applied right after `attachTheKitRig`, removed when the same character morphs into someone else. |
+| 4 | `Server/game/abilities/thekit.luau` | BUILD S75: death explosion `explodeKitRig` (joints and weld gone, hitbox and rig Humanoid removed, rig -> `workspace.TheKitDebris`, pieces fly and bounce, Debris 6 s), `onKitDeath` once per character (`TheKitDeathHandled`), watcher of the tag `dead`. |
+| 5 | `StarterGui/client/TheKitPassives.client.luau` | BUILD S75: double jump velocity x `sqrt(1.2)` (+20 % altitude); new `setupSense` (red `KitSenseHighlight` on killers tagged `exe` within 60 studs that are occluded or invisible); the collision sweep stops when the rig leaves the character. |
+| 6 | `StarterGui/client/default.luau` | `SetJumpCooldown`: `JUMP_COOLDOWN = 1.5` for survivors, `EXE_JUMP_COOLDOWN = 1.8` for killers (the three waits). |
+| 7 | `Server/modules/AmyMusicManager.luau` | `MUSIC_CONFIG.thekit` (134172325656985, 180 s); Dante's `duration = 0` = the game measures the real length of the track. |
+| 8 | `StarterGui/client/DanteMovementDebug.client.luau` | `DEBUG_ACTIVO = true`; the monitor follows The Kit too (tag `thekit`, child `TheKitRig`, `TheKit*` attributes); panel header names the character; SCRIPT_BUILD S75. |
+| 9 | `Server/game/misc/DanteDebug.server.luau` | Same on the server (both tags hooked, `kitAttr` reads either prefix); SCRIPT_BUILD S75. |
+
+### 45.5 How each request works (tunables)
+- **Speed +20 %**: through the SPEED LEDGER (S72) — `speedEffects.apply(player, "thekitPassive",
+  { walk = 1.2, run = 1.2, duration = math.huge })`. The base attributes stay 16 / 30 because two
+  guardians of the client pull them back (`speedBoosts` resets a runningSpeed above 30; the
+  Heartbeat of `movement.luau` clamps to 16 / 30); the ledger publishes `SpeedScaleWalk` /
+  `SpeedScaleRun = 1.2` and the real WalkSpeed is 19.2 walking, 36 running (Dante runs 31.5 / 33 in
+  LMS). Other boosts multiply on top (shield, skills). The entry dies with the character; morphing
+  the same character into another class removes it. Edit `THEKIT_SPEED_MULT` in morphs.
+- **Double jump +20 % altitude**: height grows with the square of the take-off speed, so the
+  velocity is multiplied by `sqrt(1.2)` = 1.095 (x1.2 on the velocity would give +44 %). Edit
+  `DOUBLE_JUMP_HEIGHT_BONUS` in TheKitPassives.
+- **Sense** (`setupSense`): every 0.15 s, each model tagged `exe` (killers and their decoys) within
+  `SENSE_RANGE` (60 studs) of The Kit's head; hidden = tag `invisible`, or all body parts >= 90 %
+  transparent, or every ray (root, +1.5, -1, head) blocked by something that is not a character
+  (`RespectCanCollide`, other players' characters excluded). Hidden -> a red, outline-only,
+  always-on-top Highlight `KitSenseHighlight` parented to the killer (client-side: only The Kit's
+  player sees it). In sight -> removed. Stops and cleans up when The Kit dies or changes.
+- **Death explosion** (server, `thekit.luau`): on the panel health reaching 0 or the tag `dead`
+  (whichever first): charge released, sound Die, then the rig's Motor6Ds / Welds / WeldConstraints
+  are destroyed, the `collision` hitbox and the rig Humanoid are removed, the rig is renamed
+  `TheKitDebris` and parented to the Workspace (it outlives the character), each visible piece gets
+  `CanCollide`, group `Default`, an outward + upward velocity (14-30 / 20-38 studs/s) and a random
+  spin; invisible pieces fly without colliding; `Debris` removes everything after 6 s. Constants
+  `EXPLODE_*` at the top of the module.
+- **Jump cooldown**: the wait after landing in `default.SetJumpCooldown` is 1.5 s for everyone
+  without the tag `exe`; killers keep 1.8 s.
+- **LMS music**: `MUSIC_CONFIG.thekit` (3 min). `duration` is what `activateLMS` writes into
+  `settingsDisplay.ingameTimer` (the match timer). With `duration = 0` the module waits for the
+  sound to load and uses `math.ceil(TimeLength)`: Dante's timer now equals his real track length
+  (the asset is private: it cannot be measured outside the game).
+- **Debug mode**: `DEBUG_ACTIVO = true` in both Dante monitors (off since S73). They now also follow
+  The Kit: same tag hook for `thekit`, rig child `DanteRig` or `TheKitRig`, attributes
+  `DanteXxx` or `TheKitXxx` (`kitAttr`), panel header "THE KIT · DEBUG MOVIMIENTO (F8)". The
+  safety nets inside them (stats autocure, JumpPower restore, fallback sprint, collision guard)
+  therefore also cover The Kit. Logs are muted with `workspace:SetAttribute("DanteDebug", false)`.
+  The OTHER debug switch of the game (`ReplicatedStorage.settingsDisplay.debugMode`, a BoolValue
+  in Studio) is not touched by code.
+
+### 45.6 Verification (rule 6)
+- `luau-compile` (0.680) on the 9 files: all compile. Analyzer (`scripts/analyze.py`) on the six
+  files with logic changes: 0 findings (`default.luau` and `dataStorage.luau` only show their
+  pre-existing style notes).
+- Regression bench `scripts/tests/thekit_s74.luau`: 156 checks, 0 failed (expectations updated for
+  BUILD S75 and the new double-jump velocity).
+- New bench `scripts/tests/thekit_s75.luau` on the REAL sources: **109 checks, 0 failed** —
+  I real `dataStorage` + real `animationTables` (every track exists; proof that the S74 shape left
+  seven nil and that `sprint.Changed` throws), J real `speedEffects` + real `movement` (19.2 / 36,
+  base untouched, entry never expires, boosts multiply; proof that a base of 36 / 19.2 is clamped by
+  the two guardians), K death explosion, L sense (wall, sight, invisible by tag and by transparency,
+  range, survivors ignored, cleanup), N real `SetJumpCooldown` (1.5 s survivors, 1.8 s EXE),
+  O real `AmyMusicManager.activateLMS` (timer 180 for The Kit, real length for Dante),
+  P both debug monitors on The Kit and Dante.
+- Mock fixes made for these tests (engine semantics): `AnimationTrack:Play` bound to the track
+  implementation, `H.pump` (frames without waiting threads), `game.Players` dot access,
+  `BasePart.Position` falls back to the default CFrame, `IsDescendantOf` / `IsAncestorOf`,
+  `NumberSequenceKeypoint` / `ColorSequenceKeypoint`.
+- Not verifiable here: the look of the explosion and the outline in Studio, the real audio length,
+  whether the re-uploaded animations load for other players (group ownership).
+
+### 45.7 Notes for the owner
+- The animations that were NOT re-uploaded keep the PursuitCore ids: `downed` (downed + crawl),
+  `dead` (die), `grabbed`, `hallucinating`, `land` (generic). If they do not load, re-upload them
+  too and replace the ids in `dataStorage.animations.thekit`.
+- To turn the debug off again: `DEBUG_ACTIVO = false` at the top of the two monitor files.
+- The Kit's walk/run speeds in `dataStorage.characters.thekit` stay `{ -0.2, 16, 6, 30 }`: the +20 %
+  is a multiplier on top (see 45.5). Do not write 19.2 / 36 there: the client's guardians would
+  undo it.
+
+### 45.8 Line index (S75 markers)
+dataStorage `animations.thekit` (1503-1525) + boot shape check (1733-1751) · TheKitAnimator BUILD
+(83), `DEFAULT_IDS` (92-105) · morphs `THEKIT_SPEED_ID` (485), `applyTheKitSpeedPassive` (508),
+`removeTheKitSpeedPassive` (532), handler calls (985, 1423) · thekit.luau `EXPLODE_*` (117-121),
+`explodeKitRig` (537), `onKitDeath` (607), `watchDeadTag` (620) · TheKitPassives constants (66-74),
+`setupSense` (320-456) · default.luau `JUMP_COOLDOWN` (535-536) · AmyMusicManager `MUSIC_CONFIG`
+dante / thekit (40-42) · DanteMovementDebug `MONITORED_TAGS` + helpers (96-118), `watchCharacter`
+(1340) · DanteDebug.server helpers (50-70), tag hooks (465).

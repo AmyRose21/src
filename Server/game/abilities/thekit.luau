@@ -80,7 +80,7 @@ local stunning = require(serverGameFolder:FindFirstChild("stunning"))
 local cooldowns = require(modules:FindFirstChild("cooldowns"))
 local abilitiesRemote = ReplicatedStorage:WaitForChild("remotes"):WaitForChild("abilities")
 
-local BUILD = "S74"
+local BUILD = "S75"
 
 -- // CONSTANTES (del dump; edita aqui para ajustar) //
 local PISTOL_CD = "thekitPistolCooldown"
@@ -111,6 +111,14 @@ local FLASH_TIME = 0.175         -- original: Highlight blanco
 local PELLET_COLOR = Color3.fromRGB(255, 255, 0)   -- el ChargeShot del rig es Neon amarillo
 local PELLET_SIZE = 0.35
 local BIG_PELLET_SIZE = 1.2
+-- [S75 · MUERTE] En PursuitCore, al morir, el cuerpo de The Kit sale despedido en
+-- pedazos. Aqui: se sueltan las juntas del rig, los restos salen volando, rebotan
+-- en el suelo y desaparecen solos.
+local EXPLODE_LIFETIME = 6            -- segundos antes de que los restos desaparezcan
+local EXPLODE_OUTWARD = { 14, 30 }    -- velocidad hacia fuera (studs/s, min / max)
+local EXPLODE_UP = { 20, 38 }         -- velocidad hacia arriba (studs/s, min / max)
+local EXPLODE_SPIN = 40               -- impulso angular (girando)
+local EXPLODE_DEBRIS_NAME = "TheKitDebris"
 
 -- Cooldowns de los EXE del TD (Server/game/abilities/others.luau). En PursuitCore
 -- TODOS los cooldowns del Terminator son NumberValues persistentes (0 = listo) y
@@ -520,10 +528,108 @@ end
 -- creada por el morph en su primera seleccion y reutilizada en las rondas
 -- siguientes), asi cubre todas las rondas sin depender de respawns; el tag
 -- "thekit" se comprueba en el momento de la muerte.
-local function onKitDeath(player, character)
-	releaseCharge(player, character)
-	playRigSound(character, "Die")
+-- Reparto aleatorio en un rango { min, max }
+local function randomBetween(range)
+	return range[1] + math.random() * (range[2] - range[1])
 end
+
+-- [S75] Explota el rig de The Kit: una sola vez por personaje. Devuelve true si exploto.
+local function explodeKitRig(character)
+	if character:GetAttribute("TheKitExploded") then
+		return false
+	end
+	local rig = getRig(character)
+	if not rig then
+		return false
+	end
+	character:SetAttribute("TheKitExploded", true)
+	local rigRoot = rig:FindFirstChild("HumanoidRootPart")
+	local center = rigRoot and rigRoot:IsA("BasePart") and rigRoot.Position or nil
+
+	-- 1) piezas sueltas: fuera las juntas del rig y la soldadura al avatar invisible
+	for _, descendant in ipairs(rig:GetDescendants()) do
+		if descendant:IsA("Motor6D") or descendant:IsA("Weld") or descendant:IsA("WeldConstraint") or descendant:IsA("Snap") then
+			descendant:Destroy()
+		end
+	end
+	-- la hitbox del personaje ya no sirve y seria un bloque invisible volando
+	local hitbox = rig:FindFirstChild("collision")
+	if hitbox then
+		hitbox:Destroy()
+	end
+	-- el Humanoid del rig ya no debe mandar sobre nada (fuerza colisiones y estados cada frame)
+	local rigHumanoid = rig:FindFirstChildOfClass("Humanoid")
+	if rigHumanoid then
+		rigHumanoid:Destroy()
+	end
+
+	-- 2) los restos viven sueltos en el Workspace: no desaparecen cuando el juego
+	--    recoge el personaje muerto
+	rig.Name = EXPLODE_DEBRIS_NAME
+	rig.Parent = workspace
+
+	-- 3) fisica: cada pieza sale despedida desde el centro del cuerpo
+	for _, part in ipairs(rig:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.Anchored = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.Massless = false
+			local visible = part.Transparency < 0.9
+			part.CanCollide = visible -- las piezas invisibles atraviesan todo
+			if visible then
+				pcall(function()
+					part.CollisionGroup = "Default" -- rebotan en el suelo (el grupo fantasma no choca con nada)
+				end)
+			end
+			if center then
+				local offset = part.Position - center
+				local flat = Vector3.new(offset.X, 0, offset.Z)
+				if flat.Magnitude < 0.1 then
+					flat = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5)
+				end
+				if flat.Magnitude < 0.01 then
+					flat = Vector3.xAxis
+				end
+				local velocity = flat.Unit * randomBetween(EXPLODE_OUTWARD) + Vector3.new(0, randomBetween(EXPLODE_UP), 0)
+				part.AssemblyLinearVelocity = velocity
+				pcall(function()
+					part:ApplyAngularImpulse(Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * EXPLODE_SPIN)
+				end)
+			end
+		end
+	end
+	Debris:AddItem(rig, EXPLODE_LIFETIME)
+	return true
+end
+
+-- Muerte de The Kit: suelta la carga, suena "Die" y el cuerpo explota (una sola vez)
+local function onKitDeath(player, character)
+	if character:GetAttribute("TheKitDeathHandled") then
+		return
+	end
+	character:SetAttribute("TheKitDeathHandled", true)
+	releaseCharge(player, character)
+	playRigSound(character, "Die") -- antes de soltar el rig: el sonido vive en su raiz
+	local exploded = explodeKitRig(character)
+	print(string.format("[THEKIT-ABILITIES-SV] %s The Kit ha muerto: carga soltada, sonido Die%s.", BUILD, exploded and ", cuerpo explotado en pedazos" or ""))
+end
+
+-- El tag "dead" del TD tambien dispara la muerte (cobertura cuando la salud del
+-- panel todavia no ha llegado a 0: muertes por ejecucion, etc.)
+local function watchDeadTag(instance)
+	if not instance:IsA("Model") or not instance:HasTag("thekit") then
+		return
+	end
+	local player = Players:GetPlayerFromCharacter(instance)
+	if not player then
+		return
+	end
+	task.spawn(function()
+		onKitDeath(player, instance)
+	end)
+end
+CollectionService:GetInstanceAddedSignal("dead"):Connect(watchDeadTag)
 
 local function watchHealth(player, health)
 	health:GetPropertyChangedSignal("Value"):Connect(function()

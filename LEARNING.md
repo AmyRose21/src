@@ -2225,3 +2225,59 @@
   `proxyRig = danteRig or theKitRig`; the bench keeps Dante's checks green next to The Kit's, and
   the regeneration diff of the animator was one line. When the pattern is "the same treatment",
   the deliverable is the delta plus proof that the sibling did not move.
+
+## SESSION 75 — S75 (2027-01-01): "The Kit cannot run" · a table shape that feeds two animators · buffs as multipliers · debug for the second proxy character
+- **The S74 port shipped a bug the bench could not see: the proxy character feeds TWO animators.**
+  The external `TheKitAnimator` reads `dataStorage.animations.thekit.<state>[1]`, but the game's
+  GENERIC animator (`animator/animationTables.luau`) reads fixed positions `run[2..4]`,
+  `idle[2..3]`, `walk[2..3]` (sprint / injured / exe variants), and `playerSounds` connects to
+  those tracks without nil checks. One id per list -> `sprint == nil` -> `mainAnimations.sprint.Changed`
+  throws -> the client's morph flow dies BEFORE `movement.setRunningMechanic` is bound. The bench
+  was green because it only ever loaded the external animator. Lesson: when a character is driven
+  by the standard client flow, put that flow (or at least its table builders) in the bench; a
+  "shape check" in the boot report now warns if the lists are short. Dante's entry repeats its ids
+  3-4 times for exactly this reason: a convention that looks redundant is a contract.
+- **"Cannot run / cannot jump" in a proxy character means "the morph flow died before line 173 of
+  animator/init.luau".** Dante's S42 bug (a `WaitForChild("leg1")`) and The Kit's S75 bug (a nil
+  track) are the same family. Before touching the rig, grep the flow for what the character's data
+  must contain and run the generic table builder on the real `dataStorage` table.
+- **A permanent buff in this TD is a multiplier in the speed ledger, never a bigger base.** Two
+  client guardians pull `walkingSpeed` / `runningSpeed` back to 16 / 30 (`speedBoosts` and the
+  Heartbeat of `movement.luau`), so a base of 19.2 / 36 is undone on the next frame; the ledger
+  (S72) publishes `SpeedScaleWalk` / `SpeedScaleRun` and the real WalkSpeed becomes 19.2 / 36 while
+  the attributes stay canonical. `duration = math.huge` is a valid "never expires" entry (no code
+  change needed); it dies with the character and must be removed when the same model morphs into
+  another class. The bench proved both the fix and the clamp it avoids.
+- **"20 % more altitude" is not "20 % more velocity".** Height scales with the square of the take-off
+  speed, so the double-jump velocity is multiplied by `sqrt(1.2)`. Write the constant as the
+  altitude bonus and derive the velocity, or the owner gets +44 % when asking for +20 %.
+- **A scope word in a request is a requirement.** "The survivors' jump goes from 1.8 to 1.5 s" was
+  implemented in a function every character shares; the first version changed the killers too. The
+  shipped version keeps 1.8 s for the tag `exe`. When a shared function is edited, check who else
+  calls it before deciding the change is universal.
+- **Reuse the drawing convention the owner already knows.** "Like Rouge's sensor" meant a red,
+  outline-only Highlight; `soulSight` showed the pattern of a dedicated client-side Highlight
+  (local to one player, independent of the shared indicator highlight). The anti-camping rule
+  ("only behind a wall or invisible") became: tag `invisible`, or all body parts transparent, or
+  every sample ray blocked by a non-character (`RespectCanCollide`, characters excluded). A sample
+  point sitting on the observer says nothing and is skipped, not treated as "in sight".
+- **Private audio cannot be measured outside Roblox.** Both LMS tracks return 403 on the asset
+  endpoint and the public metadata has no length. The right fix for "Dante's timer is wrong" was
+  not a better guess but the code path that already measures: `duration = 0` makes the manager wait
+  for `TimeLength`. Prefer "let the game measure" over a hand-written constant when the value
+  comes from an asset.
+- **A second character on the same architecture should reuse the monitors, not get new ones.**
+  `DEBUG_ACTIVO = true` plus a small set of helpers (`MONITORED_TAGS`, `kitAttr` for the two
+  attribute prefixes, `findMonitoredRig`, `monitoredName`) made both Dante monitors follow The Kit
+  with asserted mechanical substitutions (`scripts/gen_debug_thekit.py`, idempotent guard). Their
+  safety nets now protect The Kit as well, which is what the owner expects from "apply debug mode".
+- **Mock gaps found by the new tests (each looked like a production bug at first):**
+  `AnimationTrack:Play` was never bound (fell into `Tween:Play`); `SCH.flush` stops when no thread
+  waits, so Heartbeat-driven code needs an explicit frame pump (`H.pump`); `game.Players` dot
+  access on the DataModel; `BasePart.Position` of a part nobody moved; `IsDescendantOf`;
+  `NumberSequenceKeypoint.new`. Also two Lua traps in the tests themselves: `string.find` treats
+  `-` and `()` as pattern magic (use plain `find(..., 1, true)` for log text), and a mock part only
+  moves when its own CFrame is set (place the rig's parts with the root).
+- **Process.** The owner pushed the S74 zip while this session started; the recovery was the S73
+  recipe (compare every file with `origin/main`, `stash -u`, `--ff-only`, drop). The sandbox had
+  been recycled (the Luau CLI was gone): reinstall 0.680 into `/tmp/luau` before any compile.

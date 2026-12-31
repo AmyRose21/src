@@ -80,7 +80,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S74"
+local BUILD = "S75"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[THEKIT-ANIMATOR]"
 
@@ -90,17 +90,19 @@ local LocalPlayer = Players.LocalPlayer
 -- Animaciones subidas por la duena (cargan en ESTE juego). Ultima instancia:
 -- lo normal es que mande dataStorage.animations.thekit.
 local DEFAULT_IDS = {
-        idle = 75493348165314, -- cajon "idle" del rig (PursuitCore)
-        walk = 95513773004112, -- cajon "walk"
-        run = 137477861538137, -- cajon "run"
-        jump = 112522355894937, -- cajon "jump"
-        fall = 104052851790726, -- cajon "fall"
-        crawl = 113559099172074, -- cajon "crawl"
-        downed = 103616339976030, -- cajon "downed"
-        die = 109515885039822, -- cajon "die"
-        stunned = 75493348165314, -- el original no trae aturdido: la de parada
+        -- [S75] ids re-subidas por la duena (Kit_*); las de origen (cajones del rig) quedaron
+        -- como referencia en el historial (CACHE.md §44.3)
+        idle = 122813350321556, -- Kit idle
+        walk = 135425408702982, -- Kit walk
+        run = 105155644800429, -- Kit run
+        jump = 107256595159518, -- Kit jump
+        fall = 116696852855395, -- Kit_Fall
+        crawl = 113559099172074, -- cajon "crawl" del rig (PursuitCore, sin re-subir)
+        downed = 103616339976030, -- cajon "downed" del rig (PursuitCore, sin re-subir)
+        die = 109515885039822, -- cajon "die" del rig (PursuitCore, sin re-subir)
+        stunned = 122813350321556, -- el original no trae aturdido: la de parada
         grabbed = 104708347226899, -- generico del juego
-        doubleJump = 82146641661761, -- KitPassivesClient.Animation (pasiva Legendary Cape)
+        doubleJump = 130191317098822, -- Kit_DoubleJump (pasiva Legendary Cape)
 }
 
 -- [S50] Salto: minimo de tiempo que la animacion "jump" se mantiene en

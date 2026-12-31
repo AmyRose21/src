@@ -90,11 +90,32 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local PREFIX = "[DANTE-DEBUG]"
 
+-- [S75 · THE KIT] El monitor tambien sigue a The Kit: misma arquitectura proxy-rig
+-- que Dante (tag "thekit", hijo "TheKitRig", atributos con prefijo "TheKit").
+-- Todo lo que abajo dice "Dante" vale para los dos; los textos nombran al personaje.
+local MONITORED_TAGS = { "dante", "thekit" }
+local function isMonitoredCharacter(character)
+        return character:HasTag("dante") or character:HasTag("thekit")
+end
+local function kitAttr(character, name) -- "DanteXxx" -> DanteXxx (Dante) o TheKitXxx (The Kit)
+        local value = character:GetAttribute(name)
+        if value == nil and character:HasTag("thekit") then
+                value = character:GetAttribute("TheKit" .. name:sub(6))
+        end
+        return value
+end
+local function findMonitoredRig(character)
+        return character:FindFirstChild("DanteRig") or character:FindFirstChild("TheKitRig")
+end
+local function monitoredName(character)
+        return character:HasTag("thekit") and "THE KIT" or "DANTE"
+end
+
 -- [S73 · DEPURACION APAGADA] La duena ya no necesita el monitor. El archivo se conserva
 -- completo: para volver a encenderlo (panel F8, avisos y sus guardianes automaticos de
 -- stats / salto / sprint de respaldo) cambia este false por true. Mientras este en false el
 -- script termina aqui y no conecta nada.
-local DEBUG_ACTIVO = false
+local DEBUG_ACTIVO = true -- [S75] encendido de nuevo a peticion de la duena (era false desde S73)
 if not DEBUG_ACTIVO then
 	return
 end
@@ -135,7 +156,7 @@ end
 --       HRP sin mover su centro: base en la cadera, HipHeight = 2.2.
 --   Nuevo: diagnostico de ESCALON cuando esta atascado (altura real del
 --   obstaculo delante, medida con rayos) y fila "Cuerpo colision" en el panel.
-local SCRIPT_BUILD = "S57"
+local SCRIPT_BUILD = "S75"
 
 local connections = {}
 local heartbeatConn = nil
@@ -410,16 +431,23 @@ local function startMonitoring(character)
         -- [v2] baseline: el morph escribe DanteBaselineHip AL FINAL del attach
         -- (despues del tag). Como este monitor se activa CON el tag, el atributo
         -- aun no existe: se espera de forma asincrona y se actualiza al aparecer.
-        local baselineHip = character:GetAttribute("DanteBaselineHip") or humanoid.HipHeight
-        track(character:GetAttributeChangedSignal("DanteBaselineHip"):Connect(function()
-                local attr = character:GetAttribute("DanteBaselineHip")
+        local baselineHip = kitAttr(character, "DanteBaselineHip") or humanoid.HipHeight
+        for _, attrName in ipairs({ "DanteBaselineHip", "TheKitBaselineHip" }) do
+        track(character:GetAttributeChangedSignal(attrName):Connect(function()
+                local attr = kitAttr(character, "DanteBaselineHip")
                 if attr then
                         baselineHip = attr
                         log("Baseline Hip del proxy = " .. string.format("%.3f", baselineHip) .. " (valor calculado por el morph)")
                 end
         end))
+        end
 
         buildPanel()
+        -- [S75] el titulo nombra al personaje vigilado (Dante o The Kit)
+        local panelHeader = panelGui and panelGui:FindFirstChild("Header", true)
+        if panelHeader and panelHeader:IsA("TextLabel") then
+                panelHeader.Text = monitoredName(character) .. " · DEBUG MOVIMIENTO (F8) · " .. SCRIPT_BUILD
+        end
         -- [S45] banner de BUILD + validacion cruzada de instalacion: el morph
         -- y el debug del servidor publican su version en atributos de
         -- workspace; si alguno falta o difiere, hay archivos mezclados o
@@ -503,7 +531,7 @@ local function startMonitoring(character)
                 -- releer baseline: el morph escribe Hip y atributo en el mismo frame
                 -- del servidor; si la propiedad llega antes que el atributo al
                 -- cliente, sin esto habria una alerta falsa.
-                local attr = character:GetAttribute("DanteBaselineHip")
+                local attr = kitAttr(character, "DanteBaselineHip")
                 if attr then
                         baselineHip = attr
                 end
@@ -534,7 +562,7 @@ local function startMonitoring(character)
         -- cuerpo: grupo esperado, partes protegidas, partes sin proteger (para
         -- el barrido de respaldo) y la hitbox del TD (nunca en el grupo).
         local ghostInfo = {
-                group = character:GetAttribute("DanteBodyGhost") or "DanteBodyGhost",
+                group = kitAttr(character, "DanteBodyGhost") or "DanteBodyGhost",
                 protectedCount = 0,
                 unprotected = {},
                 hitbox = nil,
@@ -552,7 +580,7 @@ local function startMonitoring(character)
                 -- [v2] Hip del CUERPO de Dante (el 2.2 de la spec). El morph guarda
                 -- el valor original en el atributo DanteRigHipSpec; si falta, se toma
                 -- el del momento del enlace.
-                rigSpecHip = character:GetAttribute("DanteRigHipSpec") or (rigHumanoidRef and rigHumanoidRef.HipHeight) or nil
+                rigSpecHip = kitAttr(character, "DanteRigHipSpec") or (rigHumanoidRef and rigHumanoidRef.HipHeight) or nil
 
                 if rigHumanoidRef then
                         -- [S44] NEUTRALIZACION EN CLIENTE del Humanoid del rig (aqui
@@ -623,7 +651,7 @@ local function startMonitoring(character)
                 --     de respaldo de la S49 para esas partes;
                 --   - la hitbox "collision" nunca entra al grupo (los raycasts del
                 --     juego deben verla) y se mantiene sin colision por barrido.
-                ghostInfo.group = character:GetAttribute("DanteBodyGhost") or ghostInfo.group
+                ghostInfo.group = kitAttr(character, "DanteBodyGhost") or ghostInfo.group
                 ghostInfo.protectedCount = 0
                 ghostInfo.unprotected = {}
                 ghostInfo.hitbox = nil
@@ -751,13 +779,13 @@ local function startMonitoring(character)
         task.spawn(function()
                 local waited = 0
                 while character.Parent do
-                        local rig = character:FindFirstChild("DanteRig")
+                        local rig = findMonitoredRig(character)
                         if rig then
                                 bindRig(rig)
                                 return
                         end
                         if waited >= 20 then
-                                alert("SIN RIG tras 20s: el personaje tiene tag dante pero NO tiene hijo 'DanteRig' (el morph no adjunto el cuerpo de Dante)")
+                                alert("SIN RIG tras 20s: el personaje tiene tag dante/thekit pero NO tiene hijo 'DanteRig' / 'TheKitRig' (el morph no adjunto el cuerpo de Dante)")
                                 return
                         end
                         task.wait(0.25)
@@ -1169,7 +1197,7 @@ local function startMonitoring(character)
                 latest.slope = string.format("%.1f", slope)
 
                 -- [v2] Hip del PROXY + baseline (fisica invisible del avatar)
-                local attrHip = character:GetAttribute("DanteBaselineHip")
+                local attrHip = kitAttr(character, "DanteBaselineHip")
                 if attrHip then
                         baselineHip = attrHip
                 end
@@ -1219,8 +1247,8 @@ local function startMonitoring(character)
                 -- Muestra el build que reporta el rig (p.ej. "S50-ext" = externo,
                 -- "S46" = interno del rig) y avisa si no hay NINGUNO.
                 local animatorChild = rigRef and rigRef:FindFirstChild("DanteAnimate")
-                local animBuild = rigRef and rigRef:GetAttribute("DanteAnimateBuild")
-                local animState = rigRef and rigRef:GetAttribute("DanteAnimState")
+                local animBuild = rigRef and (rigRef:GetAttribute("DanteAnimateBuild") or rigRef:GetAttribute("TheKitAnimateBuild"))
+                local animState = rigRef and (rigRef:GetAttribute("DanteAnimState") or rigRef:GetAttribute("TheKitAnimState"))
                 if animBuild then
                         latest.anim = (animState or "?") .. " · " .. tostring(animBuild)
                 elseif rigRef and animatorChild then
@@ -1310,7 +1338,7 @@ end
 local pendingTagConnection = nil
 
 local function watchCharacter(character)
-        if character:HasTag("dante") then
+        if isMonitoredCharacter(character) then
                 startMonitoring(character)
                 return
         end
@@ -1320,7 +1348,8 @@ local function watchCharacter(character)
                 end)
                 pendingTagConnection = nil
         end
-        pendingTagConnection = CollectionService:GetInstanceAddedSignal("dante"):Connect(function(tagged)
+        -- [S75] una sola conexion por personaje que escucha los dos tags
+        local function onTagged(tagged)
                 if tagged == character then
                         if pendingTagConnection then
                                 pendingTagConnection:Disconnect()
@@ -1328,7 +1357,17 @@ local function watchCharacter(character)
                         end
                         startMonitoring(character)
                 end
-        end)
+        end
+        local first = true
+        for _, tagName in ipairs(MONITORED_TAGS) do
+                local connection = CollectionService:GetInstanceAddedSignal(tagName):Connect(onTagged)
+                if first then
+                        pendingTagConnection = connection
+                        first = false
+                else
+                        table.insert(connections, connection)
+                end
+        end
 end
 
 LocalPlayer.CharacterAdded:Connect(function(character)
@@ -1343,4 +1382,4 @@ if LocalPlayer.Character then
         watchCharacter(LocalPlayer.Character)
 end
 
-print("[DANTE-DEBUG] Monitor de movimiento de Dante (cliente) v6 cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). S57: el cuerpo del rig va en el grupo fantasma (verificado aqui; barrido de respaldo solo si falta), el HRP del proxy tiene la base en la cadera real (HipHeight = Hip del cuerpo) y el aviso de ATASCADO mide la altura real del escalon delante. S50: todo salto usa la animacion jump. S44: el Humanoid del rig se neutraliza EN CLIENTE (era el pin que mataba el salto). El GUARDIAN de stats, el SPRINT DE RESPALDO, el GUARDIAN DE SALTO y la NEUTRALIZACION DEL RIG siguen activos aunque el debug este apagado.")
+print("[DANTE-DEBUG] Monitor de movimiento de Dante y The Kit (cliente S75) cargado. Panel: F8. Logs/avisos: workspace:SetAttribute('DanteDebug', false). S57: el cuerpo del rig va en el grupo fantasma (verificado aqui; barrido de respaldo solo si falta), el HRP del proxy tiene la base en la cadera real (HipHeight = Hip del cuerpo) y el aviso de ATASCADO mide la altura real del escalon delante. S50: todo salto usa la animacion jump. S44: el Humanoid del rig se neutraliza EN CLIENTE (era el pin que mataba el salto). El GUARDIAN de stats, el SPRINT DE RESPALDO, el GUARDIAN DE SALTO y la NEUTRALIZACION DEL RIG siguen activos aunque el debug este apagado.")

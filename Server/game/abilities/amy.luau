@@ -869,7 +869,12 @@ local hammerAttackStates = {} -- [Player] = { counter, counterToken, bounce, bou
 local HAMMER_COUNTER_WINDOW = 2.5     -- ventana útil del counter (el cliente usa 2s)
 local HAMMER_COUNTER_INV_TIMEOUT = 2.6 -- red de seguridad del servidor
 local HAMMER_BOUNCE_WINDOW = 4        -- el rebote aéreo puede durar unos segundos
-local HAMMER_HIT_MAX_DIST = 12        -- el cliente detecta a 9; margen por ping
+-- [S71 · FIX COUNTER AMY PRIME] El cliente detecta CUALQUIER parte del EXE a 9
+-- studs de la raíz de Amy (GetPartBoundsInRadius); el servidor medía raíz a
+-- raíz con un tope de 12. Con un EXE grande (Kolossos: partes lejanas de su
+-- raíz) el cliente veía el golpe y el servidor lo rechazaba por distancia.
+-- 18 studs cubre ese desfase; sigue siendo un alcance corto validado.
+local HAMMER_HIT_MAX_DIST = 18        -- el cliente detecta cualquier parte a 9; margen para EXEs grandes + ping
 
 function amy.hammerAttack(player: Player, actionType: string?, targetModel: Model?): ()
 	if not player or not player.Parent then return end

@@ -877,32 +877,34 @@ function stun.ApplyStun(
 				tortureState.damageShadow(playerToStun, damageAmount)
 			else
 			local targetDisplayer = displayPlayers:FindFirstChild(playerToStun.Name)
-			-- [FIX EVASIÓN V1] Las habilidades con daño ya NO se saltan la
-			-- evasión: si el objetivo tiene evasión disponible, esquiva el golpe
-			-- completo (daño + stun + knockback), igual que el melee del hitReg
-			-- (coste = daño del ataque). Los self-stuns de endlag no pasan por
-			-- aquí (no llevan clave de daño) y siguen funcionando igual.
-			local evasionMeter = targetDisplayer and targetDisplayer:FindFirstChild("evasionMeter")
-			if evasionMeter and evasionMeter.Value > 0 then
-				evasionMeter.Value = math.max(0, evasionMeter.Value - damageAmount)
-				local dodgeSound = soundEffects.createSound(character, "miss", { soundId = "rbxassetid://4612375233" })
-				if dodgeSound then dodgeSound:Play() end
-				replication.handleReplication(nil, "evadeAnimation", character)
-				return false
+			-- [S71 · ORDEN DEFENSIVO] Cadena defensiva: ESCUDO -> EVASIÓN -> vida temporal -> vida.
+			-- Antes la evasión se pagaba primero (FIX EVASIÓN V1): un personaje con escudo Y
+			-- evasión perdía la evasión con el escudo intacto. Ahora el escudo absorbe primero;
+			-- la evasión solo entra para lo que el escudo no alcanzó a cubrir (esquiva ese resto
+			-- completo: daño + stun + knockback, coste = ese resto). Si el escudo lo absorbió
+			-- todo, el golpe conecta como siempre con escudo (stun y knockback) y la evasión no
+			-- se toca. Los self-stuns de endlag no pasan por aquí (no llevan clave de daño).
+			local remainingDamage = damageAmount
+			local shieldHealth = targetDisplayer and targetDisplayer:FindFirstChild("shieldHealth")
+			if shieldHealth and shieldHealth.Value > 0 then
+				local absorbedByShield = math.min(shieldHealth.Value, remainingDamage)
+				shieldHealth.Value -= absorbedByShield
+				remainingDamage -= absorbedByShield
+				if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
+			end
+			if remainingDamage > 0 then
+				local evasionMeter = targetDisplayer and targetDisplayer:FindFirstChild("evasionMeter")
+				if evasionMeter and evasionMeter.Value > 0 then
+					evasionMeter.Value = math.max(0, evasionMeter.Value - remainingDamage)
+					local dodgeSound = soundEffects.createSound(character, "miss", { soundId = "rbxassetid://4612375233" })
+					if dodgeSound then dodgeSound:Play() end
+					replication.handleReplication(nil, "evadeAnimation", character)
+					return false
+				end
 			end
 			if targetDisplayer then
 				local hp = targetDisplayer:FindFirstChild("health")
 				if hp then
-					-- [FIX EVASIÓN V1] Cadena defensiva completa: escudo -> vida
-					-- temporal -> vida (antes restaba la vida directamente).
-					local remainingDamage = damageAmount
-					local shieldHealth = targetDisplayer:FindFirstChild("shieldHealth")
-					if shieldHealth and shieldHealth.Value > 0 then
-						local absorbedByShield = math.min(shieldHealth.Value, remainingDamage)
-						shieldHealth.Value -= absorbedByShield
-						remainingDamage -= absorbedByShield
-						if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
-					end
 					if remainingDamage > 0 then
 						local temporalHealth = hp:GetAttribute("temporalHealth") or 0
 						if temporalHealth > 0 then
@@ -1165,30 +1167,30 @@ function stun.ApplyDamage(
 			tortureState.damageShadow(targetEntity, damageAmount)
 		else
 		local targetDisplayer = displayPlayers:FindFirstChild(targetEntity.Name)
-		-- [FIX EVASIÓN V1] Daño puro de habilidades (sin stun): misma regla
-		-- que ApplyStun: con evasión disponible el golpe se esquiva completo
-		-- (coste = daño) y el resto respeta escudo -> vida temporal -> vida.
-		local evasionMeter = targetDisplayer and targetDisplayer:FindFirstChild("evasionMeter")
-		if evasionMeter and evasionMeter.Value > 0 then
-			evasionMeter.Value = math.max(0, evasionMeter.Value - damageAmount)
-			local dodgeSound = soundEffects.createSound(character, "miss", { soundId = "rbxassetid://4612375233" })
-			if dodgeSound then dodgeSound:Play() end
-			replication.handleReplication(nil, "evadeAnimation", character)
-			return false
+		-- [S71 · ORDEN DEFENSIVO] Daño puro de habilidades (sin stun): misma cadena que ApplyStun ->
+		-- ESCUDO -> EVASIÓN -> vida temporal -> vida. La evasión solo paga lo que el escudo no
+		-- cubrió (y entonces esquiva el resto completo).
+		local remainingDamage = damageAmount
+		local shieldHealth = targetDisplayer and targetDisplayer:FindFirstChild("shieldHealth")
+		if shieldHealth and shieldHealth.Value > 0 then
+			local absorbedByShield = math.min(shieldHealth.Value, remainingDamage)
+			shieldHealth.Value -= absorbedByShield
+			remainingDamage -= absorbedByShield
+			if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
+		end
+		if remainingDamage > 0 then
+			local evasionMeter = targetDisplayer and targetDisplayer:FindFirstChild("evasionMeter")
+			if evasionMeter and evasionMeter.Value > 0 then
+				evasionMeter.Value = math.max(0, evasionMeter.Value - remainingDamage)
+				local dodgeSound = soundEffects.createSound(character, "miss", { soundId = "rbxassetid://4612375233" })
+				if dodgeSound then dodgeSound:Play() end
+				replication.handleReplication(nil, "evadeAnimation", character)
+				return false
+			end
 		end
 		if targetDisplayer then
 			local hp = targetDisplayer:FindFirstChild("health")
 			if hp then
-				-- [FIX EVASIÓN V1] Cadena defensiva completa: escudo -> vida
-				-- temporal -> vida (antes restaba la vida directamente).
-				local remainingDamage = damageAmount
-				local shieldHealth = targetDisplayer:FindFirstChild("shieldHealth")
-				if shieldHealth and shieldHealth.Value > 0 then
-					local absorbedByShield = math.min(shieldHealth.Value, remainingDamage)
-					shieldHealth.Value -= absorbedByShield
-					remainingDamage -= absorbedByShield
-					if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
-				end
 				if remainingDamage > 0 then
 					local temporalHealth = hp:GetAttribute("temporalHealth") or 0
 					if temporalHealth > 0 then

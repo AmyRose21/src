@@ -265,21 +265,21 @@ end,
                     return
                 end
                 
-                -- [FIX EVASIÓN V1] La maldición del anillo rojo ya no se salta las
-                -- capas defensivas: evasión -> escudo -> vida temporal -> vida.
+                -- [S71 · ORDEN DEFENSIVO] La maldición del anillo rojo respeta las capas defensivas en
+                -- orden: escudo -> evasión -> vida temporal -> vida (antes la evasión se pagaba primero).
                 local curseDamage = 1
-                local curseEvasion = displayPlayer:FindFirstChild("evasionMeter")
-                if curseEvasion and curseEvasion.Value > 0 then
-                    local absorbed = math.min(curseEvasion.Value, curseDamage)
-                    curseEvasion.Value -= absorbed
-                    curseDamage -= absorbed
-                end
                 local curseShield = displayPlayer:FindFirstChild("shieldHealth")
                 if curseShield and curseShield.Value > 0 and curseDamage > 0 then
                     local absorbedByShield = math.min(curseShield.Value, curseDamage)
                     curseShield.Value -= absorbedByShield
                     curseDamage -= absorbedByShield
                     if curseShield.Value <= 0 then curseShield:Destroy() end
+                end
+                local curseEvasion = displayPlayer:FindFirstChild("evasionMeter")
+                if curseEvasion and curseEvasion.Value > 0 then
+                    local absorbed = math.min(curseEvasion.Value, curseDamage)
+                    curseEvasion.Value -= absorbed
+                    curseDamage -= absorbed
                 end
                 if curseDamage > 0 then
                     local curseTemp = hp:GetAttribute("temporalHealth") or 0

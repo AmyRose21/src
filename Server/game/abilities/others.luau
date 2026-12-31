@@ -841,15 +841,8 @@ function others.spindash(player: Player): ()
 
 			local remainingAttackDamage = dynamicSpindashDamage
 			
-			local evasionMeterObj = targetPlayerDisplayFolder:FindFirstChild("evasionMeter")
-			if evasionMeterObj and evasionMeterObj.Value > 0 then
-				evasionMeterObj.Value = math.max(0, evasionMeterObj.Value - remainingAttackDamage)
-				remainingAttackDamage = 0
-				
-				soundEffects.createSound(player, "miss", { soundId = "rbxassetid://121381348891986" }):Play()
-				replication.handleReplication(nil, "evadeAnimation", targetCharacter) -- [FANTASMA GLOBAL]
-			end
-			
+			-- [S71 · ORDEN DEFENSIVO] ESCUDO -> EVASIÓN -> vida temporal -> vida: el escudo absorbe primero el
+			-- spindash; la evasión solo esquiva lo que el escudo no cubrió (antes se pagaba primero).
 			local sallyShieldHealthObj = targetPlayerDisplayFolder:FindFirstChild("shieldHealth")
 			if sallyShieldHealthObj then
 				if sallyShieldHealthObj.Value > 0 then
@@ -865,6 +858,18 @@ function others.spindash(player: Player): ()
 				if sallyShieldHealthObj.Value <= 0 then
 					sallyShieldHealthObj:Destroy()
 				end
+			end
+
+			if remainingAttackDamage > 0 then
+				local evasionMeterObj = targetPlayerDisplayFolder:FindFirstChild("evasionMeter")
+				if evasionMeterObj and evasionMeterObj.Value > 0 then
+					evasionMeterObj.Value = math.max(0, evasionMeterObj.Value - remainingAttackDamage)
+					remainingAttackDamage = 0
+					
+					soundEffects.createSound(player, "miss", { soundId = "rbxassetid://121381348891986" }):Play()
+					replication.handleReplication(nil, "evadeAnimation", targetCharacter) -- [FANTASMA GLOBAL]
+				end
+				
 			end
 
 			if remainingAttackDamage > 0 and healthValue then
@@ -1029,23 +1034,10 @@ function others.chargeChoke(player: Player): ()
                         return
                     end
                     
-                    -- [FIX EVASIÓN V1] El agarre del vuelo ya no ignora la evasión: si
-                    -- el objetivo tiene evasión disponible, esquiva el agarre (coste 45,
-                    -- convención de agarres) y el vuelo se cierra IGUAL que cuando rompen
-                    -- un escudo (mismo CD y mismo cierre, cero sorpresas de balance). Va
-                    -- después del chequeo de bloqueo para no robarle el contraataque al
-                    -- que bloquea: bloqueo manda, luego evasión, luego escudo, luego agarre.
-                    local chokeEvasionDisplay = displayPlayers:FindFirstChild(targetPlayer.Name)
-                    local chokeEvasionMeter = chokeEvasionDisplay and chokeEvasionDisplay:FindFirstChild("evasionMeter")
-                    if chokeEvasionMeter and chokeEvasionMeter.Value > 0 then
-                        chokeEvasionMeter.Value = math.max(0, chokeEvasionMeter.Value - 45)
-                        local dodgeSound = soundEffects.createSound(player, "miss", { soundId = "rbxassetid://4612375233" })
-                        if dodgeSound then dodgeSound:Play() end
-                        replication.handleReplication(nil, "evadeAnimation", targetChar)
-                        cooldowns.createCooldown(player, "sonicExeChargeChokeCooldown", 3)
-                        others.cancelChargeChoke(player)
-                        return
-                    end
+                    -- [S71 · ORDEN DEFENSIVO] El agarre del vuelo respeta las capas defensivas en orden:
+                    -- bloqueo manda, luego ESCUDO (se rompe y cierra el vuelo), luego EVASIÓN (coste 45,
+                    -- convención de agarres; el vuelo se cierra IGUAL que cuando rompen un escudo), luego
+                    -- agarre. Antes la evasión se pagaba primero y el escudo quedaba intacto.
                     isChoking[player].active = true
                     if isChoking[player].connection then isChoking[player].connection:Disconnect() end
                     
@@ -1062,6 +1054,18 @@ function others.chargeChoke(player: Player): ()
                         soundEffects.playSound(targetPlayer, "break")
                         cooldowns.createCooldown(player, "sonicExeChargeChokeCooldown", 3)
                         others.cancelChargeChoke(player) 
+                        return
+                    end
+
+                    local chokeEvasionDisplay = displayPlayers:FindFirstChild(targetPlayer.Name)
+                    local chokeEvasionMeter = chokeEvasionDisplay and chokeEvasionDisplay:FindFirstChild("evasionMeter")
+                    if chokeEvasionMeter and chokeEvasionMeter.Value > 0 then
+                        chokeEvasionMeter.Value = math.max(0, chokeEvasionMeter.Value - 45)
+                        local dodgeSound = soundEffects.createSound(player, "miss", { soundId = "rbxassetid://4612375233" })
+                        if dodgeSound then dodgeSound:Play() end
+                        replication.handleReplication(nil, "evadeAnimation", targetChar)
+                        cooldowns.createCooldown(player, "sonicExeChargeChokeCooldown", 3)
+                        others.cancelChargeChoke(player)
                         return
                     end
                     
@@ -2429,13 +2433,7 @@ function others.trap(player: Player): ()
 
 									local trapDamage = 1
 
-									local evasionMeterObj = scanDisplayer:FindFirstChild("evasionMeter")
-									if evasionMeterObj and evasionMeterObj.Value > 0 then
-										local damageToEvasion = math.min(evasionMeterObj.Value, trapDamage)
-										evasionMeterObj.Value -= damageToEvasion
-										trapDamage -= damageToEvasion
-									end
-
+									-- [S71 · ORDEN DEFENSIVO] escudo -> evasión -> vida temporal -> vida (antes la evasión se pagaba primero)
 									local sallyShieldHealthObj = scanDisplayer:FindFirstChild("shieldHealth")
 									if sallyShieldHealthObj then
 										if sallyShieldHealthObj.Value > 0 then
@@ -2453,6 +2451,12 @@ function others.trap(player: Player): ()
 										end
 									end
 
+									local evasionMeterObj = scanDisplayer:FindFirstChild("evasionMeter")
+									if evasionMeterObj and evasionMeterObj.Value > 0 then
+										local damageToEvasion = math.min(evasionMeterObj.Value, trapDamage)
+										evasionMeterObj.Value -= damageToEvasion
+										trapDamage -= damageToEvasion
+									end
 									if trapDamage > 0 and healthValue then
 										local temporalHealth = healthValue:GetAttribute("temporalHealth")
 										if temporalHealth and typeof(temporalHealth) == "number" and temporalHealth > 0 then

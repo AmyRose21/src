@@ -3,7 +3,14 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-31 (Session 70 — Sally Specter: the ability router never remapped `sallyspect`,
+> Last updated: 2026-12-31 (Session 71 — four owner tasks: the EXE's hits now wear SHIELD -> EVASION ->
+> temporal -> health (nine copies of the chain reordered); Amy Prime's counter lost its impact message
+> to the 0.03 s remote throttle whenever the EXE was already inside the radius ("a veces sí, a veces
+> no"); the Stand panel is owner-only (Studio bypass and mobile button closed); Dante's asset ids
+> extracted from the PursuitCore dump. 7 code files, 252-check bench, red on the old tree. Lessons: an
+> intermittent failure is a gate between two messages; find every copy of a chain by its data member;
+> key a whitelist on the argument it really filters. Previous (Session 70 — Sally Specter: the ability
+> router never remapped `sallyspect`,
 > so Sally's kit was never wired ("Nativa sin cablear" on F/E/Q); tactical slots read Sally's loadout keys;
 > the server called a `playShieldSound` that never existed. 3 files, 172-check mock bench, red on the old
 > tree. Lessons: comments are claims not facts; enumerate slots by mechanism; read the data behind a broken
@@ -1989,3 +1996,62 @@
   - Services are children of the DataModel; the top-level repo folders ARE the services (Server →
     ServerScriptService), a directory with `init.luau` is the ModuleScript named after the directory.
   - One scenario per process: the mock's singletons (tags, scheduler, Players, remote log) are module state.
+
+## SESSION 71 — S71 (2026-12-31): defensive order (shield → evasion → health) · Amy Prime counter · Stand panel owner-only · Dante assets
+- **"A veces sí, a veces no" is a gate between two messages, not a broken hitbox.** Amy Prime's counter is
+  TWO remote messages: `counterStart` on the F press and `counterHit` on the next Heartbeat (0–17 ms later)
+  whenever the EXE is already inside the 9-stud radius — which is the normal case for a counter. The
+  dispatcher's anti-spam throttle (0.03 s per player) silently dropped the second message: stance played,
+  no stun, no cooldown, no error. When the EXE entered the radius more than 30 ms after the press the hit
+  landed. Lesson: for an intermittent report, list EVERY gate the two messages pass (throttle, debounce,
+  ordering, rate limit, cooldown) and replay the exact client sequence with a virtual clock
+  (`tick = 1000 + S.now`, so "same instant" is deterministic). The bench must load the REAL dispatcher — a
+  stubbed remote would have hidden the bug.
+- **Two client/server definitions of "in range" = big EXEs never hit.** The client tests ANY EXE part within
+  9 studs of Amy's root; the server measured root-to-root with a 12-stud cap. Kolossos-sized EXEs were
+  detected by the client and rejected by the server. Lesson: when a report says "it detects it but does not
+  hit", diff the client's detection predicate against the server's validation predicate.
+- **A whitelist keyed on the wrong argument.** The first throttle exemption keyed on the ABILITY name
+  (`counterHit`) but the remote's signature is `(abilityName, actionType, ...)`, the ability is
+  `hammerAttack` and the action type is the SECOND argument. Lesson: read the handler's signature before
+  writing a whitelist; let the bench be red on that mistake (H1 was red until the fix).
+- **A chain that was fixed once lives in nine places.** The "evasion first" chain (an earlier session's
+  `FIX EVASIÓN V1`) had been copy-pasted into `stunning.luau` (×2), `hitReg.server.luau` (×4),
+  `others.luau` (×3) and `actions.server.luau` (×1). Lesson: when changing the semantics of a chain, grep
+  for the DATA MEMBER the chain reads (`evasionMeter` / `shieldHealth` on the consumer side), then classify
+  every hit: consumer (reorder), display (leave), pre-check (keep the shield exception). Never reorder only
+  the sites you remember.
+- **Twin tests prove a semantic change without reimplementing it.** The `defense` scenario cuts the REAL
+  chain text out of each file between two anchors (OLD = `git show HEAD:`, NEW = working tree) and runs
+  both on identical mock values (`displayPlayers.<p>` with health/shield/evasion). OLD red / NEW green at
+  the same assertion is the proof; a hand-written copy of the chain would only test the copy.
+- **Patch mistakes this session (all caught by a check written BEFORE the fix):** a splice that moved a
+  block duplicated an `end` (wrong slice end); the actions patch dropped `local curseDamage = 1` (the
+  curse-tick test went red on a nil arithmetic); the choke block in `others.luau` is SPACE-indented inside a
+  tab-indented file, so the moved lines keep 15 spaces. Lessons: splice by line range with a
+  stripped-content verification of both ends; re-check the declaration lines above a moved block; detect
+  the indent style per REGION (the neighbouring lines), not per file.
+- **"Owner or Studio" is an auth bypass, not a dev convenience.** The Stand panel's gate
+  (`canUsePanel = owner or IsStudio`) also let every second test account in a local server open the panel,
+  and the mobile "STANDS" button (`refreshOpenButton`) was shown to everybody because that path never
+  consulted the gate. Lesson: gate EVERY entry point (key handler, button visibility, `setVisible(true)`,
+  and `ScreenGui.Enabled` as the backstop); trust `UserId` first and `Name` second, never `DisplayName`
+  (anybody can pick it).
+- **Assets in another game's dump are not in the scripts.** PursuitCore (`nucleo.rar`) keeps Dante's
+  portrait and ability icons as ATTRIBUTES/properties (`init.meta.json`: `CharacterIcon`,
+  `DangerIcon`; `Image = "rbxassetid://..."` in the moveset scripts), while his animations and sounds are
+  Studio-side child instances of the scripts (`script.Swing1`, …) — a script dump cannot contain their ids.
+  Lesson: search `.meta.json` and property assignments for `rbxassetid://`, report every id WITH its name
+  and its file, and state which asset types are structurally absent instead of guessing.
+- **The delivery zip must carry everything uncommitted, not only this session's files.** The S70 files were
+  still uncommitted when S71 started (the owner had not pushed them). Lesson: before packaging, compare
+  `git status` with the previous delivery; if the previous zip was not applied/pushed, include its files
+  again and say so, otherwise applying only the new zip leaves the repo half-updated.
+- Harness facts learned this session (bench in `scripts/s70_harness/`, workspace only):
+  - `RemoteEvent:FireServer` in the mock must hand the SENDING player to `OnServerEvent` (the engine does);
+    players are parented to the `Players` service so `player.Parent` checks in the dispatcher pass.
+  - Mock members added for the real GUI/dispatcher scripts: `AttributeChanged` signal, `Rotation`,
+    `HoverImage`, `NumberSequenceKeypoint`, `ParticleEmitter.Transparency/Emit/EmitCount`.
+  - A path-prefix off-by-one (`sub(1, 19)` for `"Server/game/abilities/"`, 22 chars) misclassified the
+    real modules as "other kits" and stubbed them. Lesson: compute prefix lengths with `#"..."`, never by
+    counting by hand.

@@ -3,7 +3,12 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-31 (Session 70 — S70: SALLY SPECTER abilities "must be wired": the ability router
+> Last updated: 2026-12-31 (Session 71 — S71: defensive order of the EXE hits is now SHIELD -> EVASION ->
+> temporal -> health at all nine chain sites; Amy Prime's counter lost its `counterHit` to the 0.03 s
+> remote throttle whenever the EXE was already inside the radius (impact messages exempt + server range
+> 12 -> 18); the Stand panel is owner-only (no Studio bypass, mobile button gated); Dante's asset ids
+> extracted from nucleo.rar (portrait 84006223734377). 7 code files, 252-check bench. See §41.
+> Previous (Session 70 — S70: SALLY SPECTER abilities "must be wired": the ability router
 > remapped sallytrue but not sallyspect, so `require(script.sallyspect)` died and Sally's kit was never
 > initialised (3 native slots warned "Nativa sin cablear"); the tactical slots read Sally's loadout keys
 > instead of Sally Specter's; the server called a `sally.playShieldSound` that never existed. 3 code files,
@@ -4964,3 +4969,67 @@ kit setter (`setSallyVariables`) never ran for her character.
    `attempt to call a nil value`.
 3. Options hub (owner only) → Habilidades → Sally Specter: equip something on [C] or [X], play a round:
    the slot shows it and the key casts it.
+
+## 41. SESSION 71 (2026-12-31) — S71: DEFENSIVE ORDER · AMY PRIME COUNTER · STAND PANEL OWNER-ONLY · DANTE ASSETS
+
+### 41.1 Owner request (four items, one message)
+1. EXE hits must wear the layers in the order **SHIELD → EVASION → temporal → health** (evasion was paid first).
+2. Amy Prime's hammer blow that sends the EXE flying "sometimes activates but does not stun the EXE, other
+   times it detects and hits".
+3. The Stand panel must be available to the owner only (other players could see it).
+4. From `nucleo.rar` (the PursuitCore dump): extract all of Dante's asset ids, to find his health-bar portrait.
+
+### 41.2 The fix — 7 code files (the S71 zip carries these + the 3 S70 files still uncommitted + CACHE.md + LEARNING.md)
+| # | File | Change | Test |
+|---|------|--------|------|
+| 1 | `Server/game/stunning.luau` | `ApplyStun` and `ApplyDamage`: the shield absorbs first; evasion only covers what the shield could not (then it dodges that remainder completely, cost = remainder); a shield that absorbs everything lets the hit land as before (stun + knockback) and leaves evasion untouched | `defense` D1–D8 |
+| 2 | `Server/game/misc/hitReg.server.luau` | EXE melee (shield first, evasion only without shield), bleedout tick (shield → evasion), Tails Doll slash and Kolossos grab skip the evasion check while shielded (the shield blocks/breaks first, as before) | D9–D12 |
+| 3 | `Server/game/abilities/others.luau` | Sonic spindash (shield first), Tails Doll trap tick (shield → evasion), charge choke (shield breaks → evasion → grab) | D13, D15–D17 |
+| 4 | `Server/game/actions.server.luau` | red-ring curse tick (shield → evasion) | D14 |
+| 5 | `Server/game/abilities/init.luau` | the 0.03 s throttle of the `abilities` remote no longer drops `hammerAttack/counterHit`, `bounceHit`, `bounceLand` (`NEVER_THROTTLED_ABILITIES`) — see 41.3 | `hammer` H1–H5 |
+| 6 | `Server/game/abilities/amy.luau` | `HAMMER_HIT_MAX_DIST` 12 → 18: the client detects ANY EXE part within 9 studs of Amy's root, the server measured root-to-root | H3, H4 |
+| 7 | `StarterGui/client/AmyStandManagerGUI.client.luau` | owner-only gate (name OR UserId, no Studio bypass, display name NOT trusted); for everyone else the ScreenGui is disabled, the mobile "STANDS" button is hidden and `setVisible(true)` does nothing; the stand recall sound still plays for all | `stand` T1–T9 |
+
+### 41.3 Root causes (verified, reproduced on the OLD tree)
+- **Defensive order**: the chain "evasion → shield → temporal → health" (`FIX EVASIÓN V1`, earlier session) was
+  copy-pasted at NINE sites (stunning ×2, hitReg ×4, others ×3, actions ×1). A survivor with shield AND evasion
+  (Sally's shared shield on Amy Prime, 200 evasion) lost evasion with the shield intact. All nine reordered.
+- **Amy Prime counter**: the client sends `counterStart` on the F press and `counterHit` on the NEXT Heartbeat
+  (0–17 ms later) whenever the EXE is already inside the 9-stud radius — the normal case for a counter. The
+  dispatcher's anti-spam throttle (0.03 s, drops the second message) silently discarded `counterHit`: the
+  stance played, nothing happened, no cooldown. When the EXE entered the radius later than 30 ms the hit
+  landed → "sometimes yes, sometimes no". Same for `bounceHit` and `bounceLand`. Second, smaller mismatch:
+  client "any part within 9" vs server "root within 12" rejected big EXEs (Kolossos).
+- **Stand panel**: `canUsePanel()` (owner OR Studio) gated only the K key. `refreshOpenButton()` showed the
+  mobile "STANDS" button to everybody, and the Studio bypass let any second test account open the panel.
+
+### 41.4 Verification (rule 6)
+- `scripts/s70_harness/run_all.py` = **252 checks**: S70 scenarios (Sally Specter kit, loadout, server) +
+  `defense` 19 (OLD red 12), `hammer` 12 (real dispatcher + real `amy.luau`, OLD red 6), `stand` 9 (OLD red 5).
+  The chain tests cut the REAL chain text out of each file and run it on identical mock values (twin OLD/NEW).
+- Whole-repo `luau-compile`: the same 2 pre-existing failures (§39.5), none new. `luau-analyze` per changed
+  file vs HEAD: identical diagnostics (Roblox-defs artifacts filtered). Indentation per file preserved
+  (tabs in stunning/hitReg/tab regions, spaces in the dispatcher, amy, actions, choke region).
+- Mistake caught by the bench: the first throttle exemption keyed on the ABILITY name (`hammerAttack`) instead
+  of the ACTION type (`counterHit`) — green only after the fix; a dropped `local curseDamage = 1` line in the
+  actions patch was caught by the curse-tick test before delivery.
+
+### 41.5 Behaviour notes for the owner
+- Shield first means: with shield + evasion the SHIELD pays each hit; when the shield breaks mid-hit, evasion
+  pays the remainder of THAT hit and dodges the stun; the next hit is dodged by evasion as before.
+- The counter still does nothing against an EXE that is **stunned** (client skips stunned EXEs) and still
+  deals damage-but-no-stun during the EXE's gold anti-stun window (S59 design, key `AmyCounter` does not
+  pierce). If she wants the Prime counter to pierce the anti-stun window, add `"AmyCounter"` next to
+  `ShadowHoming` in `exeIframeBlocksStun` (stunning.luau) — not done, it is a balance decision.
+- Stand panel: no Studio bypass any more — a second test account in Studio will NOT see it (that was the
+  request). To test lending stands use two real accounts or flip `panelAllowed` temporarily.
+
+### 41.6 Dante assets extracted from `nucleo.rar` (PursuitCore dump, 365 scripts + 117 meta.json)
+PursuitCore keeps them as ATTRIBUTES/properties, not in scripts: `StarterGui/CharacterMovesets/Users/Dante/init.meta.json`
+→ `CharacterIcon` (health-bar portrait) `rbxassetid://84006223734377`, `DangerIcon` (in chase)
+`rbxassetid://139801292171740`; ability icons in the moveset scripts: Quick Swing `rbxassetid://93128054651045`,
+Wingbeat `rbxassetid://13456497554`; the "Invulnerable" status indicator image `rbxassetid://11322093465`.
+The animations and sounds of Dante are INSTANCE children of his scripts in PursuitCore (`script.Swing1`,
+`WingbeatPrepare`, `WingbeatLeap`, `WingbeatHit`, sounds `Swing1/2`, `Hit`) — the dump has no ids for them;
+the TD ids the owner already published live in `dataStorage.animations.dante` (§20). In TD the portrait goes
+into `dataStorage.characterIcons.dante` (today Amy's placeholders) — NOT edited (owner's data file).

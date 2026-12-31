@@ -15,7 +15,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
 
 local LocalPlayer = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("remotes", math.huge)
@@ -26,10 +25,17 @@ local KEY_MENU = Enum.KeyCode.K
 local isDebugMode = false
 local selectedPlayer: Player? = nil
 
+-- [S71 · SOLO LA DUEÑA] El panel de stands es exclusivo de AmyRose: nombre de usuario
+-- o UserId (el nombre visible NO sirve: cualquiera puede ponerse "AmyRose"). Antes
+-- cualquier jugador en Studio (segunda cuenta de prueba) lo abría con K, y en movil /
+-- mando el botón "STANDS" aparecía para TODOS porque refreshOpenButton no consultaba
+-- la puerta.
 local DUENA_NAME = "AmyRose_Dm0"
+local DUENA_USERID = 9052988857
 local function canUsePanel(): boolean
-	return LocalPlayer.Name == DUENA_NAME or RunService:IsStudio()
+	return LocalPlayer.Name == DUENA_NAME or LocalPlayer.UserId == DUENA_USERID
 end
+local panelAllowed = canUsePanel()
 
 local STAND_COLORS = {
 	["TheWorld"] = Color3.fromRGB(100, 200, 255),
@@ -82,6 +88,11 @@ local old = playerGui:FindFirstChild("StandManagerGUI")
 if old then old:Destroy() end
 
 local gui = new("ScreenGui", { Name = "StandManagerGUI", ResetOnSpawn = false }, playerGui)
+if not panelAllowed then
+	-- nadie más ve nada del panel (el sonido de "recall" del stand sigue sonando para todos:
+	-- ese oyente vive en este script, no en la GUI)
+	gui.Enabled = false
+end
 
 local mainFrame = new("Frame", {
 	Size = UDim2.fromOffset(540, 440),
@@ -539,10 +550,11 @@ local function refreshStandCards()
 end
 
 local function refreshOpenButton()
-	openBtn.Visible = not mainFrame.Visible and (device() ~= "computer")
+	openBtn.Visible = panelAllowed and not mainFrame.Visible and (device() ~= "computer")
 end
 
 local function setVisible(visible: boolean)
+	if visible and not panelAllowed then return end -- [S71] nadie más puede abrirlo
 	mainFrame.Visible = visible
 	refreshOpenButton()
 	if visible then

@@ -288,7 +288,7 @@ local dataTable = {
                 
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
 
-                dante = { 96663607263210, 104403443600670, 134980833028385, 90712541285728 }, -- [DANTE] PLACEHOLDER: usa iconos de Amy (reemplazar por los propios de Dante)
+                dante = { 84006223734377, 84006223734377, 84006223734377, 139801292171740 }, -- [DANTE] PLACEHOLDER: usa iconos de Amy (reemplazar por los propios de Dante)
         }, 
 
         characterIconStats = {

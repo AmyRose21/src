@@ -427,19 +427,21 @@ local function handleSlashAttack(attackerPlayer: Player, targetPlayer: Player, a
 
 			local dmg = 1 * damageMult
 
+			-- [S71 · ORDEN DEFENSIVO] escudo -> evasión -> vida temporal -> vida (antes la evasión se pagaba
+			-- primero en cada tick del sangrado)
+			local sShield = targetDisplay:FindFirstChild("shieldHealth") :: IntValue
+			if sShield and sShield.Value > 0 then
+				local absorb = math.min(sShield.Value, dmg)
+				sShield.Value -= absorb
+				dmg -= absorb
+				if sShield.Value <= 0 then sShield:Destroy() end
+			end
+
 			local evasionMeter = targetDisplay:FindFirstChild("evasionMeter") :: NumberValue
 			if evasionMeter and evasionMeter.Value > 0 then
 				local absorb = math.min(evasionMeter.Value, dmg)
 				evasionMeter.Value -= absorb
 				dmg -= absorb
-			end
-
-			local sShield = targetDisplay:FindFirstChild("shieldHealth") :: IntValue
-			if sShield and sShield.Value > 0 then
-				local absorb = math.min(sShield.Value, dmg)
-				sShield.Value -= absorb
-				dmg = 0
-				if sShield.Value <= 0 then sShield:Destroy() end
 			end
 
 			if dmg > 0 then
@@ -517,8 +519,12 @@ local function processDamageEffect(playerWhoHit: Player, attackerChar: Model, ta
 		if targetPlayer and attackerChar:HasTag("canGrab") and attackerChar:HasTag("grabCheck") then
 			local targetDisplay = displayPlayers:FindFirstChild(targetPlayer.Name)
 			local evasionMeter = targetDisplay and targetDisplay:FindFirstChild("evasionMeter")
+			-- [S71 · ORDEN DEFENSIVO] el escudo se paga antes que la evasión: con escudo el agarre va directo
+			-- a initiateGrab (rompe el escudo) sin tocar la evasión
+			local kolossosShield = targetDisplay and targetDisplay:FindFirstChild("shieldHealth")
+			local kolossosShielded = kolossosShield ~= nil and kolossosShield.Value > 0
 
-			if evasionMeter and evasionMeter.Value >= 45 then
+			if not kolossosShielded and evasionMeter and evasionMeter.Value >= 45 then
 				evasionMeter.Value -= 45
 				attackerChar:RemoveTag("canGrab")
 				attackerChar:RemoveTag("grabCheck")
@@ -536,8 +542,12 @@ local function processDamageEffect(playerWhoHit: Player, attackerChar: Model, ta
 	if targetPlayer and attackerChar:HasTag("canHit") and attackerChar:HasTag("slashing") and attackerChar:HasTag("tailsdoll") then
 		local targetDisplay = displayPlayers:FindFirstChild(targetPlayer.Name)
 		local evasionMeter = targetDisplay and targetDisplay:FindFirstChild("evasionMeter")
+		-- [S71 · ORDEN DEFENSIVO] el escudo se paga antes que la evasión: con escudo el slash lo bloquea
+		-- el escudo (handleSlashAttack) y la evasión no se toca
+		local slashShield = targetDisplay and targetDisplay:FindFirstChild("shieldHealth")
+		local slashShielded = slashShield ~= nil and slashShield.Value > 0
 
-		if evasionMeter and evasionMeter.Value > 0 then
+		if not slashShielded and evasionMeter and evasionMeter.Value > 0 then
 			evasionMeter.Value = math.max(0, evasionMeter.Value - 30)
 			attackerChar:RemoveTag("canHit")
 			soundEffects.createSound(playerWhoHit, "miss", { soundId = "rbxassetid://4612375233" }):Play()
@@ -563,7 +573,16 @@ local function processDamageEffect(playerWhoHit: Player, attackerChar: Model, ta
 			local evasionMeter = targetDisplay:FindFirstChild("evasionMeter") :: NumberValue
 			local remainingDamage = attackDamage
 
-			if evasionMeter and evasionMeter.Value > 0 then
+			-- [S71 · ORDEN DEFENSIVO] ESCUDO -> EVASIÓN -> vida temporal -> vida: el escudo absorbe primero
+			-- el golpe (el ataque conecta como siempre con escudo); la evasión solo esquiva cuando
+			-- no hay escudo. Antes la evasión se pagaba primero y el escudo quedaba intacto.
+			if shieldHealth and shieldHealth.Value > 0 then
+				shieldHealth.Value -= remainingDamage
+				remainingDamage = 0
+				if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
+			end
+
+			if remainingDamage > 0 and evasionMeter and evasionMeter.Value > 0 then
 				local evaCost = remainingDamage
 				evasionMeter.Value = math.max(0, evasionMeter.Value - evaCost)
 				remainingDamage = 0
@@ -571,11 +590,6 @@ local function processDamageEffect(playerWhoHit: Player, attackerChar: Model, ta
 				replication.handleReplication(nil, "evadeAnimation", targetChar)
 			end
 
-			if shieldHealth and shieldHealth.Value > 0 then
-				shieldHealth.Value -= remainingDamage
-				remainingDamage = 0
-				if shieldHealth.Value <= 0 then shieldHealth:Destroy() end
-			end
 
 			if remainingDamage > 0 and healthValue then
 				local tempHealth = healthValue:GetAttribute("temporalHealth") or 0

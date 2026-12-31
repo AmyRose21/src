@@ -654,11 +654,32 @@ end
 -- por segundo (DoS suave + spam de sonidos y task.spawn).
 local ultimoAbilityFire = {}
 
+-- [S71 · FIX COUNTER AMY PRIME] El counter y el rebote aéreo de Amy mandan DOS
+-- mensajes casi seguidos cuando el objetivo ya está dentro del radio al
+-- activarse: "counterStart" / "bounceStart" (tecla F) y "counterHit" /
+-- "bounceHit" en el siguiente Heartbeat (0-17 ms después), más "bounceLand"
+-- en el mismo frame que "bounceHit". El throttle de 0.03 s tiraba el segundo
+-- mensaje y el golpe nunca se aplicaba ("se activa pero no aturde al EXE");
+-- cuando el EXE entraba al radio más tarde sí pasaba. Los mensajes de
+-- impacto pasan siempre: amy.hammerAttack ya los valida por ventana de
+-- tiempo + distancia, así que repetirlos no hace nada.
+-- clave = habilidad, valor = tipos de acción que nunca se descartan
+local NEVER_THROTTLED_ABILITIES = {
+        hammerAttack = {
+                counterHit = true,
+                bounceHit = true,
+                bounceLand = true,
+        },
+}
+
 abilitiesRemote.OnServerEvent:Connect(function(player, ...)
         if not player or not player.Parent then return end
 
         local ahora = tick()
-        if ultimoAbilityFire[player.UserId] and (ahora - ultimoAbilityFire[player.UserId]) < 0.03 then
+        local abilityName, actionType = ...
+        local impactMessage = NEVER_THROTTLED_ABILITIES[abilityName] ~= nil
+                and NEVER_THROTTLED_ABILITIES[abilityName][actionType] == true
+        if not impactMessage and ultimoAbilityFire[player.UserId] and (ahora - ultimoAbilityFire[player.UserId]) < 0.03 then
                 return
         end
         ultimoAbilityFire[player.UserId] = ahora

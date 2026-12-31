@@ -3,7 +3,11 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-31 (Session 72 — eleven owner tasks: a speed ledger where boosts are
+> Last updated: 2026-12-31 (Session 73 — six owner tasks: lighter afterimages, debug monitors off
+> behind a constant, stun sound, blade glow, portrait lowered, Cream's new per-client effect tied to the
+> strong-phase tag. 457-check bench. Lessons: clone less instead of optimising writes; a switch is better
+> than a delete; tie a visual to the state that already replicates; the mock must copy Roblox semantics
+> (Destroy clears Parent, Clone re-points PrimaryPart) or the test lies. Previous (Session 72 — eleven owner tasks: a speed ledger where boosts are
 > multipliers with expiry and the raw speed is never written (Sally's permanent speed came from
 > hand-written restores crossing an additive hit slow); Dante's slope camera shake was a snap
 > threshold in a height filter; the iframe glow is outline only; GER wiped its history after each
@@ -2125,3 +2129,47 @@
 - **Fetch first, then re-base.** The owner had committed both previous zips, her own data change
   and a file from another chat; the local copy was byte-identical to origin/main, so the stash was
   dropped and the work started from 29f8c13 with a clean tree.
+
+## SESSION 73 — S73 (2026-12-31): lighter Dante ghosts · debug off · stun sound · blade glow · portrait · Cream speed boost fx
+- **"Genera lag" is answered by creating less, not by writing faster.** The first afterimage
+  script cloned every visible part of the rig including the weapon (12 axe meshes, guitar,
+  blade): up to 40 MeshParts per image, 12 alive, every part's Transparency written every
+  frame. The fix is an exclusion rule (nothing under `Weapon`, nothing under 0.7 studs, nothing
+  invisible), a cap of 18 parts, 5 images instead of 12 and a fade refreshed at 16 Hz. Lesson:
+  for a per-client effect, count the worst-case instances and property writes per second
+  BEFORE shipping; the numbers (360 parts per frame -> 80 parts 16 times a second) are the proof.
+- **"Disable but do not delete" = a constant and an early return at the top of the file.** The
+  two Dante monitors also carry automatic safety nets; switching everything off is what the
+  owner asked for, so the reply must list what else goes off and how to switch it back. Never
+  restructure a 1,300-line file to keep half of it alive when a one-line switch is reversible.
+- **The sound of a hit is a convention: read one attacker that already does it.** Knuckles'
+  punch plays `playSound(attacker, 'hit')` then `playSound(attacker, 'stun')` on the ATTACKER
+  (the sound lives in the attacker's torso and is replicated from there). Dante's kit did the
+  same in `stunTarget` so both abilities get it, and only when the stun really landed.
+- **A visual that must follow a phase should hang on the state that already replicates.** Cream's
+  strong phase is the tag `speedBoostEnabled`; the client listens to the tag's removal instead of
+  a new remote message or a timer. The template is cloned per client (Attachment, Part or Model
+  alike) with the attach code DarkFlash already used.
+- **The rig info sheet in a request is context, not a task list.** It told where the Blade lives
+  (`Weapon -> ... -> Blade`, 1.1 x 2.6 x 0) so the glow could be anchored along the blade's Y
+  axis without seeing the model; the rest of the sheet (sounds, KeyframeSequences) was left alone.
+- **A portrait position needs the frame's geometry, which only the screenshot gives.** The frame
+  of the health bar includes the username strip: the visible bar's centre is ~0.74 of the frame
+  height, not 0.5. A composite preview over the owner's screenshot showed the square cut by the
+  top edge and then sitting on the bar; the owner's next screenshot is the real check.
+- **Bench mistakes this session (caught before trusting green):** `text:find` returns two
+  values, so `text:sub(text:find(...))` cut a single line; `%"` is not a Lua escape; the mock's
+  `Destroy()` left `Parent` set and its `Clone()` left `PrimaryPart` pointing at the ORIGINAL
+  part, which made a weld look missing; WeldConstraint / PointLight / Beam had no properties.
+  Lesson: when a check about parenting fails, test the mock's semantics with a 10-line probe
+  before touching the production code.
+- **A cached template must be re-validated.** The Cream effect caches the template the first
+  time; the bench destroyed it and put a Model with the same name, and the stale cache cloned
+  the dead emitter. One line (`Parent == nil -> look again`) made it robust.
+- **Fetch again right before packaging: the owner pushes while you work.** S72 was uncommitted
+  when this session started and was pushed ("ewe") while the S73 zip was being built. The clean
+  recovery: `git stash push -u` (the `-u` is mandatory: untracked new files abort the merge
+  with "would be overwritten"), `git merge --ff-only origin/main`, `git stash pop`; then the
+  conflicted files take the stash version (`git checkout --theirs`), and the untracked files
+  of the stash come back from `stash@{0}^3:<path>` (the pop does NOT restore them once the
+  commit has a file with that name). Verify with `git status` = exactly this session's files.

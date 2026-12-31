@@ -187,13 +187,117 @@ function speedBoost.setSpeedBoost(character, humanoid, humanoidRootPart, _, debr
 		end
 	end
 
+	-- [S73 · EFECTO NUEVO "Cream Speed boost"] Plantilla en
+	-- ReplicatedStorage > "Efectos nuevos de TD" > "Cream Speed boost". Cada cliente la clona
+	-- sobre la raiz de Cream cuando empieza el impulso y la retira en cuanto acaba la fase
+	-- FUERTE (el servidor quita el tag "speedBoostEnabled" al pasar a la fase debil, en la que
+	-- la velocidad baja): ahi el efecto desaparece. El efecto que ya tenia la habilidad no cambia.
+	local boostFx: any = nil
+	local boostFxTemplate: Instance? = nil
+	local boostFxWarned = false
+	local _boostFxTagConnection: RBXScriptConnection? = nil
+
+	local function findBoostFxTemplate(): Instance?
+		if boostFxTemplate ~= nil and boostFxTemplate.Parent == nil then
+			boostFxTemplate = nil -- the template left the folder: look for it again
+		end
+		if boostFxTemplate == nil then
+			local replicatedStorage = game:GetService("ReplicatedStorage")
+			local folder = replicatedStorage:FindFirstChild("Efectos nuevos de TD")
+			boostFxTemplate = folder and folder:FindFirstChild("Cream Speed boost") or nil
+			if boostFxTemplate == nil and not boostFxWarned then
+				boostFxWarned = true
+				warn("[CREAM-SPEEDBOOST] Falta el efecto 'Cream Speed boost' en ReplicatedStorage > 'Efectos nuevos de TD': no se mostrara el efecto nuevo del impulso.")
+			end
+		end
+		return boostFxTemplate
+	end
+
+	local function setEmitters(object: Instance, enabled: boolean)
+		if object:IsA("ParticleEmitter") then
+			(object :: any).Enabled = enabled
+		end
+		for _, descendant in ipairs(object:GetDescendants()) do
+			if descendant:IsA("ParticleEmitter") then
+				(descendant :: any).Enabled = enabled
+			end
+		end
+	end
+
+	local function removeBoostFx()
+		if boostFx then
+			setEmitters(boostFx, false)
+			debris:AddItem(boostFx, 1) -- se destruye cuando termine de soltar las ultimas particulas
+			boostFx = nil
+		end
+	end
+
+	local function attachBoostFx()
+		removeBoostFx()
+		local template = findBoostFxTemplate()
+		if not template or not humanoidRootPart or not humanoidRootPart.Parent then
+			return
+		end
+		local clone: any = template:Clone()
+		if clone:IsA("Attachment") or clone:IsA("ParticleEmitter") then
+			clone.Parent = humanoidRootPart
+		elseif clone:IsA("BasePart") then
+			clone.CanCollide = false
+			clone.CanQuery = false
+			clone.CanTouch = false
+			clone.Massless = true
+			clone.CFrame = humanoidRootPart.CFrame
+			clone.Parent = humanoidRootPart
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = humanoidRootPart
+			weld.Part1 = clone
+			weld.Parent = clone
+		elseif clone:IsA("Model") then
+			clone.Parent = humanoidRootPart
+			clone:PivotTo(humanoidRootPart.CFrame)
+			local primary = clone.PrimaryPart or clone:FindFirstChildWhichIsA("BasePart")
+			for _, part in ipairs(clone:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.CanCollide = false
+					part.CanQuery = false
+					part.CanTouch = false
+					part.Massless = true
+				end
+			end
+			if primary and primary:IsA("BasePart") then
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = humanoidRootPart
+				weld.Part1 = primary
+				weld.Parent = primary
+			end
+		else
+			clone.Parent = humanoidRootPart
+		end
+		setEmitters(clone, true)
+		boostFx = clone
+	end
+
+	-- la fase fuerte termina cuando el servidor quita el tag: ese es el momento de retirar el efecto
+	_boostFxTagConnection = collectionService:GetInstanceRemovedSignal("speedBoostEnabled"):Connect(function(tagged)
+		if tagged == character then
+			removeBoostFx()
+		end
+	end)
+	humanoidRootPart.AncestryChanged:Connect(function()
+		if not humanoidRootPart:IsDescendantOf(game) then
+			removeBoostFx()
+		end
+	end)
+
 	_slotStateConnection = abilitiesRemote.OnClientEvent:Connect(function(_, message)
 		if message == "activateSpeedBoost" then
 			slots.speedBoost[1]:SetAttribute("active", true)
+			attachBoostFx() -- [S73] efecto nuevo mientras dure la fase fuerte
 			return
 		else
 			if message == "deactivateSpeedBoost" then
 				slots.speedBoost[1]:SetAttribute("active", false)
+				removeBoostFx() -- [S73] por si el impulso se corta antes de la fase 2
 			end
 			return
 		end

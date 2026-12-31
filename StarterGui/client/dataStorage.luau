@@ -338,9 +338,11 @@ local dataTable = {
                 
                 lilac = { UDim2.new(0.452, 0, 2.199, 0), UDim2.new(-0.14, 0, -1.097, 0) },
 
-                -- [DANTE · S72] retrato propio (imagen cuadrada y opaca): al 66 % del tamano que tenia con
-                -- los stats de Amy. Cuadrado de 1.15 x alto de la barra, centrado en la zona del retrato.
-                dante = { UDim2.new(0.254, 0, 1.15, 0), UDim2.new(-0.065, 0, -0.489, 0) },
+                -- [DANTE · S72/S73] retrato propio (imagen cuadrada y opaca): cuadrado de 1.15 x alto de la
+                -- barra (al 66 % del tamano que tenia con los stats de Amy). S73: bajado para que abarque
+                -- la barra de arriba a abajo (el marco incluye la zona del nombre por encima de la barra;
+                -- con la posicion de Amy quedaba cortado por el borde superior de la pantalla).
+                dante = { UDim2.new(0.254, 0, 1.15, 0), UDim2.new(-0.065, 0, 0.165, 0) },
         },
 
         gameOverIconStats = {

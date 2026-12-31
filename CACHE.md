@@ -3,7 +3,12 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-31 (Session 72 — S72: new SPEED LEDGER (`Server/modules/speedEffects.luau`):
+> Last updated: 2026-12-31 (Session 73 — S73: Dante's wingbeat afterimages made lighter (body only, 5 alive,
+> fade at 16 Hz); the two Dante debug monitors switched off with `DEBUG_ACTIVO = false` (files kept);
+> Dante's blows play `hit` + `stun`; the weapon's Blade glows (light + beam + Neon) during the Quick
+> Swing; the health-bar portrait lowered onto the bar; Cream's new per-client effect `Cream Speed boost`
+> while the strong phase lasts. 6 files on top of the uncommitted S72 set, 457-check bench. See §43.
+> Previous (Session 72 — S72: new SPEED LEDGER (`Server/modules/speedEffects.luau`):
 > timed speed boosts are multipliers with expiry published as character attributes and applied by the
 > client; Sally's shields use it, which removes the permanent-speed bug (raw speed is never written);
 > Dante: portrait sizes, slope camera shake, wingbeat afterimages per client, landing i-frames and
@@ -5136,3 +5141,55 @@ stays in sections 40/41).
   `speedBoosts.evaluateSpeed` (client guardian of tag boosts) still floors the running speed at
   the tag value, which cancels running slows for tagged characters (Sally True, Dante, EXEs): a
   pre-existing behaviour, outside this request.
+
+## 43. SESSION 73 (2026-12-31) — S73: DANTE GHOSTS PERFORMANCE · DEBUG OFF · STUN SOUND · BLADE GLOW · PORTRAIT POSITION · CREAM SPEED BOOST FX
+
+### 43.1 Owner request (six items + a screenshot of the portrait + the Dante rig info sheet)
+1. Dante's afterimages cause lag to the other players when there are too many residues: optimise.
+2. Switch the debug off (not needed for now) but keep the file.
+3. Dante's blows now play the "stun" sound (what attacks like Knuckles' punch do).
+4. Look at the health bar: place the portrait so that it fits.
+5. The Blade gets a luminous / laser-like effect only during the Quick Swing attack, gone afterwards.
+6. Cream's ability gets a NEW effect besides the one it has: "Cream Speed boost", located in
+   `ReplicatedStorage > Efectos nuevos de TD > Cream Speed boost`; visible while the speed is at
+   its maximum and removed when the weak phase (reduced speed) starts.
+
+### 43.2 Base
+The session started on 29f8c13 with the S72 files still uncommitted; while the work was being
+packaged the owner pushed the S72 zip as commit 83f23fd ("ewe", byte-identical to the delivery).
+The S73 changes were rebased on top of it: HEAD 83f23fd = origin/main, and the S73 zip carries
+ONLY the 6 code files below plus CACHE.md and LEARNING.md (8 files). From now on the S72 bench
+scenarios are regression tests (old = HEAD passes too); their red-on-old proof stays in §42.
+
+### 43.3 The fix — 6 files touched in S73
+| # | File | Change | Bench |
+|---|------|--------|-------|
+| 1 | `StarterGui/client/DanteWingbeatGhosts.client.luau` | Lighter ghosts: only the BODY is cloned (anything under `Weapon` = 12 axe meshes, guitar, blade is skipped, parts smaller than 0.7 studs and invisible parts too; cap 18 parts); one image every 0.14 s (0.09), max 5 alive (12), lifetime 0.55 s (0.7); the fade is written 16 times per second instead of every frame. Worst case goes from ~360 MeshParts written every frame to ~80 written 16 times per second | `ghosts` X1–X9, X3b, X7b |
+| 2 | `StarterGui/client/DanteMovementDebug.client.luau` + `Server/game/misc/DanteDebug.server.luau` | `local DEBUG_ACTIVO = false` + early return right after the prefix local: nothing is connected, the file stays complete. To switch the monitor on again change the `false` to `true` | `dante72` D26–D27 |
+| 3 | `Server/game/abilities/dante.luau` | (a) A blow that lands plays `hit` + `stun` on the attacker through `soundEffects.playSound` (the same pair as Knuckles' punch; nothing when the blow whiffs); (b) `setBladeGlow` / `pulseBladeGlow`: during the Quick Swing the Blade gets a `PointLight`, two attachments + a `Beam` along the blade (magenta, 0.35 wide) and Neon material for `QUICK_SWING.GLOW_TIME` 0.45 s, then everything is destroyed and the original material / colour restored (remembered in a weak table) | `dante72` D20–D25 |
+| 4 | `StarterGui/client/dataStorage.luau` | Health-bar portrait: same square (1.15 x bar height) but Y from -0.489 to 0.165 = it now spans the visible bar from top to bottom (the frame includes the username strip above the bar; with Amy's centre the top was cut by the screen edge) | `dante72` P5 |
+| 5 | `StarterGui/client/abilities/abilityBasics/cream/speedBoost.luau` | New per-client effect: on `activateSpeedBoost` the template `Efectos nuevos de TD > Cream Speed boost` is cloned onto Cream's root (Attachment / ParticleEmitter / BasePart welded / Model welded; emitters on); it is removed when the server removes the tag `speedBoostEnabled` (= end of the strong phase, start of the weak one), on `deactivateSpeedBoost` and when the root leaves the game. One warning in the console if the template is missing. The server phases are untouched | `creamfx` F0–F8 |
+
+### 43.4 Notes for the owner
+- The debug switch also turns off the automatic safety nets that lived inside those two monitors
+  (stats autocure, JumpPower restore after a stun, fallback sprint, per-frame collision guard of
+  the rig). They were belts-and-braces for bugs fixed at the root in S42 / S43 / S57 / S72. If
+  Dante ever "does not jump after a stun", "cannot run" or "slides oddly", set `DEBUG_ACTIVO = true`
+  in both files before investigating anything else.
+- Blade glow: server-side (like the UpperFire pulse of always). Tunables in dante.luau:
+  `BLADE_GLOW_COLOR` (255,130,255), `BLADE_GLOW_LIGHT` 4, `BLADE_GLOW_RANGE` 10,
+  `BLADE_GLOW_WIDTH` 0.35, `QUICK_SWING.GLOW_TIME` 0.45.
+- Cream: the effect must exist in Studio with EXACTLY the name `Cream Speed boost` inside
+  `ReplicatedStorage > Efectos nuevos de TD` (it is not in the repo: only `Amy Ring Portal` is).
+  Every class works (the attach code is the one DarkFlash already uses). Phase 1 = tag
+  `speedBoostEnabled` (6 s, speed 52 + i-frames); the effect disappears when phase 2 starts.
+- The rig info sheet pasted by the owner (12499 descendants, Humanoid 165, sounds ids...) was
+  read as context; nothing else of it was changed.
+
+### 43.5 Verification
+- Bench **457 checks**, all green on the new tree; the S73 proofs are red on HEAD (83f23fd):
+  `dante72` (stun sound, blade glow, debug off, portrait position), `ghosts` (weapon excluded,
+  cap, rate), `creamfx` (effect block).
+- Whole-repo compile: the same 2 pre-existing failures. Analyzer: only Roblox-defs artifacts.
+- Mock additions: `PointLight`, `Beam`, `WeldConstraint.Part0/Part1`, `Destroy()` sets Parent
+  nil, `Clone()` re-points `PrimaryPart` to the copied part (all Roblox semantics).

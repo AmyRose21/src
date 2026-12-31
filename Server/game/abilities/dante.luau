@@ -87,6 +87,7 @@ local isStudio = RunService:IsStudio()
 local stunning = require(serverGameFolder:FindFirstChild("stunning"))
 local cooldowns = require(modules:FindFirstChild("cooldowns"))
 local speedEffects = require(modules:FindFirstChild("speedEffects")) -- [S72] aumentos de velocidad blindados
+local soundEffects = require(serverGameFolder:FindFirstChild("soundEffects")) -- [S73] sonido "hit" + "stun" al acertar
 local guiModule = require(serverGameFolder:FindFirstChild("gui"))
 local replication = require(serverGameFolder:FindFirstChild("replication"))
 local abilitiesRemote = ReplicatedStorage:WaitForChild("remotes"):WaitForChild("abilities")
@@ -129,6 +130,8 @@ local QUICK_SWING = {
 	RANGE = 15,       -- validacion servidor (HRP a HRP): la caja llega ~5 al frente + margen
 	CONE_DOT = -0.35, -- validacion servidor: victima delante (cono <= ~110 grados)
 	HIT_WINDOW = 0.4, -- tiempo en el que el cliente puede reportar el golpe
+	-- [S73 · FILO LUMINOSO] tiempo que el filo del arma brilla durante el tajo
+	GLOW_TIME = 0.45,
 	-- [S58] DANO: 35 pegado a Dante, 13 a DAMAGE_FAR studs o mas (lineal entre medias)
 	DAMAGE_MIN = 13,
 	DAMAGE_MAX = 35,
@@ -324,6 +327,88 @@ local function pulseWeaponFx(character, duration)
 	end)
 end
 
+-- [S73 · FILO LUMINOSO] Durante el Golpe Rapido el filo del arma (DanteRig.Weapon -> ... ->
+-- Blade) suelta un destello tipo laser: una luz, un haz brillante a lo largo del filo y el
+-- material Neon mientras dura el tajo; al terminar, todo desaparece y el filo recupera su
+-- aspecto original. Lo hace el servidor (como el fuego UpperFire de siempre): son cuatro
+-- objetos y dos propiedades, nada que pese en la red.
+local BLADE_GLOW_NAME = "DanteBladeGlow"
+local BLADE_GLOW_COLOR = Color3.fromRGB(255, 130, 255)
+local BLADE_GLOW_LIGHT = 4    -- brillo de la luz
+local BLADE_GLOW_RANGE = 10   -- alcance de la luz (studs)
+local BLADE_GLOW_WIDTH = 0.35 -- grosor del haz sobre el filo
+local bladeOriginal = setmetatable({}, { __mode = "k" }) -- [BasePart] = { material, color }
+
+local function setBladeGlow(character, enabled)
+	local rig = character:FindFirstChild("DanteRig")
+	local weapon = rig and rig:FindFirstChild("Weapon")
+	local blade = weapon and weapon:FindFirstChild("Blade", true)
+	if not blade or not blade:IsA("BasePart") then
+		return -- el rig no trae filo: no hay nada que iluminar
+	end
+	if enabled then
+		if blade:FindFirstChild(BLADE_GLOW_NAME) then
+			return -- ya esta encendido
+		end
+		if bladeOriginal[blade] == nil then
+			bladeOriginal[blade] = { material = blade.Material, color = blade.Color }
+		end
+		local light = Instance.new("PointLight")
+		light.Name = BLADE_GLOW_NAME
+		light.Color = BLADE_GLOW_COLOR
+		light.Brightness = BLADE_GLOW_LIGHT
+		light.Range = BLADE_GLOW_RANGE
+		light.Shadows = false
+		light.Parent = blade
+		local half = blade.Size.Y * 0.5
+		local a0 = Instance.new("Attachment")
+		a0.Name = BLADE_GLOW_NAME .. "0"
+		a0.Position = Vector3.new(0, -half, 0)
+		a0.Parent = blade
+		local a1 = Instance.new("Attachment")
+		a1.Name = BLADE_GLOW_NAME .. "1"
+		a1.Position = Vector3.new(0, half, 0)
+		a1.Parent = blade
+		local beam = Instance.new("Beam")
+		beam.Name = BLADE_GLOW_NAME .. "Beam"
+		beam.Attachment0 = a0
+		beam.Attachment1 = a1
+		beam.FaceCamera = true
+		beam.Width0 = BLADE_GLOW_WIDTH
+		beam.Width1 = BLADE_GLOW_WIDTH * 0.5
+		beam.Color = ColorSequence.new(BLADE_GLOW_COLOR)
+		beam.LightEmission = 1
+		beam.Transparency = NumberSequence.new(0.25)
+		beam.Parent = blade
+		if blade.Transparency < 1 then
+			blade.Material = Enum.Material.Neon
+			blade.Color = BLADE_GLOW_COLOR
+		end
+	else
+		for _, name in ipairs({ BLADE_GLOW_NAME, BLADE_GLOW_NAME .. "0", BLADE_GLOW_NAME .. "1", BLADE_GLOW_NAME .. "Beam" }) do
+			local object = blade:FindFirstChild(name)
+			if object then
+				object:Destroy()
+			end
+		end
+		local original = bladeOriginal[blade]
+		if original then
+			blade.Material = original.material
+			blade.Color = original.color
+			bladeOriginal[blade] = nil
+		end
+	end
+end
+
+local function pulseBladeGlow(character, duration)
+	setBladeGlow(character, true)
+	task.delay(duration, function()
+		if character and character.Parent then
+			setBladeGlow(character, false)
+		end
+	end)
+end
+
 -- Ventana de invulnerabilidad. Solo se quitan los tags que ESTE modulo puso:
 -- si ya existian (p. ej. los 7 s post-golpe del hitReg) se respetan al caducar.
 local function grantIframes(character, seconds)
@@ -403,6 +488,13 @@ local function stunTarget(character, targetModel, targetHrp, stunTime, origin, d
 		pcall(function()
 			replication.handleReplication(nil, "regularHitParticles", targetModel)
 		end)
+	end
+	-- [S73] El sonido de impacto de siempre del TD (el mismo par del puñetazo de Knuckles:
+	-- "hit" + "stun" sobre el ATACANTE, que es quien los reproduce para todos)
+	local attacker = Players:GetPlayerFromCharacter(character)
+	if attacker then
+		soundEffects.playSound(attacker, "hit")
+		soundEffects.playSound(attacker, "stun")
 	end
 	return true
 end
@@ -508,6 +600,7 @@ function dante.quickSwing(player, swingNumber)
 		if not character.Parent then return end
 		playRigSound(character, "Swing" .. swingNumber)
 		pulseWeaponFx(character, 0.2)
+		pulseBladeGlow(character, QUICK_SWING.GLOW_TIME) -- [S73] filo luminoso durante el tajo
 	end)
 end
 

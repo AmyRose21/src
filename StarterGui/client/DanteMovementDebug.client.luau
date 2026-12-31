@@ -90,6 +90,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local PREFIX = "[DANTE-DEBUG]"
 
+-- [S73 · DEPURACION APAGADA] La duena ya no necesita el monitor. El archivo se conserva
+-- completo: para volver a encenderlo (panel F8, avisos y sus guardianes automaticos de
+-- stats / salto / sprint de respaldo) cambia este false por true. Mientras este en false el
+-- script termina aqui y no conecta nada.
+local DEBUG_ACTIVO = false
+if not DEBUG_ACTIVO then
+	return
+end
+
 -- [S45] build visible: TODOS los archivos Dante reportan su version (panel,
 -- banner de consola y atributos de workspace). Si tu consola o tu panel
 -- dice otra cosa que "S45", el script instalado en Studio es una version

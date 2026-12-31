@@ -44,6 +44,15 @@ local Workspace = game:GetService("Workspace")
 
 local PREFIX = "[DANTE-DEBUG-SV]"
 
+-- [S73 · DEPURACION APAGADA] La duena ya no necesita el monitor del servidor. El archivo se
+-- conserva completo: para volver a encenderlo (avisos y sus guardianes automaticos de stats /
+-- salto / colisiones del rig) cambia este false por true. Mientras este en false el script
+-- termina aqui y no conecta nada.
+local DEBUG_ACTIVO = false
+if not DEBUG_ACTIVO then
+        return
+end
+
 -- [S45] build visible para la validacion cruzada de instalacion: el debug
 -- del cliente lee este atributo y avisa si hay archivos de Dante mezclados
 -- o faltantes (con S43/S44 paso 3 veces: se reporto el bug "otra vez"

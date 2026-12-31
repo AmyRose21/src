@@ -1,30 +1,44 @@
 --!nonstrict
 -- ============================================================================
 -- [S72 · DANTE · GOLPE DE ALAS] Imagenes fantasma (afterimages) del vuelo.
+-- [S73 · RENDIMIENTO] La duena reporto lag en los demas jugadores con muchos
+-- residuos. Cambios: solo se clona el CUERPO (nunca el arma, que trae mas de
+-- una docena de mallas), menos imagenes y mas espaciadas, y el desvanecido se
+-- actualiza 16 veces por segundo en vez de en cada fotograma.
 -- Cada cliente dibuja las suyas: no se crean objetos en el servidor ni se
 -- replican instancias. El servidor ya marca a Dante con el tag "flying"
 -- mientras dura el vuelo (Server/game/abilities/dante.luau · wingbeatJump /
 -- finishWingbeat); ese tag llega a todos los clientes y aqui se lee.
---
--- Que hace: mientras un personaje con los tags "dante" + "flying" se mueve,
--- deja una copia translucida de su cuerpo visible (DanteRig) cada
--- GHOST_INTERVAL segundos; cada copia se desvanece en GHOST_LIFETIME y se
--- destruye. Tope de copias vivas por Dante para proteger el rendimiento.
 -- ============================================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local GHOST_INTERVAL = 0.09        -- segundos entre imagen e imagen (vuelo ~80 studs/s -> una cada ~7 studs)
-local GHOST_LIFETIME = 0.7         -- segundos hasta desaparecer
-local GHOST_MAX_PER_DANTE = 12     -- imagenes vivas a la vez por Dante
-local MIN_SPEED = 12               -- por debajo de esta velocidad no deja imagen
-local START_TRANSPARENCY = 0.45
+local GHOST_INTERVAL = 0.14       -- segundos entre imagen e imagen (antes 0.09)
+local GHOST_LIFETIME = 0.55       -- segundos hasta desaparecer (antes 0.7)
+local GHOST_MAX_PER_DANTE = 5     -- imagenes vivas a la vez por Dante (antes 12)
+local MIN_SPEED = 12              -- por debajo de esta velocidad no deja imagen
+local START_TRANSPARENCY = 0.5
 local GHOST_COLOR = Color3.fromRGB(255, 170, 255) -- magenta claro (el destello del Golpe de Alas es magenta)
 local GHOST_MATERIAL = Enum.Material.Neon
-local MAX_GHOST_PARTS = 40         -- tope defensivo de piezas por imagen
+local MAX_GHOST_PARTS = 18        -- tope de piezas por imagen (el cuerpo visible son ~16)
+local MIN_PART_SIZE = 0.7         -- las piezas mas pequenas que esto (dedos, adornos) no se clonan
+local FADE_REFRESH = 0.06         -- el desvanecido se actualiza cada este tiempo (16 veces/s)
 
-local activeGhosts = {}    -- { { folder = Folder, startTime = number, parts = {BasePart} } }
+local activeGhosts = {}    -- { { folder = Folder, startTime = number, parts = {BasePart}, character = Model } }
 local lastGhostAt = {}     -- [Model] = tick de la ultima imagen
+local lastFadeUpdate = 0
+
+-- el arma (hachas, guitarra, filo) cuelga de la mano derecha: se queda fuera de las imagenes
+local function insideWeapon(part: BasePart, rig: Model): boolean
+	local node = part.Parent
+	while node and node ~= rig do
+		if node.Name == "Weapon" then
+			return true
+		end
+		node = node.Parent
+	end
+	return false
+end
 
 local function spawnGhost(character: Model)
 	local rig = character:FindFirstChild("DanteRig")
@@ -42,7 +56,8 @@ local function spawnGhost(character: Model)
 		if count >= MAX_GHOST_PARTS then
 			break
 		end
-		if descendant:IsA("BasePart") and descendant.Transparency < 1 and descendant.Name ~= "HumanoidRootPart" then
+		if descendant:IsA("BasePart") and descendant.Transparency < 1 and descendant.Name ~= "HumanoidRootPart"
+			and descendant.Size.Magnitude >= MIN_PART_SIZE and not insideWeapon(descendant, source) then
 			local clone
 			if descendant:IsA("MeshPart") then
 				clone = descendant:Clone()
@@ -50,13 +65,6 @@ local function spawnGhost(character: Model)
 			else
 				clone = Instance.new("Part")
 				clone.Size = descendant.Size
-			end
-			-- la cara (Decal/Texture) viaja con la cabeza para que el fantasma no quede sin rostro
-			for _, child in ipairs(descendant:GetChildren()) do
-				if child:IsA("Decal") or child:IsA("Texture") then
-					local face = child:Clone()
-					face.Parent = clone
-				end
 			end
 			clone.CFrame = descendant.CFrame
 			clone.Anchored = true
@@ -106,7 +114,11 @@ RunService.Heartbeat:Connect(function()
 			end
 		end
 	end
-	-- 2) desvanecer y destruir
+	-- 2) desvanecer y destruir (el desvanecido se reparte en el tiempo: pocas escrituras por segundo)
+	if now - lastFadeUpdate < FADE_REFRESH and #activeGhosts > 0 then
+		return
+	end
+	lastFadeUpdate = now
 	for i = #activeGhosts, 1, -1 do
 		local ghost = activeGhosts[i]
 		local alpha = (now - ghost.startTime) / GHOST_LIFETIME
@@ -130,4 +142,4 @@ Players.PlayerRemoving:Connect(function(player)
 	end
 end)
 
-print("[DANTE-GHOSTS] Imagenes fantasma del Golpe de Alas (por cliente) cargadas.")
+print("[DANTE-GHOSTS] Imagenes fantasma del Golpe de Alas (por cliente, S73 ligero) cargadas.")

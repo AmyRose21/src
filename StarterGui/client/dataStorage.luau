@@ -342,7 +342,7 @@ local dataTable = {
                 -- barra (al 66 % del tamano que tenia con los stats de Amy). S73: bajado para que abarque
                 -- la barra de arriba a abajo (el marco incluye la zona del nombre por encima de la barra;
                 -- con la posicion de Amy quedaba cortado por el borde superior de la pantalla).
-                dante = { UDim2.new(0.254, 0, 1.15, 0), UDim2.new(-0.065, 0, 0.165, 0) },
+                dante = { UDim2.new(0.364, 0, 1.26, 0), UDim2.new(-0.195, 0, -0.065, 0) },
         },
 
         gameOverIconStats = {

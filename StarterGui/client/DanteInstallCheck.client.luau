@@ -166,6 +166,9 @@ end)
 -- "selectionError" con el codigo del problema; aqui lo traducimos.
 local SELECTION_ERROR_HELP = {
         ["dante-rig-missing"] = "El servidor NO encontro el rig R15 de Dante. Debe existir en Workspace.characters un Model llamado 'Dante' (o 'dante') con Humanoid dentro (o un contenedor 'Dante' con un hijo 'StarterCharacter' que sea el rig). Recuerda: morphs.server mueve Workspace.characters a ServerStorage al arrancar; el nombre debe quedar EXACTO.",
+        -- [THE KIT · S74] mismo trato para el rig propio de The Kit (no es R15, pero usa el mismo bypass)
+        ["thekit-rig-missing"] = "El servidor NO encontro el rig de The Kit. Debe existir en Workspace.characters un Model llamado 'thekit' (o 'The Kit') con Humanoid dentro (o un contenedor 'The Kit' con un hijo 'StarterCharacter' que sea el rig). Recuerda: morphs.server mueve Workspace.characters a ServerStorage al arrancar; el nombre debe quedar EXACTO.",
+        ["thekit-rig-broken"] = "El servidor encontro el rig de The Kit pero le falta el HumanoidRootPart o el Humanoid. Revisa que el modelo este completo.",
 }
 
 local function hookCharacter(character)
@@ -173,7 +176,7 @@ local function hookCharacter(character)
                 if child.Name == "selectionError" and child:IsA("StringValue") then
                         local code = child.Value
                         local help = SELECTION_ERROR_HELP[code]
-                        warn(PREFIX .. " el SERVIDOR rechazo la seleccion de Dante (" .. code .. ").")
+                        warn(PREFIX .. " el SERVIDOR rechazo la seleccion de Dante / The Kit (" .. code .. ").")
                         warn(PREFIX .. " " .. (help or "Codigo desconocido: revisa la consola del servidor para mas detalle."))
                 end
         end)

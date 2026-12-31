@@ -26,7 +26,8 @@ local dataTable = {
                         "shadow", "rouge", "metalsonic",
                         "silver", "blaze", "sonic", "amylegacy", "amyrosefrontier", "vanilla", "fiona", "maria", "whisper",     
                         "tangle", "amyspectr", "sallyspect", "lilac",
-                        "dante" -- [DANTE PARTE 1] personaje nativo R15
+                        "dante", -- [DANTE PARTE 1] personaje nativo R15
+                        "thekit" -- [THE KIT · S74] personaje proxy-rig de PursuitCore (User-class)
                 }, 
 
                 survivors = {
@@ -34,7 +35,8 @@ local dataTable = {
                         "amy", "cream", "sally",
                         "shadow", "rouge", "metalsonic",
                         "silver", "blaze", "sonic", "vanilla", "fiona", "maria", "whisper", "tangle", "lilac", "sallyspect", "amylegacy",
-                        "dante" -- [DANTE PARTE 1] superviviente (User-class de PursuitCore)
+                        "dante", -- [DANTE PARTE 1] superviviente (User-class de PursuitCore)
+                        "thekit" -- [THE KIT · S74] superviviente (User-class de PursuitCore)
                 }, 
 
                 exes = {
@@ -94,6 +96,8 @@ local dataTable = {
                 amyrosefrontier = { -0.2, 21, 6, 22 },
 
                 dante = { -0.2, 16, 6, 30 }, -- [DANTE PARTE 1] [Offset, WalkSpeed, Jump, RunSpeed] — spec PursuitCore: WalkSpeed 16 / RunSpeed 30 (estandar TD)
+
+                thekit = { -0.2, 16, 6, 30 }, -- [THE KIT · S74] [Offset, WalkSpeed, Jump, RunSpeed] — ficha de PursuitCore: Walkspeed 16 / Runspeed 30
         }, 
 
         mobileButtons = {
@@ -289,6 +293,10 @@ local dataTable = {
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
 
                 dante = { 84006223734377, 84006223734377, 84006223734377, 139801292171740 }, -- [DANTE] retrato de PursuitCore (4 = en persecucion); tamaño en characterIconStats
+
+                -- [THE KIT · S74] retrato e icono de peligro ORIGINALES de PursuitCore (atributos
+                -- CharacterIcon / DangerIcon del modelo). Si no se ven (asset privado), sube los tuyos.
+                thekit = { 75987375243384, 75987375243384, 75987375243384, 88018298308517 },
         }, 
 
         characterIconStats = {
@@ -343,6 +351,9 @@ local dataTable = {
                 -- la barra de arriba a abajo (el marco incluye la zona del nombre por encima de la barra;
                 -- con la posicion de Amy quedaba cortado por el borde superior de la pantalla).
                 dante = { UDim2.new(0.364, 0, 1.26, 0), UDim2.new(-0.195, 0, -0.065, 0) },
+
+                -- [THE KIT · S74] mismo retrato cuadrado que Dante (ajusta aqui si el retrato se ve grande/corto)
+                thekit = { UDim2.new(0.364, 0, 1.26, 0), UDim2.new(-0.195, 0, -0.065, 0) },
         },
 
         gameOverIconStats = {
@@ -394,6 +405,9 @@ local dataTable = {
 
                 -- [DANTE · S72] mismo retrato al 66 % (vease characterIconStats)
                 dante = { UDim2.new(0.051, 0, 1.82, 0), UDim2.new(-0.062, 0, -1.076, 0) },
+
+                -- [THE KIT · S74] mismo retrato que Dante
+                thekit = { UDim2.new(0.051, 0, 1.82, 0), UDim2.new(-0.062, 0, -1.076, 0) },
         },
 
 
@@ -448,6 +462,9 @@ local dataTable = {
 
                 -- [DANTE · S72] lista de jugadores / aliados: cuadrado de 1.25 x alto de la fila (antes 2.216)
                 dante = { UDim2.new(0.107, 0, 1.25, 0), UDim2.new(-0.166, 0, -0.549, 0) },
+
+                -- [THE KIT · S74] mismo retrato que Dante
+                thekit = { UDim2.new(0.107, 0, 1.25, 0), UDim2.new(-0.166, 0, -0.549, 0) },
         }, 
 
         bindIcons = {
@@ -910,7 +927,12 @@ local dataTable = {
                 -- dante (port PursuitCore · S54): iconos ORIGINALES de su juego. Si no se
                 -- ven (asset privado), sube los tuyos y cambia la id.
                 danteQuickSwing = 93128054651045,
-                danteWingbeat = 13456497554
+                danteWingbeat = 13456497554,
+
+                -- thekit (port PursuitCore · S74): iconos ORIGINALES de su juego (Stats.Icon de cada
+                -- movimiento). Si no se ven (asset privado), sube los tuyos y cambia la id.
+                thekitPistol = 103358458453990,
+                thekitChargeUp = 140710221632095
                 
                 
         }, 
@@ -1467,6 +1489,29 @@ local dataTable = {
                         -- la animacion "jump" de esta misma entrada. Si subes una
                         -- animacion propia de salto-corriendo, añade aqui la clave:
                         -- sprintJump = { ID }, (el rig la toma solo, sin tocar mas nada).
+                },
+
+                -- [THE KIT · S74] Animaciones del rig de The Kit (port PursuitCore). El cuerpo
+                -- visible las reproduce TheKitAnimator (StarterGui > client). Las ids de abajo
+                -- son las del JUEGO DE ORIGEN (cajones "Animate" del rig): en ESTE juego no
+                -- cargan si el asset es privado -> re-sube las animaciones en tu cuenta y pon
+                -- aqui las ids nuevas (igual que hiciste con Dante). Mientras tanto el cuerpo usa
+                -- la animacion hermana y la consola dice cual falta (nunca pose T).
+                thekit = {
+                        idle = { 75493348165314 },
+                        walk = { 95513773004112 },
+                        run = { 137477861538137 },
+                        jump = { 112522355894937 },
+                        fall = { 104052851790726 },
+                        land = { 0 }, -- generico del juego (el rig no trae land)
+                        grabbed = { 104708347226899 }, -- generico del juego
+                        downed = { 103616339976030, 113559099172074 }, -- downed + crawl (cajones "downed" y "crawl" del rig)
+                        dead = { 109515885039822 }, -- cajon "die" del rig
+                        stunned = { 75493348165314 }, -- el original no trae aturdido: usa la de parada
+                        hallucinating = { 75783412643676 }, -- generico del juego
+                        -- HABILIDADES / PASIVAS (las reproduce TheKitAnimator):
+                        shoot = { 0 }, -- animacion "Shoot" de la Pistola (Animation hija del modulo Pistol del juego original; no viene en el dump: publicala y pon la id). 0 = sin publicar: dispara igual, sin animacion propia
+                        doubleJump = { 82146641661761 } -- pasiva Legendary Cape: Animation hija de KitPassivesClient (el doble salto)
                 }
         },
 
@@ -1665,6 +1710,24 @@ do
                 end
         end
         print("[DANTE] animaciones de habilidades (S54): " .. table.concat(pending, ", ") .. " — publica las de RBX_ANIMSAVES.dante y pon sus ids en animations.dante.")
+
+        -- [THE KIT · S74] mismo chequeo para The Kit
+        local theKitOk = survivorsList and table.find(survivorsList, "thekit") ~= nil
+        print("[THE KIT] dataStorage activo - thekit en seleccion: " .. (theKitOk and "SI" or "NO (ARCHIVO VIEJO - volver a pegar)"))
+        if not theKitOk then
+                warn("[THE KIT] ESTE dataStorage es una version ANTIGUA: falta 'thekit' en characters.survivors. Vuelve a pegar la version S74 de StarterGui/client/dataStorage.luau en Studio.")
+        end
+        local animsKit = dataTable.animations and dataTable.animations.thekit
+        local pendingKit = {}
+        for _, key in ipairs({ "shoot", "doubleJump" }) do
+                local arr = animsKit and animsKit[key]
+                if type(arr) == "table" and tonumber(arr[1]) and arr[1] > 0 then
+                        table.insert(pendingKit, key .. "=ok")
+                else
+                        table.insert(pendingKit, key .. "=SIN PUBLICAR")
+                end
+        end
+        print("[THE KIT] animaciones de habilidades (S74): " .. table.concat(pendingKit, ", ") .. " — publica 'Shoot' (Pistola) y pon su id en animations.thekit.")
 end
 
 return dataStorage

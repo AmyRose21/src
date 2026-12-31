@@ -2173,3 +2173,55 @@
   conflicted files take the stash version (`git checkout --theirs`), and the untracked files
   of the stash come back from `stash@{0}^3:<path>` (the pop does NOT restore them once the
   commit has a file with that name). Verify with `git status` = exactly this session's files.
+
+## SESSION 74 — S74 (2027-01-01): The Kit (PursuitCore) on Dante's architecture · anti-R15 bypass for a non-R15 rig · harness gaps
+- **A name-based bypass breaks the moment a second rig reuses the names.** The anti-R15 patch
+  (`Server/global/RigConverter.server.luau`, `stabilizeRigPhysics`) deletes parts called HumanoidRootPart / Head / LeftHand /
+  RightHand / LeftFoot / RightFoot. The Kit's custom rig is not R15 but uses exactly those names on
+  its own parts, so "the Kit is not R15" did NOT mean "no bypass needed": without it the converter
+  would have deleted its limbs. Lesson: a protection keyed on names must become a protection keyed on
+  identity (`part:IsDescendantOf(proxyRig)`) as soon as a second model appears; keep a regression
+  check that a plain R15 avatar is still destroyed.
+- **With the source available, the dictionary comes before the code.** The PursuitCore dump let every
+  constant (0.2 s, 300 / 150, radius 5, 1.1 / 20 / 3, stun 2 s, knockback 25, flash 0.175) be copied
+  instead of guessed, and let the omissions be explicit (auto-aim, points, XP: no TD equivalent).
+  Writing the table "original thing -> TD thing" at the top of the module is what makes the port
+  reviewable by the owner.
+- **Mechanical port of a proven sibling beats a hand-written twin.** The Kit's animator was
+  generated from Dante's by asserted substitutions (`gen_thekit_animator.py`): every "expected 1,
+  found N" assertion was a real difference to decide on. When a later fix was needed (declare
+  `ready = false` in the session table) it went into the GENERATOR; re-running it and diffing showed
+  exactly the one intended line. Rule: edit the generator, never the output.
+- **Two real bugs only the behaviour bench could see.** (1) `lastShotAt = 0` as "never fired" is a
+  date in the past when the clock starts at 0, so the first shot of a session was rate-limited away:
+  "never" is `-math.huge`. (2) The death watcher read `health` inside `ChildAdded` of the display
+  folder, but morphs parents the folder BEFORE creating `health`: a `ChildAdded` callback sees a
+  half-built object, so wait for the child (`WaitForChild("health", 30)`).
+- **The mock had four gaps that looked like production bugs.** (a) `playTrack` was defined but never
+  bound, so `AnimationTrack:Play` fell into `Tween:Play` ("Tween not bound"): bind every class
+  method explicitly and dispatch by class. (b) `SCH.flush` stops when no thread is waiting, so pure
+  event-driven code (a `RunService.Heartbeat` animator) never received a frame and "the state never
+  changes" was the scheduler, not the script: add an explicit frame pump (`H.pump`) for those tests.
+  (c) Asset ids parsed from `rbxassetid://...` are STRINGS; registering the fake assets under number
+  keys made every animation "unpublished" (Length 0). (d) The animator follows
+  `Humanoid.MoveDirection`, not the root's velocity: a test that only moves the root proves nothing.
+  Lesson for every red check: before touching production code, print the animator's own output and
+  the tracks it loaded -- three of these four were visible in one debug line.
+- **TD facts confirmed from the sources this session.** A ready cooldown has NO instance
+  (`cooldowns` destroys the NumberValue at 0), unlike PursuitCore's persistent values: "set every
+  cooldown to 0.5" needs `setCooldown` for the running ones and `createCooldown` for the ready ones
+  by name. `stunning.ApplyStun(target, duration, source, {vector, duration, power?}, damageKey)`
+  with `DAMAGE_VALUES[key] = 0` stuns without damage; the knockback is a `VectorVelocity` with
+  `MaxAxesForce = power or (30000, 0, 30000)`. The TD jump cooldown disables the proxy's `Jumping`
+  state, so a double jump is a velocity write, not `ChangeState`. `OnClientEvent` passes no player.
+  Server selection errors are a `StringValue "selectionError"` on the character, translated by
+  `DanteInstallCheck`: new codes need their help text there or the owner reads "unknown code".
+- **`luau-analyze` from the CLI has no `--defs`.** The usable recipe (`scripts/analyze.py`): analyse a
+  temp copy with a generated prelude `local NAME: any = (nil :: any)` / `type NAME = any` for the
+  Roblox globals and types the file uses, keep the file's `--!` directives first, drop the lints the
+  prelude provokes, and remember the diagnostics go to stderr (a first version read stdout only and
+  reported a false "0 findings").
+- **Scope discipline with a sibling that already works.** Every shared file now reads
+  `proxyRig = danteRig or theKitRig`; the bench keeps Dante's checks green next to The Kit's, and
+  the regeneration diff of the animator was one line. When the pattern is "the same treatment",
+  the deliverable is the delta plus proof that the sibling did not move.

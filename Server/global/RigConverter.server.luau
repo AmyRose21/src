@@ -54,9 +54,17 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 	-- y se conserva el HipHeight que calculo morphs (pies de Dante al piso;
 	-- el else por defecto pondria 1.75 y lo flotaria/hundiria).
 	local danteRig = character:FindFirstChild("DanteRig")
-	local isDanteChar = danteRig ~= nil
+	-- [THE KIT · S74] mismo bypass para el rig de The Kit (hijo "TheKitRig", tag
+	-- "thekit", atributo TheKitRigAttached). Su rig NO es R15 pero sus partes se
+	-- llaman LeftHand / RightHand / LeftFoot / RightFoot / Head: sin esta
+	-- exclusion el parche las reduciria a 0.1 y las meteria en RigBuffer.
+	local theKitRig = character:FindFirstChild("TheKitRig")
+	local proxyRig = danteRig or theKitRig
+	local isDanteChar = proxyRig ~= nil
 		or character:HasTag("dante")
+		or character:HasTag("thekit")
 		or character:GetAttribute("DanteRigAttached") == true
+		or character:GetAttribute("TheKitRigAttached") == true
 
 	humanoid.AutomaticScalingEnabled = false
 	humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
@@ -102,7 +110,7 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 		local part = character:FindFirstChild(partName, true)
 		if part and part:IsA("BasePart") then
 			-- [DANTE] parte del rig protegido: no se toca NUNCA
-			if danteRig and part:IsDescendantOf(danteRig) then
+			if proxyRig and part:IsDescendantOf(proxyRig) then
 				continue
 			end
 			if part.Name == "HumanoidRootPart" then
@@ -160,7 +168,7 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 			local part = character:FindFirstChild(partName, true) or (trash and trash:FindFirstChild(partName, true))
 			if part and part:IsA("BasePart") then
 				-- [DANTE] el cuerpo visible de Dante nunca se vuelve invisible
-				if danteRig and part:IsDescendantOf(danteRig) then
+				if proxyRig and part:IsDescendantOf(proxyRig) then
 					continue
 				end
 				if part.Transparency ~= 1 then
@@ -186,7 +194,7 @@ local function stabilizeRigPhysics(character: Model, player: Player?)
 	end)
 
 	if isDanteChar then
-		print("[RigStabilizer]: Fix aplicado a " .. character.Name .. " (Movimiento libre restaurado) + BYPASS ANTI-R15 ACTIVO: rig DanteRig protegido, HipHeight conservado).")
+		print("[RigStabilizer]: Fix aplicado a " .. character.Name .. " (Movimiento libre restaurado) + BYPASS ANTI-R15 ACTIVO: rig " .. (proxyRig and proxyRig.Name or "PursuitCore") .. " protegido, HipHeight conservado).")
 	else
 		print("[RigStabilizer]: Fix aplicado a " .. character.Name .. " (Movimiento libre restaurado).")
 	end

@@ -248,6 +248,7 @@ end
 -- STILL_CAMERA_TAGS, o marca el atributo PCStillCamera=true en su morph.
 local STILL_CAMERA_TAGS = {
 	dante = true, -- [PURSUITCORE] Dante: camara quieta (no sigue la cabeza)
+	thekit = true, -- [PURSUITCORE · S74] The Kit: mismo rig-proxy, camara quieta desde la raiz
 }
 
 local function isStillCameraCharacter(char: Model): boolean

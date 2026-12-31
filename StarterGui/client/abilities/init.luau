@@ -88,7 +88,9 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 			-- He only has leg1/leg2 (S42 compatibility). Every other character keeps its
 			-- original waits untouched.
 			local bodyParts
-			if characterClass == "dante" or collectionService:HasTag(character, "dante") or character:FindFirstChild("DanteRig") ~= nil then
+			-- [THE KIT · S74] same class of proxy rig (TheKitRig): same branch, no dummy folders either.
+			if characterClass == "dante" or collectionService:HasTag(character, "dante") or character:FindFirstChild("DanteRig") ~= nil
+				or characterClass == "thekit" or collectionService:HasTag(character, "thekit") or character:FindFirstChild("TheKitRig") ~= nil then
 				bodyParts = {
 					arm1 = nil,
 					arm2 = nil,
@@ -643,7 +645,10 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				thiefGrandSlamCooldown = "grandSlam",
 				-- [DANTE]
 				danteQuickSwingCooldown = "quickSwing",
-				danteWingbeatCooldown = "wingbeat"
+				danteWingbeatCooldown = "wingbeat",
+				-- [THE KIT · S74]
+				thekitPistolCooldown = "pistol",
+				thekitChargeUpCooldown = "chargeUp"
 			}
 			local playerDisplayFolder = displayPlayers:WaitForChild(localPlayer.Name)
 			local cooldownsFolder = playerDisplayFolder:WaitForChild("cooldowns")
@@ -853,6 +858,12 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				-- customisation system (key L) fills them on top without further changes.
 				abilities.setupAbilitySlot("dante", "Slot1", "quickSwing", "E", "ButtonX", "danteQuickSwing")
 				abilities.setupAbilitySlot("dante", "Slot2", "wingbeat", "Q", "ButtonB", "danteWingbeat")
+
+			elseif characterClass == "thekit" then
+				-- [THE KIT · S74] keys of the original (F = Pistol, held; Q = Charge Up). Native slots: the
+				-- customisation system (key L) fills them on top without further changes.
+				abilities.setupAbilitySlot("thekit", "Slot1", "pistol", "F", "ButtonR2", "thekitPistol")
+				abilities.setupAbilitySlot("thekit", "Slot2", "chargeUp", "Q", "ButtonB", "thekitChargeUp")
 
 			elseif characterClass == "blaze" then
 				abilities.setupAbilitySlot("blaze", "Slot1", "fireTornado", "F", "ButtonR2", "blazeFireTornado")

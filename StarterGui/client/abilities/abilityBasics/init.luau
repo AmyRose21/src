@@ -71,6 +71,15 @@ return {
 			require(script.dante).setDanteVariables(abilitiesGui, displayPlayers, character, stats, humanoid, humanoidRootPart, abilitiesRemote, dataStorage, danteShortcuts, script.dante, collectionService)
 			return
 		end
+		-- [THE KIT · S74] the same class of PursuitCore proxy rig (no TD dummy folders): own
+		-- branch with the same setShortcuts call and his own abilityBasics/thekit module.
+		if characterClass == "thekit" then
+			local theKitShortcuts = require(frameworkScript.shortcuts)
+			theKitShortcuts.setShortcuts(currentCamera, stats, character, humanoid, humanoidRootPart, nil, debris, tweenService, userInputService, collectionService, runService, contextActionService, hud, dataStorage, hitRegRemote, abilityCooldownsRemote, abilitiesRemote)
+			-- pos.10 = script.thekit (the module resolves its children from its own `script`, FIX 1 of S54)
+			require(script.thekit).setTheKitVariables(abilitiesGui, displayPlayers, character, stats, humanoid, humanoidRootPart, abilitiesRemote, dataStorage, theKitShortcuts, script.thekit, collectionService)
+			return
+		end
 
 		-- the real torso part, used to attach effects
 		local torso = bodyParts.torso:WaitForChild("torso")

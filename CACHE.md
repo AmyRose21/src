@@ -3,7 +3,12 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-31 (Session 73 — S73: Dante's wingbeat afterimages made lighter (body only, 5 alive,
+> Last updated: 2027-01-01 (Session 74 — S74: THE KIT, the second PursuitCore character, built on Dante's
+> proxy-rig architecture: his own non-R15 rig welded to the invisible avatar with the anti-R15 bypass extended
+> to it; Pistol [F, held] (0.2 s per shot, hits delay every EXE cooldown to 0.5 s) and Charge Up [Q] (charge
+> 1 s, Q cancels, the next shot stuns 2 s with knockback 25); passives: double jump, death screen; Fragile
+> (health 15, no revives). 14 modified + 6 new files, 156-check bench. See §44.
+> Previous (Session 73 — S73: Dante's wingbeat afterimages made lighter (body only, 5 alive,
 > fade at 16 Hz); the two Dante debug monitors switched off with `DEBUG_ACTIVO = false` (files kept);
 > Dante's blows play `hit` + `stun`; the weapon's Blade glows (light + beam + Neon) during the Quick
 > Swing; the health-bar portrait lowered onto the bar; Cream's new per-client effect `Cream Speed boost`
@@ -5193,3 +5198,187 @@ scenarios are regression tests (old = HEAD passes too); their red-on-old proof s
 - Whole-repo compile: the same 2 pre-existing failures. Analyzer: only Roblox-defs artifacts.
 - Mock additions: `PointLight`, `Beam`, `WeldConstraint.Part0/Part1`, `Destroy()` sets Parent
   nil, `Clone()` re-points `PrimaryPart` to the copied part (all Roblox semantics).
+
+
+## 44. SESSION 74 (2027-01-01) — S74: THE KIT (PURSUITCORE USER-CLASS) — PISTOL [F] · CHARGE UP [Q] · PASSIVES · ANTI-R15 BYPASS
+
+### 44.1 Owner request (one message, with `nucleo.rar` = PursuitCore source dump + a Studio model dump of `Workspace.characters.thekit`)
+"Dante is ready, time for The Kit. The Kit is a character from the same place as Dante; this time we
+have all the information. Build it taking Dante as the base, but note that this one is NOT literally an
+R15 — the anti-R15 [bypass] must still be applied — it is a custom-size rig. Its abilities, functions,
+everything is in the data." Golden rules restated: fetch every query; zip = ONLY modified/created files
++ CACHE.md + LEARNING.md; registry and learning always in English; verify 100%.
+
+### 44.2 Base
+HEAD `b271b39` (2026-12-31, "okis"). That commit ALREADY contains the owner's own copies of the rig's
+internal scripts under `Workspace/characters/thekit/` (`Animate.client.luau`, `KitPassivesClient/
+init.client.luau`, `KitPassivesServer.server.luau`, `init.meta.json`). The port keeps them as the ID
+drawers (and as the death-GUI template) but switches them OFF in game: everything the rig does in the
+TD is driven from outside (the same rule as Dante). PursuitCore facts were read from the dump at
+`StarterGui/CharacterMovesets/Users/The Kit/{Pistol,Charge Up}/init.luau` and
+`GameModules/CharacterDescriptions.luau` (not part of the repo; nothing of it is shipped).
+
+### 44.3 What The Kit is (source facts, verified in the dump and the model dump)
+- PursuitCore **User-class survivor**, same family as Dante. Ficha: WalkSpeed 30, JumpPower 60,
+  Health 15 (Fragile in TD terms: never revive-eligible).
+- Rig (NOT R15): `HumanoidRootPart` Size (1.1114, 1.162, 1.0954), Humanoid `HipHeight = 1`
+  (feet offset 1.581), `Torso` + Motor6Ds named Root / Head / LeftHand / RightHand / LeftFoot /
+  RightFoot / Cape / Weapon. `Hurtbox` = MeshPart 3x6x3 welded to the root (collision group
+  "Hurtbox" in the source; renamed `collision` by the morph like every PursuitCore rig).
+  `Weapon.ChargeShot` = 1.5^3 yellow Neon with a Sphere `SpecialMesh` at scale 0 (the charge ball).
+  Sounds in the root: Fire, Die, ChargeLoop, Charge, DoubleJump, BigFire, Jump.
+- **Pistol [F, held]**: one bullet every 0.2 s in the look direction (`LookVector * 50`), FastCast
+  speed 300. A hit on a Terminator sets ALL of its cooldowns to 0.5 s (those <= 0.5 including the
+  ready ones = 0) + white Highlight 0.175 s. Releasing F puts the Pistol cd at 0.2. No firing while
+  charging.
+- **Charge Up [Q]**: with the cd ready -> cd 1.1 (Pistol blocked 1.1), Shoot animation at speed 0
+  (first frame), ChargeShot ball grows 0 -> 1 over 1 s, sound Charge then ChargeLoop at 0.9 s,
+  `Charged` at 1.0 s. Q while charged = cancel (cd 3). The next pistol shot is the charged one
+  (BigFire sound, speed 150): stuns 2 s with knockback 25 from the pellet position (unless the victim
+  has i-frames) and sets the Charge Up cd to 20. Death releases the charge.
+- **Passives** (the owner's `KitPassivesClient`): double jump (second `JumpRequest` in the air:
+  animation + `Jumping` state), death screen (clone `KitPassivesClient.KitDeath` to PlayerGui, sound
+  after 0.25 s, texts T1/T2/T3 fade at 5 s over 4 s), low-health GUI effects disabled, custom rotation.
+- Animation ids (rig drawers): idle 75493348165314, walk 95513773004112, run 137477861538137,
+  jump 112522355894937, fall 104052851790726, die 109515885039822, downed 103616339976030,
+  crawl 113559099172074, doubleJump 82146641661761 (KitPassivesClient.Animation). The Shoot
+  animation id is NOT in the dump: `animations.thekit.shoot` ships as `{ 0 }` (unpublished).
+
+### 44.4 Architecture — the Dante pattern applied to a non-R15 rig
+Same "proxy-welded rig" as Dante (§41-§43): the player's invisible avatar is the physics proxy; the
+rig is cloned as child `TheKitRig`, welded root to root (`NativeRigWeld`); the rig Humanoid is a
+puppet (`Physics` state, support/jump states disabled on server AND client); all rig parts
+non-collidable and in the ghost group `DanteBodyGhost`; the proxy root is shortened to the rig root
+height so the proxy's HipHeight math equals the rig's; compat legs `leg1`/`leg2`; `Hurtbox` ->
+`collision`. Everything that is Dante-specific in the shared code now reads "Dante OR The Kit"
+(`proxyRig`), nothing of Dante changed behaviour (regression checks in the bench).
+- **Anti-R15 bypass for a rig that is not R15 but uses R15 names**: `Server/global/
+  RigConverter.server.luau` `stabilizeRigPhysics` destroys parts BY NAME (`HumanoidRootPart`, `Head`,
+  `LeftHand`, `RightHand`, `LeftFoot`, `RightFoot`...). The Kit's custom rig uses exactly those names
+  on its own parts, so without the bypass every one of them would be deleted. Fix: `isDanteChar` is
+  also true for the tag `thekit` / attribute `TheKitRigAttached` / child `TheKitRig`, both destroy
+  loops and the Heartbeat transparency enforcer skip `part:IsDescendantOf(proxyRig)`.
+- The TD **jump cooldown** disables the proxy's `Jumping` state after the first jump, so the double
+  jump cannot use `ChangeState(Jumping)`: `TheKitPassives` sets `hrp.AssemblyLinearVelocity.Y =
+  JumpPower` (the S44 rescue technique) and asks the server for the sound (`thekitJumpSound`).
+- Animator: `TheKitAnimator.client.luau` = mechanical port of `DanteAnimator` (generated by
+  `scripts/gen_thekit_animator.py`, asserted substitutions; re-running it rewrites the file — edit the
+  generator, not the output). New for The Kit: `ABILITY_POSE_FREEZE` (the charge pose = Shoot
+  animation at speed 0, re-frozen each time it is re-launched), `OWN_TRACK_STATES` (the charge pose
+  has its OWN track instance because it shares the id with `shoot`), `ABILITY_DATA_KEYS`
+  (`shootCharge` reads the id of `shoot`), drawer source `KitPassivesClient.Animation` ->
+  `doubleJump`.
+
+### 44.5 Files — 14 modified + 6 new (all in the S74 zip with CACHE.md, LEARNING.md and the guide)
+| # | File | Change |
+|---|------|--------|
+| 1 | `Server/game/morphs.server.luau` | `"thekit"` in `characterNames`; `createDisplayFolder`: health 15; `THEKIT_*` constants, `resolveTheKitRig()` (case/space-insensitive, accepts a StarterCharacter container or the model itself), `restoreTheKitProxyRoot`, `attachTheKitRig(player, character, humanoid, hrp, rigClone) -> density?` (steps [0]-[9] ported from Dante: stats walk16/run30/jump60 -> tags + attribute; rig scripts off; parts ghost; rig Humanoid puppet; parent `TheKitRig`; root CFrame; `NativeRigWeld`; `Hurtbox` -> `collision`; ghost group; root shortening + `TheKitBaselineHip`/`TheKitFeetOffset`/`TheKitRigHipSpec`; compat legs; proxy unlocked). Handler: rig clone + proxy density locals, `restoreTheKitProxyRoot` for other morphs, `reportSelectionError(..., "thekit-rig-missing")`, `hidePlayerParts(currentCharacter, danteRigClone or theKitRigClone)`, friction loop over `proxyRig`. |
+| 2 | `Server/global/RigConverter.server.luau` | `proxyRig = danteRig or theKitRig`; `isDanteChar` also for tag `thekit` / `TheKitRigAttached`; destroy loops + transparency enforcer skip the proxy rig. |
+| 3 | `Server/game/abilities/init.luau` | `pcall` require of `script.thekit`; handlers `thekitFire(player, direction)`, `thekitChargeUp(player)`, `thekitJumpSound(player, kind)`. |
+| 4 | `Server/game/abilities/thekit.luau` (NEW) | Server module: `fire`, `chargeUp`, `jumpSound`, projectile simulation, hit effects, death release, boot print. |
+| 5 | `Server/game/revives.luau` | `isEligibleForRevive`: tag `thekit` -> false (Fragile: downed.server sends The Kit straight to death). |
+| 6 | `Server/game/rounds.luau`, `Server/game/actions.server.luau` | `"thekit"` in the tag-cleanup `characterNames`. |
+| 7 | `StarterGui/client/dataStorage.luau` | names + survivors, stats `{ -0.2, 16, 6, 30 }`, icon tables, `abilityIcons.thekitPistol = 103358458453990`, `thekitChargeUp = 140710221632095`, `animations.thekit` (shoot = 0, doubleJump), boot report of pending keys. |
+| 8 | `StarterGui/client/abilities/init.luau` | proxy-rig branch also for `thekit` (no arm1/arm2 waits); `COOLDOWN_TO_ABILITY`; slots `pistol` (F / ButtonR2) and `chargeUp` (Q / ButtonB). |
+| 9 | `StarterGui/client/abilities/abilityBasics/init.luau` | router branch `thekit` -> `require(script.thekit).setTheKitVariables(...)` (11 arguments, same contract as Dante). |
+| 10 | `StarterGui/client/abilities/abilityBasics/thekit/{init,pistol,chargeUp}.luau` (NEW) | Client modules: buttons, cooldown pairs, `shared.charging/charged`, server echo listener, hold-to-fire loop (0.2 s), charge press/cancel, optimistic pose. |
+| 11 | `StarterGui/client/TheKitAnimator.client.luau` (NEW) | External animator (generated from Dante's). |
+| 12 | `StarterGui/client/TheKitPassives.client.luau` (NEW) | Double jump, death screen, client-side rig Humanoid neutraliser, fallback collision sweep. |
+| 13 | `StarterGui/client/healthbars/shortcuts.luau` | `characterInfo.thekit = { "thekitPistol", "thekitChargeUp", nil, UDim2.new(-0.03,0,0,0) }`. |
+| 14 | `StarterGui/client/CharacterLoadoutGUI.client.luau` | `ALLOWED_SKILLS_PER_CHARACTER.thekit = {"punch","block","speedBoost"}` (assumption), `NATIVE_SKILLS_MAP`, `CHARACTER_SLOTS_CONFIG` ("Pistola [F]", "Cargar Disparo [Q]"). |
+| 15 | `StarterGui/client/selection/init.luau` | height `thekit = 4.4`. |
+| 16 | `Client/Camara de OM.client.luau` | `STILL_CAMERA_TAGS.thekit = true` (still camera from the root, like Dante). |
+| 17 | `StarterGui/client/DanteInstallCheck.client.luau` | Help texts for the server codes `thekit-rig-missing` / `thekit-rig-broken`; the console line now reads "Dante / The Kit". |
+
+### 44.6 Server ability module (`Server/game/abilities/thekit.luau`)
+- Constants (edit here): charge cd 1.1 at start / 20 after the charged shot / 3 on cancel; pistol
+  0.2 release; `CHARGE_TIME` 1.0; `FIRE_INTERVAL` 0.2 (server rate limit `FIRE_MIN_GAP` 0.17);
+  speed 300 / 150 charged; hit radius 5; max range 400; 30 Hz simulation with 4 sub-steps per step;
+  stun 2 s; knockback 25 for 1 s (`power` (150000, 0, 150000)); EXE cooldown delay 0.5; flash 0.175.
+- `DAMAGE_VALUES.TheKitStun = 0` (the charged shot stuns without damage). `delayExeCooldowns(victim)`:
+  running cooldowns with <= 0.5 s left are set to 0.5 (`cooldowns.setCooldown`), ready abilities get
+  a new 0.5 s cooldown by name (`cooldowns.createCooldown`) — in the TD a ready cooldown has NO
+  instance, unlike PursuitCore's persistent NumberValues.
+- Projectile: server simulation of the FastCast (world raycast excluding characters/decoys; victims =
+  parts `collision` / `blockHitbox` of exe/decoy models within radius 5 of the pellet each step);
+  a small anchored Neon ball is the cosmetic bullet; it stops at the first hit or wall.
+- Death watcher on `ReplicatedStorage.displayPlayers.<player>.health` (`WaitForChild("health", 30)`
+  because morphs parents the folder before creating `health`): 0 -> release the charge + Die sound.
+- Message schema (remote `abilities`): client -> server `thekitFire(direction)`,
+  `thekitChargeUp()`, `thekitJumpSound("Jump"|"DoubleJump")`; server -> owner
+  `thekitChargeState("charging"|"charged"|"none")`.
+- Console: `[THEKIT-ABILITIES-SV] S74 ...` (boot), `[MORPHS][THE KIT] [S74] ...` (attach).
+
+### 44.7 Client
+- `abilityBasics/thekit/init.luau` `setTheKitVariables(abilitiesGui, displayPlayers, character, stats,
+  humanoid, humanoidRootPart, abilitiesRemote, dataStorage, shortcuts, script.thekit, collectionService)`:
+  buttons `pistol` / `chargeUp`, cooldown pairs `thekitPistolCooldown` / `thekitChargeUpCooldown`,
+  `shared = { charging, charged }`, listener of `thekitChargeState` -> `chargeUp.onChargeState`, then
+  `shortcuts.setAbilityCooldowns(...)` (framework cancels on downed / dead / stunned / grabbed).
+- `pistol.luau`: Begin starts the loop, End/Cancel stops; a shot is skipped while `shared.charging`
+  or the pistol cooldown exists; each shot sets `rig.TheKitAnimOverlay = "shoot"` and sends
+  `thekitFire(LookVector * 50)`. `cancelPistol()` for the framework.
+- `chargeUp.luau`: Begin only; local cooldown guard + optimistic pose (`TheKitAnimOverride =
+  "shootCharge"`) until the server echo arrives; `onChargeState` sets `shared`, the pose and the icon.
+- `TheKitPassives.client.luau`: binds the rig (tag `thekit` + CharacterAdded + polling up to 45 s),
+  neutralises the rig Humanoid on the client too, double jump (`AssemblyLinearVelocity.Y = JumpPower`,
+  overlay `doubleJump`, sound via server), death screen (`KitDeath` clone, sound after 0.25 s, fade
+  at 5 s over 4 s, re-armed when health > 0).
+- Animator attributes on the rig: `TheKitAnimState` (what plays, debug), `TheKitAnimOverlay`
+  (one-shot: `shoot`, `doubleJump`), `TheKitAnimOverride` (sustained: `shootCharge`),
+  `TheKitAnimateBuild = "S74-ext"`. Tag `TheKitAnimCarga` = alternative trigger of the charge pose.
+
+### 44.8 Studio TODOs for the owner (things the zip cannot do)
+1. Rig model in `Workspace > characters > thekit` (the repo already has its scripts there; morphs
+   moves `Workspace.characters` to ServerStorage when the game starts). Accepted shapes: the model
+   itself with a Humanoid, or a container `thekit` / `The Kit` with a child `StarterCharacter` that
+   is the rig. Its `Hurtbox` must keep that name (it becomes `collision`), its root must be
+   `HumanoidRootPart`. If it is missing, choosing The Kit does nothing and the console shows
+   `thekit-rig-missing` (the install check prints the help text).
+2. OPTIONAL preview: `ReplicatedStorage > dummies > selection > thekit dummy` (the carousel shows it;
+   without it the selection screen just skips The Kit's preview with a warning, and the external
+   animator animates a Workspace model named `thekit dummy` with the idle only).
+3. Animations: every id in `dataStorage.animations.thekit` is PursuitCore's. If they do not load in
+   your game (private assets), re-upload and replace the ids. `shoot` is unpublished (`{ 0 }`):
+   until an id is set, shots fire without the arm animation and the charge shows no pose (the bench
+   proves nothing errors: group H). Set it to The Kit's Shoot animation id.
+4. Sounds in the rig root (Fire, BigFire, Charge, ChargeLoop, Die, Jump, DoubleJump) and the ability
+   icons: if they are private to PursuitCore, replace them in the rig / `dataStorage.abilityIcons`.
+5. `KitDeath` must stay inside `KitPassivesClient` (the death screen is cloned from there).
+
+### 44.9 Assumptions (stated, easy to change)
+- Health 15 -> Fragile (no revives) — from the rig's Humanoid in the dump; `morphs` sets it and
+  `revives` enforces it.
+- `ALLOWED_SKILLS_PER_CHARACTER.thekit = { punch, block, speedBoost }` = Dante's set (no data).
+- Stats entry `{ -0.2, 16, 6, 30 }` = offset, walk speed, jump, run speed (the rig's WalkSpeed 30 is
+  the run speed; the walk speed is the TD default 16 like every character).
+- The last-man-standing music falls back to Amy's (`MUSIC_CONFIG[base] or MUSIC_CONFIG["amy"]` in
+  `Server/modules/AmyMusicManager.luau`): no music id for The Kit in the dump. To give it one, add
+  a `["thekit"]` entry there (Dante has his own at line 37).
+- Portrait tables (health bar, game over, player list) copy Dante's square-portrait values.
+- Omitted on purpose (no TD equivalent): auto-aim (`AbilityCancelFlag`), points every 5 shots,
+  XP awards, the zombie's `HitEvent`.
+
+### 44.10 Verification (rule 6)
+- `luau-compile` (Luau 0.680) on the 20 touched files: all compile. `luau-analyze` on the 6 new files
+  with the Roblox globals declared (`scripts/analyze.py`): 0 findings (the 4 `session.ready` notes
+  inherited from Dante's animator were fixed by declaring `ready = false` in the session table).
+- Behaviour bench `scripts/tests/thekit_s74.luau` on the REAL sources with the instance/scheduler
+  mock: **156 checks, 0 failed** — A morphs attach (real slices), B RigConverter bypass (The Kit
+  protected, Dante regression, plain R15 still destroyed), C revives Fragile, D server module with the
+  REAL cooldowns module, E client ability modules, F passives, G animator (idle/walk/run, shoot
+  overlay, charge pose own frozen track, release, double jump, death preempt), H animator with the
+  shoot id unpublished (the repo's shipped default).
+- Real bugs caught by the bench and fixed: the first shot of a session was rejected by the rate
+  limiter (`lastShotAt = 0` -> `-math.huge`); the death watcher looked for `health` before morphs
+  created it (`WaitForChild`).
+- Not verifiable here: Studio visuals (portrait fit, selection dummy framing), private assets,
+  the real feel of the knockback. The owner's playtest is the final check.
+
+### 44.11 Line index (S74 markers)
+morphs 97 / 180 / 428-430 (constants) / 438 `resolveTheKitRig` / 461 `restoreTheKitProxyRoot` / 476
+`attachTheKitRig` / 907-914 handler / 1342 attach call / 1755-1757 proxy rig ref · RigConverter
+57-67 · abilities/init 43 + 610-618 · revives 89 · rounds 72 · actions 41 · dataStorage 30, 39, 100,
+299, 356, 410, 467, 932-935, 1500, 1715-1730 · abilities/init (client) 91-93, 650-651, 862-866 ·
+abilityBasics/init 75-80 · healthbars/shortcuts 131-132 · CharacterLoadoutGUI 393, 421, 569 ·
+selection/init 193 · Camara de OM 251 · DanteInstallCheck 169-172, 178.

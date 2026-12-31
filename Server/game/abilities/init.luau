@@ -37,6 +37,11 @@ local vanillaModule = require(script:WaitForChild("vanilla"))
 local danteOk, danteModule = pcall(function()
 	return require(script:FindFirstChild("dante"))
 end)
+-- [THE KIT · S74] PursuitCore port (mismo pcall: un fallo en el modulo nuevo
+-- no puede tumbar el dispatcher de TODAS las habilidades)
+local theKitOk, theKitModule = pcall(function()
+	return require(script:FindFirstChild("thekit"))
+end)
 
 -- Variables
 local abilitiesRemote = remotes:WaitForChild("abilities")
@@ -600,6 +605,18 @@ playSpringSound = function(player, springPad, _)
 	end,
 	danteWingbeatLand = function(player, _, _)
 		if danteOk and danteModule then danteModule.wingbeatLand(player) end
+	end,
+
+	-- The Kit (PursuitCore port · S74 · Server/game/abilities/thekit.luau)
+	-- (el proyectil lo simula el servidor como el FastCast del original)
+	thekitFire = function(player, direction, _)
+		if theKitOk and theKitModule then theKitModule.fire(player, direction) end
+	end,
+	thekitChargeUp = function(player, _, _)
+		if theKitOk and theKitModule then theKitModule.chargeUp(player) end
+	end,
+	thekitJumpSound = function(player, kind, _)
+		if theKitOk and theKitModule then theKitModule.jumpSound(player, kind) end
 	end,
 }
 

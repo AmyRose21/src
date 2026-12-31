@@ -68,7 +68,8 @@ local CHARACTER_NAMES = {
         "sonicexe", "kolossos", "tailsdoll", "tails", "knuckles", "eggman",
         "amy", "cream", "sally", "shadow", "rouge", "metalsonic",
         "silver", "blaze", "sallytrue", "amylegacy", "amyrosefrontier", "amyspectr" , "sallyspect", "lilac", -- [FIX] se quito el amylegacy duplicado
-        "dante" -- [DANTE PARTE 1] limpieza de tags del rig nativo
+        "dante", -- [DANTE PARTE 1] limpieza de tags del rig nativo
+        "thekit" -- [THE KIT · S74] limpieza de tags
 }
 
 -- // TABLAS DE CONTROL //

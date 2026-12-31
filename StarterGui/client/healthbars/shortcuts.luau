@@ -126,6 +126,11 @@ function shortcuts.setShortcuts(character, gamemode, playersService, displayStat
 				dante = {
 					"danteQuickSwing", "danteWingbeat",
 					nil, UDim2.new(-0.03, 0, 0, 0)
+				},
+				-- [THE KIT · S74] iconos de cooldown de sus 2 habilidades en la barra de vida
+				thekit = {
+					"thekitPistol", "thekitChargeUp",
+					nil, UDim2.new(-0.03, 0, 0, 0)
 				}
 			},
 

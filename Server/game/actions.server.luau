@@ -37,7 +37,8 @@ local characterNames = {
         "sonicexe", "kolossos", "tailsdoll", "tails", "knuckles", "eggman",
         "amy", "cream", "sally", "shadow", "rouge", "metalsonic", "silver",
         "blaze", "sallytrue", "sonic", "amylegacy", "amyspectr", "lilac",
-        "dante" -- [DANTE PARTE 1] limpieza de tags
+        "dante", -- [DANTE PARTE 1] limpieza de tags
+        "thekit" -- [THE KIT · S74] limpieza de tags
 }
 
 -- // FUNCIONES INTERNAS //

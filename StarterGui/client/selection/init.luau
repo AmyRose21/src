@@ -189,7 +189,8 @@ selection.setSelectionScreen --[[ main setter; see the header ]] = function(
 
 		lilac = 4, -- [DEFENSIVE FIX] was missing (Vector3.new(0, nil, 0) broke the preview)
 
-		dante = 4.5 -- [DANTE PART 1] R15 rig (somewhat taller than a TD character)
+		dante = 4.5, -- [DANTE PART 1] R15 rig (somewhat taller than a TD character)
+		thekit = 4.4 -- [THE KIT · S74] rig propio: 4.4 studs del suelo a la cima de la cabeza (dump del rig)
 	}
 	local parallaxLoopConnection = nil
 	local borderBlinkConnection = nil

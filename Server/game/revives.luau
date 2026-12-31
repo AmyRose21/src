@@ -83,6 +83,12 @@ function revivesModule.isEligibleForRevive(targetPlayer: Player): boolean
 	if character:HasTag("dead") then
 		return false
 	end
+	-- [THE KIT · S74] pasiva FRAGILE (juego de origen): "no puede ser derribado,
+	-- muere al instante". Sin elegibilidad para revive, downed.server lo manda
+	-- directo a handlePlayerDeath (como a los EXE).
+	if character:HasTag("thekit") then
+		return false
+	end
 	if playerEligibility[targetPlayer] and playerEligibility[targetPlayer] == true then
 		return true
 	end

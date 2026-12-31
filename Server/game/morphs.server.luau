@@ -93,7 +93,8 @@ local characterNames = {
         "tails", "knuckles", "eggman", "amy",
         "cream", "sally", "shadow", "rouge",
         "metalsonic", "silver", "blaze", "sallytrue", "sonic", "vanilla", "amylegacy", "amyrosefrontier", "fiona", "maria", "whisper", "tangle", "amyspectr", "sallyspect", "lilac",
-        "dante" -- [DANTE PARTE 1] personaje nativo R15 (viene de PursuitCore)
+        "dante", -- [DANTE PARTE 1] personaje nativo R15 (viene de PursuitCore)
+        "thekit" -- [THE KIT · S74] personaje proxy-rig de PursuitCore (rig propio, no R15)
 }
 
 local partsToHide = { "Head", "Torso", "HumanoidRootPart", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
@@ -176,6 +177,8 @@ local function createDisplayFolder(player: any, characterName: string): ()
                 health.Value = 250
         elseif characterName == "dante" then
                 health.Value = 125 -- [DANTE · S72] vida maxima 125 (pedida por la duena; antes 165, la del rig original)
+        elseif characterName == "thekit" then
+                health.Value = 15 -- [THE KIT · S74] pasiva FRAGILE del juego de origen: 15 HP y no puede ser derribado (muere de un golpe)
         else
                 health.Value = 100
         end
@@ -400,6 +403,409 @@ local function reportSelectionError(targetCharacter: Model, code: string)
 end
 
 
+-- ==========================================================================
+-- [THE KIT · S74] PERSONAJE PROXY-RIG (misma arquitectura que Dante) ======
+-- The Kit entra igual que Dante (S40-S57): su rig propio va COMPLETO dentro
+-- del personaje del jugador como hijo "TheKitRig", soldado raiz a raiz al
+-- HRP del proxy invisible. La fisica la sigue llevando el Humanoid del
+-- avatar; el rig es un titere visual (Humanoid en Physics, cuerpo en el
+-- grupo fantasma, Hurtbox = hitbox "collision" del TD).
+--
+-- POR QUE HACE FALTA EL BYPASS ANTI-R15 (RigConverter): el parche destruye
+-- por NOMBRE las partes HumanoidRootPart / Head / LeftHand / RightHand /
+-- LeftFoot / RightFoot. El rig de The Kit NO es un R15 (Torso + manos y
+-- pies unidos por Motor6D propios "Head"/"LeftHand"/"RightHand"/"LeftFoot"/
+-- "RightFoot" + "Cape" + "Weapon", tamano propio, HipHeight 1) pero sus
+-- partes se llaman EXACTAMENTE como las de un R15 -> sin bypass el cuerpo
+-- se reduciria a 0.1 y acabaria en RigBuffer.
+--
+-- TODO SE DERIVA DEL RIG (altura, hitbox, grupo fantasma, legs): el tamano
+-- propio de The Kit se respeta solo; ninguna constante de Dante se copia.
+-- Este bloque es el de Dante (pasos [0]-[9]) portado mecanicamente con los
+-- nombres de The Kit: la fisica, el titere, el grupo fantasma y la altura
+-- son el mismo codigo probado en las S40-S57.
+-- ==========================================================================
+local THEKIT_TAG = "thekit"
+local THEKIT_RIG_CHILD = "TheKitRig"
+local THEKIT_ATTACH_ATTR = "TheKitRigAttached"
+
+local function normalizeCharKey(name: string): string
+        local key = string.lower(name)
+        key = string.gsub(key, "[%s_%-]", "")
+        return key
+end
+
+local function resolveTheKitRig(): Model?
+        local charactersFolder = ServerStorage:FindFirstChild("characters")
+        if not charactersFolder then
+                return nil
+        end
+        for _, child in ipairs(charactersFolder:GetChildren()) do
+                if normalizeCharKey(child.Name) == THEKIT_TAG then
+                        -- (A) contenedor "The Kit" { ... StarterCharacter = rig }
+                        local inner = child:FindFirstChild("StarterCharacter")
+                        if inner and inner:IsA("Model") and inner:FindFirstChildOfClass("Humanoid") then
+                                return inner
+                        end
+                        -- (B) el propio modelo es el rig con Humanoid (caso de Studio: characters.thekit)
+                        if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+                                return child
+                        end
+                end
+        end
+        return nil
+end
+
+-- [S57] Si un personaje fue The Kit (HRP del proxy acortado, bloque [7]) y
+-- luego se morfa en otro sin respawn, el HRP vuelve a su alto original.
+local function restoreTheKitProxyRoot(characterModel: any)
+        local root = characterModel:FindFirstChild("HumanoidRootPart")
+        local originalY = characterModel:GetAttribute("TheKitRootOrigY")
+        if root and root:IsA("BasePart") and typeof(originalY) == "number" and math.abs(root.Size.Y - originalY) > 0.01 then
+                root.Size = Vector3.new(root.Size.X, originalY, root.Size.Z)
+                print(string.format("[MORPHS][THE KIT] [S74] HRP del proxy devuelto a %.2f de alto para el nuevo personaje (antes era The Kit: root acortado).", originalY))
+        end
+        characterModel:SetAttribute("TheKitRootOrigY", nil)
+        characterModel:SetAttribute("TheKitBodyGhost", nil)
+        characterModel:SetAttribute("TheKitGhostParts", nil)
+end
+
+-- Adjunta el rig de The Kit al personaje (pasos [0]-[9], mismo orden y
+-- contrato que el bloque de Dante). Devuelve la densidad compensada del HRP
+-- del proxy (o nil) para el bucle de friccion del final del morph.
+local function attachTheKitRig(player: any, currentCharacter: Model, humanoid: Humanoid, humanoidRootPart: BasePart, theKitRigClone: Model): number?
+        theKitRigClone.Name = THEKIT_RIG_CHILD
+        local rigRoot = theKitRigClone:FindFirstChild("HumanoidRootPart")
+        local rigHumanoid = theKitRigClone:FindFirstChildOfClass("Humanoid")
+        if not rigRoot or not rigRoot:IsA("BasePart") or not rigHumanoid then
+                warn("[MORPHS][THE KIT] El rig no tiene HumanoidRootPart/Humanoid validos: no se puede soldar.")
+                reportSelectionError(currentCharacter, "thekit-rig-broken")
+                return
+        end
+
+        -- [0] STATS TD (S42): PlayerGui.stats conserva valores entre rondas
+        -- (ResetOnSpawn=false) y pueden quedar velocidades rotas de slows/
+        -- bleedout de la ronda anterior (p.ej. el 1.3 reportado). El flujo
+        -- "morphed" del cliente aplica stats.walkingSpeed al humanoid NADA
+        -- MAS arrancar (linea de animator/init "humanoid.WalkSpeed =
+        -- stats:GetAttribute('walkingSpeed')"), ANTES de que el sanitizador
+        -- del servidor lo corrija, y si ese flujo se cuelga nadie lo corrige
+        -- jamas: Dante caminaba a 1.3 para siempre. Se normalizan ANTES de
+        -- añadir los tags (el cliente reacciona al tag "morphed" apenas
+        -- replica): walk 16 / run 30 (spec PursuitCore).
+        local playerGuiStats = player:FindFirstChild("PlayerGui")
+        local statsGui = playerGuiStats and playerGuiStats:FindFirstChild("stats")
+        if statsGui then
+                local walkAttr = statsGui:GetAttribute("walkingSpeed")
+                if typeof(walkAttr) ~= "number" or walkAttr < 10 or walkAttr > 16 then
+                        statsGui:SetAttribute("walkingSpeed", 16)
+                end
+                local runAttr = statsGui:GetAttribute("runningSpeed")
+                if typeof(runAttr) ~= "number" or runAttr < 20 or runAttr > 30 then
+                        statsGui:SetAttribute("runningSpeed", 30)
+                end
+                if statsGui:GetAttribute("canRun") == nil then
+                        statsGui:SetAttribute("canRun", true)
+                end
+                if statsGui:GetAttribute("canMove") == nil then
+                        statsGui:SetAttribute("canMove", true)
+                end
+                if statsGui:GetAttribute("canJump") == nil then
+                        statsGui:SetAttribute("canJump", true)
+                end
+                -- [S43] SALTO: el restaurador del juego (movement.luau, CLIENTE)
+                -- hace JumpPower = stats.jumpPower al terminar un stun; si el
+                -- atributo no existe, ese restore falla y el salto queda en 0
+                -- para siempre (bug "jump_blocked", velY=-0.0 con estado
+                -- Jumping). Se fija en 60 (spec del rig de PursuitCore).
+                local jumpAttr = statsGui:GetAttribute("jumpPower")
+                if typeof(jumpAttr) ~= "number" or jumpAttr <= 0 then
+                        statsGui:SetAttribute("jumpPower", 60)
+                end
+                -- [S43] booleans de combate PEGADOS de una ronda anterior (los
+                -- stats de PlayerGui SOBREVIVEN respawns): un isStunned/isDowned/
+                -- isDead true heredado congela el heartbeat del cliente y
+                -- ningun restaurador del juego vuelve a correr.
+                for _, staleBool in ipairs({ "isStunned", "isDowned", "isDead" }) do
+                        if statsGui:GetAttribute(staleBool) == true then
+                                statsGui:SetAttribute(staleBool, false)
+                        end
+                end
+        end
+
+        -- [1] Tags: RigConverter escucha este mismo remote con 0.3s de
+        -- retraso; este handler es sincrono (sin yields), asi que al
+        -- despertar ya vera el tag y no destruira el cuerpo R15.
+        currentCharacter:AddTag(THEKIT_TAG)
+        currentCharacter:AddTag("morphed")
+        currentCharacter:SetAttribute(THEKIT_ATTACH_ATTR, true)
+
+        -- [2] SCRIPTS ORIGINALES DEL RIG: se conservan como datos, APAGADOS.
+        --   Animate           -> "Animate_Drawers" (cajones de ids para TheKitAnimator)
+        --   KitPassivesClient -> apagado: su codigo de PursuitCore escribe el CFrame
+        --                         del rig y despertaria su Humanoid (= el pin del salto,
+        --                         S44). Sus pasivas (doble salto, GUI de muerte) las
+        --                         reimplementa StarterGui/client/TheKitPassives.client.luau,
+        --                         que reutiliza su ScreenGui KitDeath y su Animation.
+        --   KitPassivesServer -> apagado (stub del dump sin fuente).
+        local oldAnimate = theKitRigClone:FindFirstChild("Animate")
+        if oldAnimate then
+                oldAnimate.Name = "Animate_Drawers"
+                if oldAnimate:IsA("BaseScript") then
+                        oldAnimate.Enabled = false
+                end
+        end
+        for _, scriptName in ipairs({ "KitPassivesClient", "KitPassivesServer" }) do
+                local rigScript = theKitRigClone:FindFirstChild(scriptName)
+                if rigScript and rigScript:IsA("BaseScript") then
+                        rigScript.Enabled = false
+                end
+        end
+
+        -- [3] Cuerpo visible, fisica del proxy: SOLO el HRP del avatar
+        -- colisiona. Cualquier parte del rig con CanCollide true es una cuna
+        -- potencial en pendientes (bug S38: friccion 2.0 + colision en
+        -- 'LeftUpperLeg'...). Se revierte al instante si algo la re-activa.
+        for _, part in ipairs(theKitRigClone:GetDescendants()) do
+                if part:IsA("BasePart") then
+                        part.CanCollide = false
+                        part.CanQuery = true
+                        part.CanTouch = true
+                        part.Massless = true
+                        part.Anchored = false
+                        local lastCollisionWarn = 0
+                        part:GetPropertyChangedSignal("CanCollide"):Connect(function()
+                                if part.CanCollide and part.Parent then
+                                        part.CanCollide = false
+                                        if os.clock() - lastCollisionWarn > 2 then
+                                                lastCollisionWarn = os.clock()
+                                                warn("[MORPHS][THE KIT] Colision re-activada en " .. part:GetFullName() .. " - revertida (guardia anti-cuna).")
+                                        end
+                                end
+                        end)
+                end
+        end
+
+        -- [4] Titere visual: el Humanoid del rig NO pelea con el del avatar
+        -- (S16: dos Humanoids despiertos se traban mutuamente).
+        rigHumanoid.BreakJointsOnDeath = false
+        rigHumanoid.AutomaticScalingEnabled = false
+        rigHumanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+        rigHumanoid.WalkSpeed = 0
+        rigHumanoid.AutoRotate = false
+        rigHumanoid.MaxHealth = math.huge
+        rigHumanoid.Health = math.huge
+        rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+        rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+        rigHumanoid:SetStateEnabled(Enum.HumanoidStateType.PlatformStanding, false)
+        -- [S44] FIN DEL "CAMINA PERO NO SALTA": el ChangeState(Physics) del
+        -- servidor NO pega en un ensamblaje simulado por el CLIENTE (la
+        -- maquina de estados del rig vive donde la fisica). Si el Humanoid
+        -- del rig queda en Running, SU fuerza de mantenerse de pie ancla en Y
+        -- el ensamblaje entero (proxy + rig soldados) y mata el salto del
+        -- proxy aunque JumpPower sea 60 y el estado entre en Jumping con
+        -- velY -0.0. Se desactivan tambien los estados de apoyo/salto (un
+        -- titere no corre ni salta). Lo que de verdad pega es el mismo
+        -- bloque EN CLIENTE (DanteMovementDebug S44); esto cubre cualquier
+        -- momento en que el servidor simule (cutscenes) y fija el contrato
+        -- del titere.
+        for _, rigState in ipairs({
+                Enum.HumanoidStateType.Running,
+                Enum.HumanoidStateType.RunningNoPhysics,
+                Enum.HumanoidStateType.StrafingNoPhysics,
+                Enum.HumanoidStateType.GettingUp,
+                Enum.HumanoidStateType.Jumping,
+                Enum.HumanoidStateType.Freefall,
+                Enum.HumanoidStateType.Landed,
+                Enum.HumanoidStateType.Seated,
+                Enum.HumanoidStateType.Swimming,
+        }) do
+                rigHumanoid:SetStateEnabled(rigState, false)
+        end
+        pcall(function()
+                rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        end)
+        rigHumanoid.StateChanged:Connect(function(_, newState)
+                if newState ~= Enum.HumanoidStateType.Physics and rigHumanoid.Parent then
+                        pcall(function()
+                                rigHumanoid:ChangeState(Enum.HumanoidStateType.Physics)
+                        end)
+                end
+        end)
+
+        -- [5] Soldadura raiz-a-raiz: el rig JAMAS flota ni se queda atras
+        theKitRigClone.Parent = currentCharacter
+        rigRoot.CFrame = humanoidRootPart.CFrame
+        local nativeWeld = rigRoot:FindFirstChild("NativeRigWeld")
+        if not nativeWeld then
+                nativeWeld = Instance.new("WeldConstraint")
+                nativeWeld.Name = "NativeRigWeld"
+                nativeWeld.Part0 = humanoidRootPart
+                nativeWeld.Part1 = rigRoot
+                nativeWeld.Parent = rigRoot
+        end
+
+        -- [6] Hurtbox (3x6x3 del rig original): consultable por los ataques,
+        -- sin colision fisica. Si el rig ya trae la suya se respeta.
+        local hurtbox = theKitRigClone:FindFirstChild("Hurtbox")
+        if hurtbox and hurtbox:IsA("BasePart") then
+                hurtbox.CanCollide = false
+                hurtbox.CanQuery = true
+                hurtbox.Massless = true
+        elseif not hurtbox then
+                -- (defensivo: la spec dice que el rig ya la trae soldada al cuerpo)
+                local newHurtbox = Instance.new("Part")
+                newHurtbox.Name = "Hurtbox"
+                newHurtbox.Size = Vector3.new(3, 6, 3)
+                newHurtbox.CFrame = rigRoot.CFrame
+                newHurtbox.Transparency = 1
+                newHurtbox.CanCollide = false
+                newHurtbox.CanTouch = true -- [S57] ver validatePursuitCoreHurtbox
+                newHurtbox.CanQuery = true
+                newHurtbox.Massless = true
+                local hurtWeld = Instance.new("WeldConstraint")
+                hurtWeld.Name = "HurtboxWeld"
+                hurtWeld.Part0 = rigRoot
+                hurtWeld.Part1 = newHurtbox
+                hurtWeld.Parent = newHurtbox
+                newHurtbox.Parent = theKitRigClone
+        end
+        -- [6b · S54] VALIDACION: la Hurtbox pasa a ser la "collision" del TD
+        -- (hitbox valida para M1/abilities/mapas; consultable, sin colision).
+        local tdHitbox = validatePursuitCoreHurtbox(theKitRigClone, rigRoot)
+        currentCharacter:SetAttribute("TheKitHitbox", tdHitbox and "collision" or "sin-hitbox")
+        if tdHitbox then
+                print(string.format("[MORPHS][THE KIT] [S54] Hurtbox de PursuitCore validada como hitbox del TD: %s (%.1fx%.1fx%.1x, soldada, consultable, sin colision). Los EXE ya pueden golpear a The Kit.", tdHitbox:GetFullName(), tdHitbox.Size.X, tdHitbox.Size.Y, tdHitbox.Size.Z))
+        else
+                warn("[MORPHS][THE KIT] [S54] El rig no trae Hurtbox y no se pudo crear: The Kit NO es golpeable. Revisa el rig en Studio.")
+        end
+        -- [6c · S57] CUERPO SIN COLISION A PRUEBA DEL MOTOR: todo el rig,
+        -- menos la hitbox del TD, va al grupo fantasma (ver
+        -- refreshDanteGhostGroup). El atributo DanteBodyGhost le dice al
+        -- debug del cliente que proteccion esperar.
+        danteGhostGroupReady = refreshDanteGhostGroup() or danteGhostGroupReady
+        local ghostCount = 0
+        for _, part in ipairs(theKitRigClone:GetDescendants()) do
+                if part:IsA("BasePart") and part ~= tdHitbox and part.Name ~= "collision" then
+                        if danteGhostGroupReady then
+                                part.CollisionGroup = DANTE_GHOST_GROUP
+                                ghostCount += 1
+                        end
+                end
+        end
+        if danteGhostGroupReady then
+                -- piezas que aparezcan despues dentro del rig (FX, hitboxes
+                -- de habilidad) entran al grupo en cuanto se parenten
+                theKitRigClone.DescendantAdded:Connect(function(obj)
+                        if obj:IsA("BasePart") and obj ~= tdHitbox and obj.Name ~= "collision" and theKitRigClone.Parent then
+                                obj.CollisionGroup = DANTE_GHOST_GROUP
+                        end
+                end)
+        end
+        currentCharacter:SetAttribute("TheKitBodyGhost", danteGhostGroupReady and DANTE_GHOST_GROUP or nil)
+        currentCharacter:SetAttribute("TheKitGhostParts", ghostCount)
+
+        -- [7] HipHeight del PROXY: pies de Dante exactamente sobre el piso.
+        -- pies (HRP del rig -> suelo) = Hip del CUERPO del rig + mitad del alto
+        -- del root del rig (semantica R15). El proxy R15 apoya la BASE de su
+        -- HRP a 'HipHeight' del piso; el proxy R6 apoya la BASE del Torso
+        -- (su HRP queda a HipHeight + 1.0 del piso).
+        -- [S41] NOTA para el dueño: este HipHeight es el del avatar INVISIBLE
+        -- que lleva la fisica (no el del Humanoid del rig).
+        -- [S57 · ESCALONES] "como si las piernas no alcanzaran": del personaje
+        -- solo choca el HRP del proxy (el cuerpo del lobo va en el grupo
+        -- fantasma) y el motor solo deja caminar por encima de lo que pasa
+        -- por debajo de la BASE de ese HRP, que queda a HipHeight del piso.
+        -- Con el HRP estandar (2.0 de alto, centro a 2.68) la base quedaba a
+        -- 1.68: todo escalon entre 1.68 y la cadera real (2.2) frenaba a
+        -- Dante aunque sus piernas visibles llegan a 2.68 (Amy 1.75,
+        -- Knuckles 2.4: por eso "a los normales no les pasa").
+        -- Fix: el HRP invisible toma el ALTO del root del rig (0.96) SIN
+        -- mover su centro -> su base sube a la cadera real y HipHeight pasa
+        -- a ser exactamente el Hip del CUERPO (2.2). Misma masa (densidad
+        -- compensada en el bucle de friccion, al final del morph).
+        local feetOffset = rigHumanoid.HipHeight + (rigRoot.Size.Y * 0.5)
+        local proxyRoot = currentCharacter:FindFirstChild("HumanoidRootPart")
+        if humanoid.RigType == Enum.HumanoidRigType.R15 and proxyRoot and proxyRoot:IsA("BasePart") then
+                local targetRootY = math.clamp(rigRoot.Size.Y, 0.5, 2)
+                if proxyRoot.Size.Y > targetRootY + 0.01 then
+                        local oldVolume = proxyRoot.Size.X * proxyRoot.Size.Y * proxyRoot.Size.Z
+                        currentCharacter:SetAttribute("TheKitRootOrigY", proxyRoot.Size.Y)
+                        proxyRoot.Size = Vector3.new(proxyRoot.Size.X, targetRootY, proxyRoot.Size.Z)
+                        local newVolume = proxyRoot.Size.X * proxyRoot.Size.Y * proxyRoot.Size.Z
+                        if newVolume > 0 then
+                                proxyRootDensity = 0.7 * (oldVolume / newVolume)
+                        end
+                end
+        end
+        local proxyRootY = (proxyRoot and proxyRoot.Size.Y) or 2
+        local targetHip
+        if humanoid.RigType == Enum.HumanoidRigType.R15 then
+                -- R15: HipHeight = suelo -> base del HRP del proxy.
+                targetHip = feetOffset - (proxyRootY * 0.5)
+        else
+                -- [S41 FIX] R6: HipHeight = suelo -> base del Torso; el HRP del R6
+                -- queda a HipHeight + 1.0 del piso. La v1 usaba feetOffset - 3.0 y
+                -- hundiria el cuerpo de Dante 2 studs bajo el piso en un proxy R6.
+                targetHip = feetOffset - 1.0
+        end
+        humanoid.HipHeight = math.clamp(math.round(targetHip * 100) / 100, -1, 3)
+        currentCharacter:SetAttribute("TheKitBaselineHip", humanoid.HipHeight)
+        currentCharacter:SetAttribute("TheKitFeetOffset", math.round(feetOffset * 100) / 100)
+        -- [S41] spec del CUERPO (el 2.2 del rig original) para que el debug
+        -- cliente/servidor alerte CUERPO ALTERADO si algo lo toca.
+        currentCharacter:SetAttribute("TheKitRigHipSpec", math.round(rigHumanoid.HipHeight * 1000) / 1000)
+
+        -- [8] LEGS DE COMPATIBILIDAD TD (S42): playerSounds hace
+        -- WaitForChild("leg1")/("leg2") sobre el personaje ANTES de que el
+        -- flujo cablee el sprint y los listeners de stats. Son partes
+        -- centinela (invisibles, sin colision, soldadas al HRP): solo existen
+        -- para que el flujo del TD no se cuelgue y para los efectos de zapato.
+        if not currentCharacter:FindFirstChild("leg1") then
+                local footDrop = humanoid.HipHeight + (humanoidRootPart.Size.Y * 0.5) - 0.2
+                createDanteCompatLeg(currentCharacter, humanoidRootPart, "leg1", "effect1", 0.45, footDrop)
+                createDanteCompatLeg(currentCharacter, humanoidRootPart, "leg2", "effect2", -0.45, footDrop)
+        end
+
+        -- [9] Desbloquear el proxy (S17: PlatformStand/Sit heredados congelan
+        -- al personaje dentro de la caja negra de seleccion)
+        humanoid.PlatformStand = false
+        humanoid.Sit = false
+        humanoid.AutoRotate = true
+        -- [S42] siempre 16 al nacer (spec): el flujo del cliente aplicara
+        -- stats.walkingSpeed (ya normalizado a 16 en el paso [0]).
+        humanoid.WalkSpeed = 16
+        -- [S43] salto de la spec al nacer (60): el tail del morph TD tambien
+        -- lo fijara (60, o 75 en mapas OM), esto es red de seguridad por si
+        -- ese bloque no encuentra el PlayerGui a tiempo.
+        humanoid.UseJumpPower = true
+        humanoid.JumpPower = 60
+        -- [S44] JumpHeight coherente por si algo voltea UseJumpPower a
+        -- false: en modo JumpHeight el engine IGNORA el JumpPower y un
+        -- JumpHeight 0 = salto muerto con estado Jumping y velY -0.0
+        -- (ahora el debug S44 loguea ambas propiedades para verlo).
+        humanoid.JumpHeight = 8.5
+
+        print(string.format(
+                "[MORPHS][THE KIT] [S74] Rig de The Kit adjuntado a %s: CUERPO Hip %.2f + root %.2f/2 = PIES %.2f | proxy %s (root %.2f de alto) -> Hip %.2f (= cadera real: el proxy sube escalones de hasta %.2f sin saltar, fiel a sus piernas cortas). Cuerpo en grupo fantasma '%s' (%s partes, sin colision a prueba del motor; hitbox fuera del grupo). Legs TD creadas + stats normalizados (walk 16 / run 30 / salto 60) + Hurtbox = hitbox del TD.",
+                player.Name,
+                rigHumanoid.HipHeight,
+                rigRoot.Size.Y,
+                feetOffset,
+                tostring(humanoid.RigType),
+                proxyRootY,
+                humanoid.HipHeight,
+                humanoid.HipHeight,
+                danteGhostGroupReady and DANTE_GHOST_GROUP or "SIN GRUPO",
+                tostring(currentCharacter:GetAttribute("TheKitGhostParts"))
+        ))
+        return proxyRootDensity
+end
+
+
+
 morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName: string): ()
         if not player or not player.Parent then
                 return
@@ -493,6 +899,23 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         if characterName ~= "dante" then
                 restoreDanteProxyRoot(currentCharacter)
         end
+        -- [THE KIT · S74] misma resolucion para The Kit (rig propio en
+        -- ServerStorage.characters, nunca pasa por la migracion de juntas del TD)
+        local theKitRigClone = nil
+        -- [S57] densidad compensada del HRP del proxy para The Kit (bloque [7] de su attach)
+        local theKitProxyRootDensity = nil
+        if characterName ~= "thekit" then
+                restoreTheKitProxyRoot(currentCharacter)
+        end
+        if characterName == "thekit" then
+                local theKitRig = resolveTheKitRig()
+                if not theKitRig then
+                        warn("[MORPHS][THE KIT] No se encontro el rig de The Kit en ServerStorage.characters (Model 'thekit' / 'The Kit' con Humanoid, o contenedor con StarterCharacter dentro). Revisa nombre y ubicacion en Studio.")
+                        reportSelectionError(currentCharacter, "thekit-rig-missing")
+                        return
+                end
+                theKitRigClone = theKitRig:Clone()
+        end
         if characterName == "dante" then
                 local danteRig = resolveDanteRig()
                 if not danteRig then
@@ -504,7 +927,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         end
 
         -- [DANTE] para dante no existe dummy TD: todo vive en el rig R15.
-        local selectionDummy = danteRigClone and nil or charactersServer:FindFirstChild(characterName)
+        local selectionDummy = (danteRigClone or theKitRigClone) and nil or charactersServer:FindFirstChild(characterName)
         if characterName == "amyrosefrontier" and amySkinsFolder then
                 local selectedSkin = player:GetAttribute("SelectedAmySkin")
                 if selectedSkin then
@@ -573,7 +996,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 end
         end
 
-        if not selectionDummy and not danteRigClone then
+        if not selectionDummy and not danteRigClone and not theKitRigClone then
                 return
         end
 
@@ -914,6 +1337,11 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                 ))
         end
 
+        -- [THE KIT · S74] ATTACH (pasos [0]-[9], mismo contrato que Dante)
+        if theKitRigClone then
+                theKitProxyRootDensity = attachTheKitRig(player, currentCharacter, humanoid, humanoidRootPart, theKitRigClone)
+        end
+
         createDisplayFolder(player, characterName)
         local displayPlayerFolder = displayPlayers:FindFirstChild(player.Name)
         local statsFolder = displayPlayerFolder:FindFirstChild("stats")
@@ -1025,8 +1453,8 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         -- [DANTE] ocultar el avatar SIN tocar el rig anidado (busqueda recursiva);
         -- ClearCharacterAppearance arrancaria ropa/accesorios de TODO el arbol
         -- (incluido el rig): para Dante solo se limpia el nivel raiz del avatar.
-        hidePlayerParts(currentCharacter, danteRigClone)
-        if danteRigClone then
+        hidePlayerParts(currentCharacter, danteRigClone or theKitRigClone)
+        if danteRigClone or theKitRigClone then
                 for _, obj in ipairs(currentCharacter:GetChildren()) do
                         if obj:IsA("Accessory") or obj:IsA("Clothing") or obj:IsA("Shirt") or obj:IsA("Pants") or obj:IsA("ShirtGraphic") or obj:IsA("CharacterMesh") then
                                 obj:Destroy()
@@ -1324,10 +1752,12 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
         -- [DANTE] el CollisionGroup Player se aplica a todo (incluido el rig);
         -- la friccion 2.0 del TD NO: en las piernas R15 del rig
         -- ('LeftUpperLeg'...) provoca la cuna en pendientes (bug S38).
-        local danteRigRef = danteRigClone and currentCharacter:FindFirstChild("DanteRig") or nil
+        -- [THE KIT · S74] mismo trato para el rig de The Kit (TheKitRig)
+        local proxyRigRef = (danteRigClone and currentCharacter:FindFirstChild("DanteRig"))
+                or (theKitRigClone and currentCharacter:FindFirstChild("TheKitRig")) or nil
         for Index, Value: BasePart in currentCharacter:GetDescendants() do
                 if Value:IsA('BasePart') then
-                        local isDanteRigPart = danteRigRef ~= nil and Value:IsDescendantOf(danteRigRef)
+                        local isDanteRigPart = proxyRigRef ~= nil and Value:IsDescendantOf(proxyRigRef)
                         -- [S57] el cuerpo de Dante se queda en su grupo fantasma (sin
                         -- colision a prueba del motor); solo su hitbox va a 'Player'
                         if not isDanteRigPart or Value.CollisionGroup ~= DANTE_GHOST_GROUP then
@@ -1337,7 +1767,7 @@ morphsRemote.OnServerEvent:Connect(function(player: Player | any, characterName:
                                 -- [S57] HRP del proxy mas bajo (base en la cadera real):
                                 -- densidad compensada para conservar la masa de siempre
                                 Value.CustomPhysicalProperties = PhysicalProperties.new(
-                                        danteProxyRootDensity or 0.7,
+                                        danteProxyRootDensity or theKitProxyRootDensity or 0.7,
                                         2.0,
                                         0.0,
                                         100,

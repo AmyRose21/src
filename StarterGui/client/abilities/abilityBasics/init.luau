@@ -76,10 +76,15 @@ return {
 		local torso = bodyParts.torso:WaitForChild("torso")
 
 		-- Resolve the variant to its base class so the require below cannot fail
+		-- [SALLY SPECTER FIX] every variant the dispatch below routes to a kit MUST be remapped
+		-- here as well: "sallyspect" (an independent character that runs Sally's kit) was missing,
+		-- so the require below asked for script.sallyspect, which does not exist, and the whole
+		-- wiring stopped with "sallyspect is not a valid member of ModuleScript" -> the kit never
+		-- initialised and every native ability answered "[Abilities] Nativa sin cablear".
 		local baseClass = characterClass
 		if baseClass == "amyrosefrontier" or baseClass == "amyspectr" then
 			baseClass = "amy" -- legacy Amy (TD 1.0): has its own minimal native module (F punch only)
-		elseif baseClass == "sallytrue" then
+		elseif baseClass == "sallytrue" or baseClass == "sallyspect" then
 			baseClass = "sally"
 		elseif baseClass == "fiona" then
 			baseClass = "rouge" -- Fiona uses Rouge's animation system

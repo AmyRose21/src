@@ -324,6 +324,19 @@ function sally.doShieldActionEffect(player: Player)
 	soundEffects.playSound(player, "devicePressed")
 end
 
+-- [SALLY SPECTER FIX] The client fires "playShieldSound" when the shield animation reaches its
+-- "pressed" marker (abilities/abilityBasics/sally/shield). The dispatcher (game/abilities/init)
+-- has always called sally.playShieldSound here, but the function never existed: every shield
+-- press of every Sally (normal / true / Specter) threw "attempt to call a nil value" on the
+-- server. Nothing extra is played ON PURPOSE: the owner already hears her own click on that
+-- marker (torso.devicePressed, client side) and activateShield replicates the sound to
+-- everybody when the shield starts. To make the other players hear the marker click as well,
+-- replace the body with:  soundEffects.playSound(player, "devicePressed")
+function sally.playShieldSound(player: Player)
+	if not player or not player.Parent then return end
+	if not player.Character then return end
+end
+
 forceRemoveShield.Event:Connect(function(player: Player)
 	if not player or not player.Parent then return end
 	local displayer = displayPlayers:FindFirstChild(player.Name)

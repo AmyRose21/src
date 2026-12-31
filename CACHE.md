@@ -3,7 +3,12 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-30 (Session 69 — S69: SIX OWNER TASKS on clean code — options hub locked to the
+> Last updated: 2026-12-31 (Session 70 — S70: SALLY SPECTER abilities "must be wired": the ability router
+> remapped sallytrue but not sallyspect, so `require(script.sallyspect)` died and Sally's kit was never
+> initialised (3 native slots warned "Nativa sin cablear"); the tactical slots read Sally's loadout keys
+> instead of Sally Specter's; the server called a `sally.playShieldSound` that never existed. 3 code files,
+> 172-check mock bench on the real sources (red on the old tree). See §40.
+> Previous (Session 69 — S69: SIX OWNER TASKS on clean code — options hub locked to the
 > owner (only "Bajos Recursos" for normal players, server-side too), Final Escape zone jump rebuilt with a
 > prepare/ready protocol + the round intro on every zone, Kolossos laugh restored, selection list wraps
 > tails↔dante, and 7 behaviour-preserving performance/leak fixes (GER history recorder gate, cooldown
@@ -4872,3 +4877,90 @@ was also run against the HEAD file and fails there at the expected assertions).
    (f) Amy Prime: Epitaph/Time Erase prediction and GER rewind of cooldowns still work.
 2. Decide on the two broken scripts (39.5) — one-line fixes, not included on purpose.
 3. Optional: revive the movement smoothing (39.5) only if wanted.
+
+## 40. SESSION 70 (2026-12-31) — S70: SALLY SPECTER — "algunas habilidades dicen que deben ser cableadas"
+
+### 40.1 Owner request and what it meant
+One line (Spanish): fix Sally Specter, some of her abilities say they must be wired. The text she saw is the
+framework's own warning `[Abilities] Nativa sin cablear: <ability>` (`StarterGui/client/abilities/init.luau`,
+`slotInputHandler`): the slot's native module was loaded but its activation function did not exist, i.e. the
+kit setter (`setSallyVariables`) never ran for her character.
+
+### 40.2 Root causes (verified in code and reproduced by the bench on the OLD tree)
+1. **Router remap missing `sallyspect`** (`StarterGui/client/abilities/abilityBasics/init.luau`, the
+   `baseClass` chain before `require(script[baseClass])`). The owner's commit `246c5f4` (2026-12-22) added
+   `sallyspect` to the DISPATCH line (`elseif characterClass == "sallytrue" or characterClass == "sallyspect"
+   then kit.setSallyVariables(...)`) and to the HUD branch of `abilities/init.luau`, but not to the remap.
+   With `baseClass == "sallyspect"` the router executed `require(script.sallyspect)` → the engine throws
+   `sallyspect is not a valid member of ModuleScript "abilityBasics"` → `setAbilityBasics` dies before the
+   kit is loaded → `shield` / `switchShields` / `shieldShare` have no function → the warning on F / E / Q.
+   The two tactical slots (C sensors / X slide) never warn: they go through `_G.CastCustomLoadoutSpell`.
+   This is why "some" abilities complained.
+2. **Tactical slots read the wrong loadout keys** (`abilities/init.luau`, Sally branch,
+   `actualCharKey = "sally"` for the three classes). `CharacterLoadoutGUI` saves
+   `Loadout_sallyspect_Slot3 / Slot4` (it has its own Sally Specter tab, "FORMA ESPECTRAL"), but the slots
+   were built from `Loadout_sally_Slot3 / Slot4` → whatever the owner equipped on Sally Specter's [C]/[X]
+   was ignored and the slots fell back to sensors / slide.
+3. **Server nil call on every shield press** (`Server/game/abilities/init.luau` key `playShieldSound` →
+   `sallyModule.playShieldSound(player)`). `Server/game/abilities/sally.luau` NEVER exported that function
+   (not in the initial commit either) → `attempt to call a nil value (field 'playShieldSound')` in the
+   server Output each time the shield animation reaches its "pressed" marker (every Sally variant).
+   The RemoteEvent connection survives, so the next abilities kept working — but it is a red error in
+   the exact chain the owner was testing.
+
+### 40.3 The fix — 3 code files (the S70 zip carries EXACTLY these + CACHE.md + LEARNING.md)
+| # | File | Change | Test |
+|---|------|--------|------|
+| 1 | `StarterGui/client/abilities/abilityBasics/init.luau` | `elseif baseClass == "sallytrue" or baseClass == "sallyspect" then baseClass = "sally"` + comment block `[SALLY SPECTER FIX]` | `kit sallyspect` (28) |
+| 2 | `StarterGui/client/abilities/init.luau` | Sally branch: `actualCharKey = (characterClass == "sallyspect") and "sallyspect" or "sally"` (sally / sallytrue keep `sally`) | `loadout sallyspect` (7) |
+| 3 | `Server/game/abilities/sally.luau` | NEW `sally.playShieldSound(player)` — answers the remote WITHOUT playing anything (the owner already hears her own `torso.devicePressed` on that marker and `activateShield` replicates the sound at the start). To let everyone hear the marker click: body = `soundEffects.playSound(player, "devicePressed")` | `server` (9) |
+
+### 40.4 Verification (rule 6) — `scripts/s70_harness/` (workspace only, NOT for Studio)
+- Official Luau CLI (`scripts/bin/luau*`, installed by `setup.sh` from the luau-lang release). A compact
+  Roblox mock (scheduler + `task`, strict `Instance` — unknown member = error like the engine, signals,
+  CollectionService tags, ContextActionService binds, RemoteEvents, TweenService, data types) runs the REAL
+  sources of the tree (old = `git show HEAD:`, new = working tree) through `require`/`setAbilities` with
+  the exact 42 arguments of `init.client.luau`. Stubs: `abilities/extras.luau` and the detector's shortcuts
+  (not under test). `python3 -I scripts/s70_harness/run_all.py <repo>` = **172 checks**: Sally Specter kit
+  28/28 (OLD: 16 red, error at `abilityBasics/init.luau:98`), tactical slots 7/7 (OLD: 7 red), server 9/9
+  (OLD: `init.luau:368 attempt to call a nil value`), Sally regression 28/28 + 7/7 on BOTH trees.
+- Whole-repo `luau-compile` (414 files): the same 2 pre-existing failures as §39 (movementGuard,
+  springHandler_HILLTOP), none new. `luau-analyze` per changed file vs HEAD: identical diagnostics after
+  filtering the "Unknown global/type" artifacts (the CLI has no Roblox definitions).
+- Indentation checked with `cat -A` (tabs preserved in the two tab-indented client files and sally.luau).
+
+### 40.5 What the owner will see
+- Sally Specter: F = shield (charge countdown, device click), E = cycles shield → waterShield → fireShield
+  on the slot text and the indicator, Q = shares with the closest on-screen ally (disabled when alone),
+  cooldown colour/countdown on the slots, cancel on downed — exactly like Sally. No "Nativa sin cablear".
+- Loadout menu → Sally Specter tab: what she equips on [C]/[X] now appears on those keys (owner-only
+  feature since S69). **Documented change:** Sally's own keys (`Loadout_sally_Slot3/4`) no longer leak
+  into Sally Specter; if she had used Sally's tab to configure Sally Specter, re-equip on the Sally
+  Specter tab (old: inherited, new: native sensors / slide).
+- Server Output: no more nil-value error when the shield is pressed.
+
+### 40.6 Findings NOT fixed (reported — owner decides)
+- `StarterGui/client/dataStorage.luau` `requestAsset`: the Sally Specter interception builds
+  `"sallyspect" .. key1:sub(4)` → for `sallyShield` it looks up `sallyspectlyShield` (the prefix `sally`
+  has 5 letters, it should be `sub(6)`), so it NEVER matches and Sally Specter uses Sally's shield
+  animation. Fixing the key blindly would be WORSE: `abilityAnimations.sallyspectShield / ShieldShare /
+  ShieldSwitch` hold the three ICON ids of the shield (11112672063 / 13400930988 / 116253929575289 =
+  `abilityIcons.sallyShield*`), not animation ids → the shield animation would fail to load. Correct
+  fix when she has real animations: `sub(6)` + her ids (or `0` = "use Sally's", the amylegacy convention).
+  Not touched (dataStorage is the owner's data bible, see §24 NOTE).
+- `cancelShield` (client, when the shield is cancelled) has no server handler → the server warns
+  `[Abilities]: Unknown ability called - cancelShield`. Same convention as 13 other cancel messages of the
+  original game (cancelBlock, cancelGrab, cancelPush...): harmless noise, left as is.
+- `sallytrue` is NOT in `characters.names` (client dataStorage) → `findCurrentCharacter` returns nil for a
+  character tagged only `sallytrue`; in the real game True Sally is reached as `sally` + `GlobalSallyTrue`
+  (server adds the `sallytrue` tag, the class stays `sally`), so the `sallytrue` branches of the router and
+  the whole `abilityBasics/sallytrue/` kit folder (its header says "not loaded today") are dead code.
+- `Server/game/abilities/init.luau` `playShieldSound` handler stays as is (now the function exists).
+
+### 40.7 Studio checklist (owner)
+1. Paste the 3 files (paths in the zip). In Output, after morphing into Sally Specter, press F / E / Q:
+   no yellow `[Abilities] Nativa sin cablear`, no red `sallyspect is not a valid member`.
+2. Press F: the charge countdown appears on the slot, the shield activates; the server Output shows no
+   `attempt to call a nil value`.
+3. Options hub (owner only) → Habilidades → Sally Specter: equip something on [C] or [X], play a round:
+   the slot shows it and the key casts it.

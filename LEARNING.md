@@ -3,7 +3,11 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-30 (Session 69 — six owner tasks on clean code: options hub lock, Final
+> Last updated: 2026-12-31 (Session 70 — Sally Specter: the ability router never remapped `sallyspect`,
+> so Sally's kit was never wired ("Nativa sin cablear" on F/E/Q); tactical slots read Sally's loadout keys;
+> the server called a `playShieldSound` that never existed. 3 files, 172-check mock bench, red on the old
+> tree. Lessons: comments are claims not facts; enumerate slots by mechanism; read the data behind a broken
+> lookup before fixing it. Previous (Session 69 — six owner tasks on clean code: options hub lock, Final
 > Escape zone jump, Kolossos laugh, selection wrap, 7 performance/leak fixes; 480 checks green;
 > two repo scripts found not compiling. Earlier (Session 65) (Session 64 — S64: GER — the EXE's spindash
 > was invisible to GER (the `spindash` tag was listed by every detector but
@@ -1933,3 +1937,55 @@
 - Process: the owner asked for six things at once with "careful, mechanics can break" on the performance one.
   What worked: behaviour-preserving changes only (each provable by a test that is red on HEAD), a full report
   of the audited-but-untouched items, and NO silent activation of dead scripts.
+
+## SESSION 70 — S70 (2026-12-31): Sally Specter — "algunas habilidades dicen que deben ser cableadas"
+- **The owner paraphrases the game's own console text.** "Dicen que deben ser cableadas" was the framework's
+  warning `[Abilities] Nativa sin cablear: <name>` (one `warn` in `abilities/init.luau`). Lesson: grep the
+  warn/error text the report paraphrases; it points at the exact code path (here: "module loaded but its
+  activation function is nil" = the kit setter never ran).
+- **A comment claimed the mapping existed; the code did not.** `abilityBasics/sallytrue/init.luau`'s header
+  says the router maps sallytrue AND sallyspect to the sally kit; the remap chain only had `sallytrue` (the
+  owner's commit `246c5f4` added sallyspect to the dispatch line and the HUD branch, not to the remap).
+  Lesson: comments written by a previous session (mine) are claims, not facts — verify every "X is mapped"
+  against the code before building on it, and when adding a variant remember there are THREE places: the HUD
+  branch (slots), the dispatch (kit setter) and the base-class remap before `require(script[baseClass])`.
+- **"Some abilities" = the native ones.** Explaining the report needs the slot mechanism: the 3 native slots
+  warn, the 2 tactical slots go through `_G.CastCustomLoadoutSpell` and never warn. Enumerate slots by
+  mechanism before concluding "the kit is broken".
+- **A strict mock reproduces engine errors exactly.** With `__index` erroring on unknown members, the bench
+  showed `sallyspect is not a valid member of ModuleScript "abilityBasics"` at `abilityBasics/init.luau:98`
+  on the OLD tree and 28/28 green on the new one. Lesson (S59/S64 again): build the bench so it is RED on the
+  old code at the exact assertion before trusting its green.
+- **Read what the data behind a broken lookup IS before repairing the lookup.** `requestAsset`'s Sally
+  Specter interception uses `key1:sub(4)` ("sally" has 5 letters → `sallyspectlyShield`, never matches). The
+  obvious fix (`sub(6)`) would have made the shield load the three ICON ids stored in
+  `abilityAnimations.sallyspect*` as animations → no animation at all. Reported with the correct fix for
+  when real ids exist; not touched.
+- **Server nil call hidden behind a surviving connection.** `sallyModule.playShieldSound` never existed;
+  the RemoteEvent connection survives the error, so "everything else works" and the error stays invisible
+  until someone reads the server Output. Lesson: when auditing an ability chain, grep the dispatcher for
+  every function it calls and check the export exists (`git log -S` showed it never did).
+- **Behaviour-preserving choice for an undefined feature.** The missing `playShieldSound` could have become
+  "replicate the click to everyone" — but the owner already hears two clicks (activation + local marker) and
+  would hear a third. Chose the no-op with the one-liner documented in the comment; the owner decides.
+- **Documented behaviour change, tested both ways.** Loadout keys now follow the real class
+  (`Loadout_sallyspect_Slot3/4`); Sally's keys no longer leak into Sally Specter. The harness has a
+  "legacy" variant that is green on OLD and red on NEW on purpose, so the change is visible in the numbers.
+- Harness facts learned this session (all reusable; the harness lives in `scripts/s70_harness/`, workspace
+  only — not in the repo):
+  - `/tmp` is wiped between turns: the Luau CLI goes to `scripts/bin/` (`setup.sh` re-downloads it).
+  - The CLI's `require` passes NO arguments to a module (`...` is empty) and insists on a single return
+    value → share parameters through a `params.lua` module and end scenarios with `return true`.
+  - `task` is nil in the CLI, `_G` is read-only, `os.exit` does not exist → inject `task`, a fake `_G` and
+    `shared` through the chunk environment (`setfenv` after `loadstring`); `print`/`warn` are captured.
+  - Properties whose default is nil need the NIL sentinel (S66 lesson hit again: `Player.Character`,
+    `Players.LocalPlayer`, `Camera.CameraSubject`, `Model.PrimaryPart`); `Name` / `Parent` / `ClassName`
+    must be served by `__index` explicitly; `Vector3.Magnitude` / `.Unit` are PROPERTIES, not methods.
+  - ".luau" has 5 characters (`sub(-5)`): an off-by-one in `kindOf` silently turned every non-init file
+    into "no node" — the tree had 26 nodes instead of 119. Lesson: assert counts when building a tree.
+  - The engine runs `ChildAdded` listeners in connection order: `abilities/init`'s cooldown listener
+    (connected first) shows the frame, the kit's listener then skips the text → the countdown text appears
+    on the next `Value` tick. A mock must keep that order, and a check must not demand the text instantly.
+  - Services are children of the DataModel; the top-level repo folders ARE the services (Server →
+    ServerScriptService), a directory with `init.luau` is the ModuleScript named after the directory.
+  - One scenario per process: the mock's singletons (tags, scheduler, Players, remote log) are module state.

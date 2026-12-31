@@ -760,7 +760,12 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				abilities.setupAbilitySlot("cream", "Slot4", "dummy4", "C", "ButtonL1", "creamSpeedBoost")
 
 			elseif characterClass == "sally" or characterClass == "sallytrue" or characterClass == "sallyspect" then
-				local actualCharKey = "sally"
+				-- [SALLY SPECTER FIX] the tactical slots read the loadout keys of the REAL class. The
+				-- loadout menu (CharacterLoadoutGUI) saves Loadout_sallyspect_Slot3 / Slot4, but this
+				-- branch always read Loadout_sally_Slot3 / Slot4, so whatever was equipped on Sally
+				-- Specter's [C] / [X] was ignored and the slots fell back to sensors / slide.
+				-- sallytrue has no menu entry of its own: it keeps Sally's keys as before.
+				local actualCharKey = (characterClass == "sallyspect") and "sallyspect" or "sally"
 				-- Shield (F), Switch Shield (E) and Share Shield (Q) are purely NATIVE abilities
 				abilities.createAbility("shield", "F", "ButtonR2", "sallyShield", false, nil, true)
 				abilities.createAbility("switchShields", "E", "ButtonB", "sallyShieldSwitch", false, nil, true)

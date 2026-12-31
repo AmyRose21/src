@@ -165,7 +165,11 @@ end
 local EXE_HIGHLIGHT_NAME = "ExeIframeHighlight"
 local EXE_HIGHLIGHT_GOLD = Color3.fromRGB(255, 200, 40)
 local EXE_HIGHLIGHT_RED = Color3.fromRGB(255, 40, 40)
-local EXE_HIGHLIGHT_FILL_TRANSPARENCY = 0.6
+-- [S72 · SOLO SILUETA] La duena pidio que el brillo de los i-frames no llene el cuerpo:
+-- relleno totalmente transparente (1) y solo el CONTORNO del modelo brilla, tanto en
+-- dorado (ventana anti-aturdimiento) como en rojo (i-frames reales). Antes el relleno
+-- estaba a 0.6 y iluminaba el personaje entero.
+local EXE_HIGHLIGHT_FILL_TRANSPARENCY = 1
 local exeHighlightWatched = setmetatable({}, { __mode = "k" }) -- [Model] = true
 
 local function refreshExeIframeHighlight(character: Model?)

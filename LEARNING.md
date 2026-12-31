@@ -3,7 +3,13 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-31 (Session 71 — four owner tasks: the EXE's hits now wear SHIELD -> EVASION ->
+> Last updated: 2026-12-31 (Session 72 — eleven owner tasks: a speed ledger where boosts are
+> multipliers with expiry and the raw speed is never written (Sally's permanent speed came from
+> hand-written restores crossing an additive hit slow); Dante's slope camera shake was a snap
+> threshold in a height filter; the iframe glow is outline only; GER wiped its history after each
+> rewind. 14 files, 424-check bench. Lessons: separate the boost from the base instead of restoring;
+> a dead band plus a snap threshold is a sawtooth under constant motion; three Explore agents in
+> parallel located camera / glow / GER in one pass. Previous (Session 71 — four owner tasks: the EXE's hits now wear SHIELD -> EVASION ->
 > temporal -> health (nine copies of the chain reordered); Amy Prime's counter lost its impact message
 > to the 0.03 s remote throttle whenever the EXE was already inside the radius ("a veces sí, a veces
 > no"); the Stand panel is owner-only (Studio bypass and mobile button closed); Dante's asset ids
@@ -2055,3 +2061,67 @@
   - A path-prefix off-by-one (`sub(1, 19)` for `"Server/game/abilities/"`, 22 chars) misclassified the
     real modules as "other kits" and stubbed them. Lesson: compute prefix lengths with `#"..."`, never by
     counting by hand.
+
+## SESSION 72 — S72 (2026-12-31): speed ledger (Sally's shields) · Dante (portrait, camera, afterimages, rewards, health) · iframe glow · GER
+- **Never "restore" a speed; separate the boost from the base.** Every permanent-speed bug of this
+  repo came from the same shape: an ability writes an absolute speed and later writes a remembered
+  or hard-coded value back. hitReg's slash is additive (-5/-10, later +5/+10); when the two cross,
+  the addition lands on the restored base and stays (shield 26/45 -> slash 21/35 -> shield ends
+  16/30 -> bleed ends 21/40). The fix is architectural, not another guard: the raw attributes stay
+  the untouched base (every slow and every old ability keeps working on them) and a timed boost is
+  a MULTIPLIER with expiry (`Server/modules/speedEffects.luau`) published as character attributes
+  and applied by the client's single WalkSpeed writer. Attributes live on the character, so a
+  respawn cleans them by construction. Lesson: when the owner says "he probado muchas cosas",
+  stop patching restores and remove the thing that can drift.
+- **Reproduce the owner's sequence with the REAL function text before believing a diagnosis.** The
+  twin of `applySharedSpeed` (old vs new) driven by shield -> slash -> end -> restore printed
+  "old code left 21 / 40 for good" exactly; the new text never writes a raw speed (0 writes).
+- **A dead band plus a snap threshold is a sawtooth under constant motion.** The OM camera's
+  height filter followed 25 % of the excess below 0.5 studs and jumped at 0.5: downhill the lag
+  grew, snapped, grew... ("pequeño temblor"). Driving the REAL function text with a simulated
+  descent at three speeds and measuring the largest per-frame step (0.50-0.60 old, 0.13-0.31 new)
+  turned an arithmetic inference into a number. Also add hysteresis to any air/ground switch that
+  feeds a filter: `FloorMaterial` flickers on ramps.
+- **Three Explore agents in parallel are worth their cost for "where is X and how does it work"
+  questions** (camera jitter, iframe glow, GER + afterimages), provided the brief asks for
+  file:line evidence, verbatim snippets and explicit NOT FOUND lists, and each conclusion is then
+  read in the code before editing. They found in one pass what would have been forty greps:
+  `ExeIframeHighlight` (stunning.luau 171-197), `stillCameraHeight` (camera 265-278), the GER
+  history wipe (RequiemSystem 235) and six distinct ghost-image mechanisms.
+- **A visual fix must ask "who else writes this instance?".** The owner wanted the iframe glow
+  outline-only, but the client indicator helpers repaint `FindFirstChildOfClass("Highlight")`,
+  i.e. that very highlight when it is the only one, and tween its fill back to 0.8. Setting the
+  fill to 1 would have silently reverted with the first indicator; the helpers now skip
+  `ExeIframeHighlight` by name.
+- **Map the owner's word to the existing mechanic before inventing one.** "El retroceso de GER"
+  is a time rewind (PivotTo 4.5 s back + 1 s anchor + 6 s stun), not a knockback: CACHE S60/S61/S64
+  say so. The real defects were the history wipe after each rewind and the give-up when the
+  history was empty. An EXE attacking from the spot it occupied 4.5 s ago is rewound to that spot
+  by design: say it, and let the owner decide whether she wants a push instead.
+- **Per-client effects need no new remote when the state is already replicated.** The wingbeat
+  afterimages read the tags `dante` + `flying` (the server already manages `flying`) in a small
+  LocalScript; every client draws its own images under `workspace.CurrentCamera`, nothing is
+  created on the server. That is the answer to "por cliente es mas rapido, no?": yes for visuals.
+- **Assets without the game**: `assetdelivery.roblox.com` answers 401 without a cookie, but
+  `thumbnails.roblox.com/v1/assets?assetIds=...&size=420x420&format=Png` returns public images. A
+  composite of the owner's screenshot with the portrait at the new scale (frame geometry derived
+  from the screenshot and the old stats) is enough to sanity-check a size change.
+- **Keep an invariant check next to every hand-computed constant.** The first player-list and
+  game-over portrait sizes divided by the frame aspect instead of multiplying; the "still square"
+  check (width / height ratio of the entry) went red and caught it before delivery.
+- **Mistakes in the bench this session (all caught by a red check, none reached the repo):**
+  `setWalkSpeed` returns nothing (read `humanoid.WalkSpeed`); a mock character without a Parent
+  is correctly refused by the ledger (parent it); `S.drain(3.6)` can stop one float-epsilon before
+  an expiry (drain a little past it); `S.drain` fires Heartbeat once, so frame-driven scripts need
+  `S.step`; the mock lacked `Vector3.X/Y/Z`, Part `AssemblyLinearVelocity` and the Part properties
+  on MeshPart (a MeshPart IS a BasePart: give it the Part defaults through `__index`); `"..." :format`
+  is not Luau; `\d` is not a Lua pattern class; a module-level local (`ReplicatedStorage`) must be
+  injected into a cut function's environment.
+- **"Old" means HEAD: when the owner has committed the previous delivery, its scenarios stop being
+  red on the old tree.** Flip their expectations to "both pass" and keep the red proof in CACHE.
+- **A server script with a `ñ` identifier has been dead for months** (`movementGuard.server.luau`,
+  flagged since S39). Do not "repair" it silently: compiling again would switch the anti-cheat on
+  and rubber-band players. Report it, as before.
+- **Fetch first, then re-base.** The owner had committed both previous zips, her own data change
+  and a file from another chat; the local copy was byte-identical to origin/main, so the stash was
+  dropped and the work started from 29f8c13 with a clean tree.

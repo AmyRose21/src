@@ -15,9 +15,11 @@ local isStudio = RunService:IsStudio()
 local forceRemoveShield = signalsFolder:FindFirstChild("forceRemoveShield")
 local replication = require(serverGameFolder:FindFirstChild("replication"))
 local soundEffects = require(serverGameFolder:FindFirstChild("soundEffects"))
-local guiModule = require(serverGameFolder:FindFirstChild("gui"))
 local cooldowns = require(modules.cooldowns)
 local stunning = require(serverGameFolder:FindFirstChild("stunning"))
+-- [S72 · SPEED LEDGER] los aumentos de velocidad de los escudos van por multiplicadores con
+-- caducidad (Server/modules/speedEffects.luau); la velocidad base ya no se escribe a mano.
+local speedEffects = require(modules:FindFirstChild("speedEffects"))
 
 local CONSTANTS = {
 	HP_SELF_NORMAL = 45,
@@ -163,31 +165,14 @@ function sally.shieldShare(player: Player, otherPlayerCharacter: Model, shieldNa
 	sallyShieldHealth.Name = "shieldHealth"
 	sallyShieldHealth.Parent = targetDisplayer
 
+	-- [S72 · SPEED LEDGER] Buff de velocidad 26/45 (x1.625 caminar, x1.5 correr) durante 2.5 s.
+	-- Antes escribia 26/45 en stats y los "restauraba" a 16/30 con un callback condicionado:
+	-- si un golpe del EXE (-5/-10 y luego +5/+10) se cruzaba con el buff, la suma
+	-- posterior dejaba la velocidad alta para siempre (speed permanente). Ahora la base no
+	-- se toca: el multiplicador caduca solo y no hay nada que restaurar. Un segundo
+	-- escudo compartido en menos de 2.5 s renueva el mismo id (no se apila).
 	local function applySharedSpeed(targetP)
-		local tChar = targetP.Character
-		if not tChar or tChar:HasTag("SallyShieldBuff") then return end
-		tChar:AddTag("SallyShieldBuff")
-
-		-- [NERF] El buff de velocidad ahora es 26/45 para todos temporalmente
-		guiModule.changePlayerStats(targetP, {
-			walkingSpeed = 26,
-			runningSpeed = 45
-		})
-
-		-- Usar un ID único para que no se solapen los buffs y se cancelen entre sí
-		local buffId = tick()
-		tChar:SetAttribute("LatestSharedSpeedBuffId", buffId)
-
-		task.delay(2.5, function()
-			if targetP and targetP.Character and targetP.Character:GetAttribute("LatestSharedSpeedBuffId") == buffId then
-				targetP.Character:RemoveTag("SallyShieldBuff")
-				-- [NERF] Se restauró a 16/30 (velocidad base normal) para todos, incluyendo a Sally True
-				guiModule.changePlayerStats(targetP, {
-					walkingSpeed = 16,
-					runningSpeed = 30
-				})
-			end
-		end)
+		speedEffects.apply(targetP, "sallyShieldShare", { walk = 26 / 16, run = 45 / 30, duration = 2.5 })
 	end
 
 	applySharedSpeed(player)
@@ -232,25 +217,17 @@ function sally.doShieldActionEffect(player: Player)
 	if character:GetAttribute("ShieldBoostActive") then return end
 	character:SetAttribute("ShieldBoostActive", true)
 
-	local currentStats = guiModule.getPlayerStats(player, {"walkingSpeed", "runningSpeed"})
-	if not currentStats then return end
+	-- [S72 · SPEED LEDGER] el impulso de la accion del escudo (26/50 = x1.625 caminar,
+	-- x1.667 correr) tambien va por multiplicador con caducidad: nada que restaurar.
+	speedEffects.apply(player, "sallyShieldAction", { walk = 26 / 16, run = 50 / 30, duration = buffDuration })
 
 	character:AddTag("invincibility")
-	guiModule.changePlayerStats(player, {
-		walkingSpeed = 26,
-		runningSpeed = 50
-	})
 
 	local boostId = tick()
 	character:SetAttribute("LatestKeepActiveBoostId", boostId)
 
 	task.delay(buffDuration, function()
 		if character and character.Parent and character:GetAttribute("LatestKeepActiveBoostId") == boostId then
-			-- [NERF] Restaurar a 16/30 al terminar el Boost del escudo
-			guiModule.changePlayerStats(player, {
-				walkingSpeed = 16,
-				runningSpeed = 30
-			})
 			character:SetAttribute("ShieldBoostActive", nil)
 			if character:HasTag("invincibility") then
 				character:RemoveTag("invincibility")

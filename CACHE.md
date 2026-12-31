@@ -3,7 +3,13 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2026-12-31 (Session 71 — S71: defensive order of the EXE hits is now SHIELD -> EVASION ->
+> Last updated: 2026-12-31 (Session 72 — S72: new SPEED LEDGER (`Server/modules/speedEffects.luau`):
+> timed speed boosts are multipliers with expiry published as character attributes and applied by the
+> client; Sally's shields use it, which removes the permanent-speed bug (raw speed is never written);
+> Dante: portrait sizes, slope camera shake, wingbeat afterimages per client, landing i-frames and
+> speed rewards, Quick Swing speed, health 125; iframe glow outline only; GER keeps the EXE history and
+> its clones are fewer / slower / longer lived. 14 files, 424-check bench. See §42.
+> Previous (Session 71 — S71: defensive order of the EXE hits is now SHIELD -> EVASION ->
 > temporal -> health at all nine chain sites; Amy Prime's counter lost its `counterHit` to the 0.03 s
 > remote throttle whenever the EXE was already inside the radius (impact messages exempt + server range
 > 12 -> 18); the Stand panel is owner-only (no Studio bypass, mobile button gated); Dante's asset ids
@@ -5033,3 +5039,100 @@ The animations and sounds of Dante are INSTANCE children of his scripts in Pursu
 `WingbeatPrepare`, `WingbeatLeap`, `WingbeatHit`, sounds `Swing1/2`, `Hit`) — the dump has no ids for them;
 the TD ids the owner already published live in `dataStorage.animations.dante` (§20). In TD the portrait goes
 into `dataStorage.characterIcons.dante` (today Amy's placeholders) — NOT edited (owner's data file).
+
+## 42. SESSION 72 (2026-12-31) — S72: SPEED LEDGER (SALLY SHIELDS) · DANTE (PORTRAIT, CAMERA, AFTERIMAGES, REWARDS, HEALTH) · IFRAME GLOW · GER
+
+### 42.1 Owner request (eleven items, one message, with a screenshot of the oversized Dante portrait)
+1. The Dante portrait is too big in the health bar and (surely) in the allies view (player list): make it fit.
+2. Going down slopes Dante's camera has a slight shake.
+3. Wingbeat leaves afterimage residue during the flight; the ghost effects are rendered per client.
+4. Iframe glow: both the anti-stun frames and the EXE anti-stun iframe (red and yellow) must show
+   only the SILHOUETTE, not the whole body.
+5. After Wingbeat, landing gives 1.5 s of survivor i-frames (the classic invisible ones); if the
+   attack hit, 2.5 s and +20 % speed for 3.5 s.
+6. Dante's max health 165 -> 125.
+7. Fix Sally's shields: a bug leaves Sally with a permanent speed.
+8. Quick Swing that hits: +15 % speed for 2 s.
+9. Harden the speed boost against bugs caused by abilities ("he probado muchas cosas").
+10. GER is not doing its "retroceso" correctly; its afterimages: fewer, at longer intervals, lasting longer.
+
+### 42.2 Base of this session
+HEAD 29f8c13 = origin/main (the owner had committed the S70 + S71 zips verbatim, the Dante portrait
+ids in `dataStorage.characterIcons.dante` and a new `Studio/MapDiet_CommandBar.luau` from another
+chat). From S72 on the S70/S71 bench scenarios are plain regression tests (their red-on-old proof
+stays in sections 40/41).
+
+### 42.3 The fix — 12 modified files + 2 new files (all in the S72 zip with CACHE.md / LEARNING.md)
+| # | File | Change | Bench |
+|---|------|--------|-------|
+| 1 | `Server/modules/speedEffects.luau` (NEW) | **Speed ledger**: a boost is a MULTIPLIER with a time expiry (`apply(player, id, {walk, run, duration})`); the product of the active boosts is published on the character as attributes `SpeedScaleWalk` / `SpeedScaleRun`; loop every 0.2 s drops expired entries; a replaced character (respawn / revive) drops the record; same id renews, different ids multiply; `remove`, `clear`, `get`; invalid input rejected | `speed` SP1–SP11 |
+| 2 | `StarterGui/client/animator/movement.luau` | `setWalkSpeed(humanoid, speed, speedKind)` multiplies by the character's scale attribute ("run" -> `SpeedScaleRun`, else `SpeedScaleWalk`); the 6 running-speed call sites pass `"run"`; the WalkSpeed is re-applied when a scale attribute changes (`reapplySpeed`) | `speed` B1–B7, D3–D4 |
+| 3 | `Server/game/abilities/sally.luau` | Shared shield and shield action no longer write 26/45 and 26/50 into `walkingSpeed`/`runningSpeed` nor "restore" 16/30: `speedEffects.apply(... "sallyShieldShare" {1.625, 1.5, 2.5 s})` and `..."sallyShieldAction" {1.625, 1.667, buffDuration}`; `ShieldBoostActive` / `invincibility` of the action kept; unused `guiModule` import removed | `speed` C1–C6, D1 |
+| 4 | `Server/game/abilities/thiefAbilities.luau` | The thief's copy of the shared-shield buff uses the same ledger entry (same id: never stacks) | `speed` D2 |
+| 5 | `Server/game/abilities/dante.luau` | Landing: 1.5 s i-frames (`finishWingbeat` "land"); a flight that hit leaves a pending reward paid at the landing message: 2.5 s i-frames + boost `danteWingbeatHit` 1.2 x 3.5 s; Quick Swing that hits: `danteQuickSwingHit` 1.15 x 2 s | `dante72` D0–D18 |
+| 6 | `Server/game/morphs.server.luau` | Dante's health 125 | `dante72` D19 |
+| 7 | `Server/game/stunning.luau` | `EXE_HIGHLIGHT_FILL_TRANSPARENCY = 1` (was 0.6): the gold / red glow is outline only | `glow` G1–G6 |
+| 8 | `StarterGui/client/indicators/shortcuts.luau` | Indicator helpers use `indicatorHighlight(target)` (the child named "highlight", never `ExeIframeHighlight`) so they cannot repaint / refill the iframe glow | `glow` G7–G9 |
+| 9 | `Client/Camara de OM.client.luau` | Still-camera height filter: proportional follow without the 0.5 studs snap; `isStillGrounded` hysteresis (`StillAirGrace` 0.12 s) against the ground/air flicker of slopes | `camera` C1–C10 |
+| 10 | `Server/game/misc/RequiemSystem.server.luau` | GER: the EXE history is no longer wiped after a rewind; without history the counter still anchors, stuns and damages (before: it gave up) | `ger` R1, R3–R5 |
+| 11 | `Server/game/misc/StandShareSystem.server.luau` | Shared GER: history not emptied either | `ger` R2 |
+| 12 | `StarterGui/client/RequiemClient.client.luau` | Rewind clones: one every 0.12 s (was one per frame), min 3 studs apart (1.5), max 14, fade 0.9 s (0.25) | `ger` R6–R10 |
+| 13 | `StarterGui/client/DanteWingbeatGhosts.client.luau` (NEW) | Wingbeat afterimages on EVERY client from the replicated tags `dante` + `flying` (no server instances, no new remote): one image every 0.09 s while moving, each fades in 0.7 s, max 12 alive; clones of the visible `DanteRig` parts (textures and face kept) under `workspace.CurrentCamera` | `ghosts` X1–X9 |
+| 14 | `StarterGui/client/dataStorage.luau` | Dante portrait sizes (square image): health bar 1.15 x bar height (was 1.736), player list 1.25 x row (2.216), game over 1.82 x frame (2.754), same centres, positions recomputed so they stay square | `dante72` P1–P4 |
+
+### 42.4 Root causes (verified, reproduced on the OLD tree)
+- **Sally's permanent speed**: every shield wrote the speed by hand and restored it with a
+  callback guarded by an id. hitReg's slash subtracts 5/10 and adds them back when the bleed
+  ends. Sequence on the old code (bench C3): shield share (26/45) -> slash (21/35) -> shield ends
+  (writes 16/30) -> bleed ends (+5/+10) = **21/40 for good** (the client clamp hides it for most
+  characters; Sally True keeps 40 because her clamp ceiling is 41). With the ledger the raw speed
+  is never written: 16/30 before, during and after. Side effect: the shared shield's RUNNING
+  boost (45) now really works — before, `speedBoosts.evaluateSpeed` reset it to 30 in the same
+  frame because the tag `SallyShieldBuff` is not in `speedsBoosts`.
+- **Camera shake on slopes**: `stillCameraHeight` (OM camera, only for still-camera characters =
+  Dante) followed 25 % of the excess below 0.5 studs and jumped to the real height at 0.5. A
+  constant descent makes the lag grow to 0.5, snap, grow again... (bench: steps of 0.50–0.60
+  studs per frame walking / running downhill; 0.13–0.31 with the new filter, i.e. the root's own
+  motion). On top of that, `FloorMaterial` flickers to Air on ramps, which switched the filter
+  off and on.
+- **Iframe glow**: one server Highlight with `FillTransparency 0.6` lit the whole body. The
+  client indicator helpers pick `FindFirstChildOfClass("Highlight")`, i.e. that same highlight
+  when it is the only one, and tween its fill back to 0.8: the fill would have returned with
+  the first indicator, hence the `indicatorHighlight` helper.
+- **GER "retroceso"**: GER has no knockback; it is a time rewind (PivotTo to where the EXE stood
+  up to 4.5 s ago, 1 s anchored, then a 6 s stun + reflected damage). `executeReturnToZero`
+  deleted the EXE's history after every rewind and gave up entirely when the history was empty.
+  A manual trigger (H) right after an automatic counter therefore moved the EXE 20 studs instead
+  of ~190 (bench R4), and an attacker without history was left alone. NOTE: an EXE that attacks
+  from the same spot it occupied 4.5 s ago is rewound to that same spot by design — if the
+  owner wants a push away from Amy in that case, that is a new mechanic to decide.
+- **Afterimages of the rewind**: one clone per frame, faded in 0.25 s.
+
+### 42.5 Verification (rule 6)
+- `scripts/s70_harness/run_all.py` = **424 checks**, all green on the new tree; every S72 proof
+  is red on HEAD: `speed` 13 red of 28, `dante72` 12 of 25, `glow` 6 of 9, `camera` 6 of 10,
+  `ger` 8 of 14, `ghosts` 1 of 1. The S70/S71 scenarios (172 checks) still pass.
+- Whole-repo `luau-compile`: the same 2 pre-existing failures (section 39.5). `luau-analyze` per
+  changed file vs HEAD: identical diagnostics apart from line-number shifts and the Roblox-defs
+  artifacts (the only new hint, an unused `guiModule` import in sally.luau, was removed).
+- Indentation per file preserved (tabs in the tab files, spaces in morphs / dataStorage).
+- Harness additions (workspace only): scenarios `speed`, `dante72`, `glow`, `camera`, `ger`,
+  `ghosts`; `dump_tree.py` now also mirrors the camera, animator, indicators, Requiem client/server,
+  StandShare, morphs and UNTRACKED files; mock: `Vector3.X/Y/Z`, Part `AssemblyLinearVelocity`,
+  MeshPart inherits every Part property.
+
+### 42.6 Behaviour notes for the owner
+- Speed boosts of the future: `speedEffects.apply(player, "id", { walk = 1.2, run = 1.2, duration = 3 })`
+  — never write `walkingSpeed` / `runningSpeed` for a timed boost again. Slows keep using the raw
+  attributes as always (they are the base).
+- The afterimages of the wingbeat exist only while the character carries `flying` (the server adds
+  it at the jump and removes it at the end / hit): nothing appears during the bounce after a hit.
+- Dante's landing i-frames are the classic tags (`iframes` + `invincibility`): invisible, no silhouette.
+- The portraits are DATA: to make the health-bar portrait bigger / smaller change the `1.15` of
+  `characterIconStats.dante` (keep the ratio 0.2212 between width and height to stay square).
+- Not touched (found, reported): `movementGuard.server.luau` still has a `ñ` identifier (line 446)
+  and does not compile — the server anti-cheat is NOT running; enabling it would change gameplay
+  (rubber-banding), so it stays as is. `springHandler_HILLTOP.server.luau` has an extra `end`.
+  `speedBoosts.evaluateSpeed` (client guardian of tag boosts) still floors the running speed at
+  the tag value, which cancels running slows for tagged characters (Sally True, Dante, EXEs): a
+  pre-existing behaviour, outside this request.

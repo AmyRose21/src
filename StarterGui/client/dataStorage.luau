@@ -288,7 +288,7 @@ local dataTable = {
                 
         lilac = { 121038768819549, 131889283690852, 96069652556611, 84771875865624 }, -- Usa iconos de Shadow (placeholder)
 
-                dante = { 84006223734377, 84006223734377, 84006223734377, 139801292171740 }, -- [DANTE] PLACEHOLDER: usa iconos de Amy (reemplazar por los propios de Dante)
+                dante = { 84006223734377, 84006223734377, 84006223734377, 139801292171740 }, -- [DANTE] retrato de PursuitCore (4 = en persecucion); tamaño en characterIconStats
         }, 
 
         characterIconStats = {
@@ -338,7 +338,9 @@ local dataTable = {
                 
                 lilac = { UDim2.new(0.452, 0, 2.199, 0), UDim2.new(-0.14, 0, -1.097, 0) },
 
-                dante = { UDim2.new(0.384, 0, 1.736, 0), UDim2.new(-0.13, 0, -0.782, 0) }, -- [DANTE] PLACEHOLDER: stats de Amy
+                -- [DANTE · S72] retrato propio (imagen cuadrada y opaca): al 66 % del tamano que tenia con
+                -- los stats de Amy. Cuadrado de 1.15 x alto de la barra, centrado en la zona del retrato.
+                dante = { UDim2.new(0.254, 0, 1.15, 0), UDim2.new(-0.065, 0, -0.489, 0) },
         },
 
         gameOverIconStats = {
@@ -388,7 +390,8 @@ local dataTable = {
                 
         lilac = { UDim2.new(0.092, 0, 3.123, 0), UDim2.new(-0.078, 0, -1.926, 0) },
 
-                dante = { UDim2.new(0.077, 0, 2.754, 0), UDim2.new(-0.075, 0, -1.543, 0) }, -- [DANTE] PLACEHOLDER: stats de Amy
+                -- [DANTE · S72] mismo retrato al 66 % (vease characterIconStats)
+                dante = { UDim2.new(0.051, 0, 1.82, 0), UDim2.new(-0.062, 0, -1.076, 0) },
         },
 
 
@@ -441,7 +444,8 @@ local dataTable = {
 
                 amyrosefrontier = { UDim2.new(0.19, 0, 2.216, 0), UDim2.new(-0.208, 0, -1.032, 0) },
 
-                dante = { UDim2.new(0.19, 0, 2.216, 0), UDim2.new(-0.208, 0, -1.032, 0) }, -- [DANTE] PLACEHOLDER: stats de Amy
+                -- [DANTE · S72] lista de jugadores / aliados: cuadrado de 1.25 x alto de la fila (antes 2.216)
+                dante = { UDim2.new(0.107, 0, 1.25, 0), UDim2.new(-0.166, 0, -0.549, 0) },
         }, 
 
         bindIcons = {

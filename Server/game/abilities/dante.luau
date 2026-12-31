@@ -86,6 +86,7 @@ local isStudio = RunService:IsStudio()
 -- // MODULOS TD //
 local stunning = require(serverGameFolder:FindFirstChild("stunning"))
 local cooldowns = require(modules:FindFirstChild("cooldowns"))
+local speedEffects = require(modules:FindFirstChild("speedEffects")) -- [S72] aumentos de velocidad blindados
 local guiModule = require(serverGameFolder:FindFirstChild("gui"))
 local replication = require(serverGameFolder:FindFirstChild("replication"))
 local abilitiesRemote = ReplicatedStorage:WaitForChild("remotes"):WaitForChild("abilities")
@@ -159,6 +160,19 @@ local LMS_WINGBEAT_DAMAGE = { MIN = 40, MAX = 85 } -- [S58] en LMS: 40..85 (mism
 local PASSIVE_TAG = "dantePassive"       -- +5% al correr, siempre que sea Dante
 local PASSIVE_LMS_TAG = "dantePassiveLMS" -- +10% al correr en Last Man Standing
 local PASSIVE_TICK = 0.5
+
+-- [S72 · RECOMPENSAS PEDIDAS POR LA DUENA]
+--   * Aterrizar tras el vuelo del Golpe de Alas: 1.5 s de i-frames de superviviente
+--     (los de toda la vida: invisibles, sin silueta).
+--   * Si el vuelo ACERTO: al aterrizar 2.5 s de i-frames y +20 % de velocidad por 3.5 s.
+--   * Golpe Rapido que acierta: +15 % de velocidad por 2 s.
+-- La velocidad va por el SPEED LEDGER (multiplicador con caducidad); la base no se toca.
+local LANDING_IFRAMES = 1.5
+local LANDING_HIT_IFRAMES = 2.5
+local LANDING_HIT_SPEED = { scale = 1.20, duration = 3.5 }
+local QUICK_SWING_SPEED = { scale = 1.15, duration = 2 }
+local LANDING_REWARD_WINDOW = 6 -- s que espera el servidor el aviso de aterrizaje tras un golpe
+local landingRewards = {}  -- [Player] = os.clock() hasta el que vale el premio de aterrizaje
 
 local KNOCKBACK = 25           -- original: 25 en ambos golpes
 -- Duracion/potencia del knockback = LinearVelocity "StunVelocity" del original
@@ -450,6 +464,15 @@ local function finishWingbeat(player, how)
 	if state.hitDone and how ~= "cancel" then
 		cooldowns.forceEndCooldown(player, QS_CD)
 	end
+	-- [S72] aterrizaje normal (el cliente avisa "danteWingbeatLand"): 1.5 s de i-frames
+	if how == "land" and character then
+		grantIframes(character, LANDING_IFRAMES)
+	end
+	-- [S72] el vuelo cerro con un golpe: el premio de aterrizaje se paga cuando el
+	-- cliente avise que toco suelo (rebote incluido)
+	if state.hitDone and how == "hit" then
+		landingRewards[player] = os.clock() + LANDING_REWARD_WINDOW
+	end
 	-- [original] Sprinting / CanSprintToggle a true al terminar
 	guiModule.changePlayerStats(player, { canRun = true })
 end
@@ -527,6 +550,10 @@ function dante.quickSwingHit(player, targetModel, source)
 	if isSupportUnit(targetChar) then
 		cooldowns.createCooldown(player, QS_CD, COOLDOWNS.QUICK_SWING_SUPPORT)
 	end
+	-- [S72] Golpe Rapido que acierta: +15 % de velocidad por 2 s
+	speedEffects.apply(player, "danteQuickSwingHit", {
+		walk = QUICK_SWING_SPEED.scale, run = QUICK_SWING_SPEED.scale, duration = QUICK_SWING_SPEED.duration,
+	})
 end
 
 -- // WINGBEAT ================================================================
@@ -667,16 +694,34 @@ function dante.wingbeatHit(player, targetModel)
 end
 
 -- El cliente aterrizo: el vuelo termino sin mas (el cooldown sigue contando).
+-- [S72] Aterrizar da 1.5 s de i-frames; si el vuelo habia acertado (el vuelo ya
+-- cerro con "hit" y Dante reboto) da 2.5 s y +20 % de velocidad por 3.5 s.
 function dante.wingbeatLand(player)
 	local state = wingbeatState[player]
-	if not state or state.phase ~= "jump" then return end
-	finishWingbeat(player, "land")
+	if state and state.phase == "jump" then
+		finishWingbeat(player, "land") -- concede los 1.5 s dentro
+		return
+	end
+	local reward = landingRewards[player]
+	if not reward or reward < os.clock() then
+		return
+	end
+	landingRewards[player] = nil
+	local character = getDanteCharacter(player)
+	if not character then
+		return -- aturdido / abatido / muerto al tocar suelo: sin premio
+	end
+	grantIframes(character, LANDING_HIT_IFRAMES)
+	speedEffects.apply(player, "danteWingbeatHit", {
+		walk = LANDING_HIT_SPEED.scale, run = LANDING_HIT_SPEED.scale, duration = LANDING_HIT_SPEED.duration,
+	})
 end
 
 -- // LIMPIEZA //
 Players.PlayerRemoving:Connect(function(player)
 	wingbeatState[player] = nil
 	swingOpenUntil[player] = nil
+	landingRewards[player] = nil -- [S72]
 	if player.Character then
 		releaseIframes(player.Character)
 		clearPassiveTags(player.Character)

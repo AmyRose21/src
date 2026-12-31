@@ -309,19 +309,29 @@ local function createAnimeClones(targetExePlayer)
 		end
 	end
 
+	-- [S72 · GER · CLONES] Peticion de la duena: menos imagenes fantasma, en lapsos mas
+	-- largos y que tarden mas en desaparecer. Antes: una por fotograma (~60 por segundo,
+	-- solo descartando las que estuvieran a menos de 1.5 studs) y desvanecidas en 0.25 s.
+	local CLONE_INTERVAL = 0.12   -- segundos entre imagen e imagen (~8 por segundo)
+	local CLONE_MIN_DISTANCE = 3  -- studs minimos entre imagen e imagen
+	local CLONE_MAX = 14          -- tope de imagenes por rebobinado
+	local FADE_TIME = 0.9         -- segundos hasta desaparecer (antes 0.25)
+
 	task.spawn(function()
-		local FADE_TIME = 0.25
 		local targetHrp = targetExe:FindFirstChild("HumanoidRootPart")
 		local lastPos = nil
+		local spawned = 0
 
 		for i = 1, #history do
+			if spawned >= CLONE_MAX then break end
 			local snapshot = history[i]
 			local currentPos = snapshot._pos
 			if targetHrp and currentPos then
 				if (currentPos - targetHrp.Position).Magnitude < 2.5 then break end
 			end
-			if lastPos and currentPos and (currentPos - lastPos).Magnitude < 1.5 then continue end
+			if lastPos and currentPos and (currentPos - lastPos).Magnitude < CLONE_MIN_DISTANCE then continue end
 			lastPos = currentPos
+			spawned += 1
 
 			local clone = baseGhost:Clone()
 			for pathStr, snapData in pairs(snapshot) do
@@ -374,7 +384,7 @@ local function createAnimeClones(targetExePlayer)
 				end
 			end)
 
-			task.wait()
+			task.wait(CLONE_INTERVAL)
 		end
 		baseGhost:Destroy()
 	end)

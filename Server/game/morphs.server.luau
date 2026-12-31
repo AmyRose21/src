@@ -175,7 +175,7 @@ local function createDisplayFolder(player: any, characterName: string): ()
         elseif characterName == "sallytrue" then
                 health.Value = 250
         elseif characterName == "dante" then
-                health.Value = 165 -- [DANTE] salud del rig original (spec)
+                health.Value = 125 -- [DANTE · S72] vida maxima 125 (pedida por la duena; antes 165, la del rig original)
         else
                 health.Value = 100
         end
@@ -228,7 +228,8 @@ end
 -- vive en RigConverter.server.luau y se activa con el tag "dante" + el
 -- atributo DanteRigAttached + el hijo "DanteRig" (triple seguro).
 -- ==========================================================================
--- Salud de Dante: 165 (spec del rig original PursuitCore), aplicada en createDisplayFolder.
+-- Salud de Dante: 125 [S72, peticion de la duena; antes 165, la spec del rig original PursuitCore],
+-- aplicada en createDisplayFolder.
 -- [S42] LEGS TD: el flujo "morphed" del cliente (animator/init.luau ->
 -- playerSounds.setPlayerSounds) hace character:WaitForChild("leg1") y
 -- WaitForChild("leg2") ANTES de cablear el sprint (movement.

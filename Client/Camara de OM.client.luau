@@ -104,7 +104,11 @@ local SETTINGS = {
 	-- [F8 · S56] estabilizador vertical de la camara quieta (solo PursuitCore)
 	StillDeadBand = 0.06,   -- variacion de altura que se ignora del todo (en el suelo)
 	StillSmooth = 0.25,     -- parte del resto que se sigue en cada frame (cambios pequenos)
-	StillSnap = 0.5,        -- cambio mayor: sigue directo (escalones, teleport, respawn)
+	StillSnap = 0.5,        -- a partir de esta distancia sigue directo (escalones, teleport, respawn)
+	-- [S72 · PENDIENTES] cortesia antes de dar por perdido el suelo: al bajar una rampa el
+	-- Humanoid alterna suelo/aire un frame si y otro no; sin esta demora la camara
+	-- cambia de modo (altura filtrada <-> directa) varias veces por segundo.
+	StillAirGrace = 0.12,
 }
 
 -- ============================================================
@@ -268,13 +272,37 @@ local function stillCameraHeight(rootY: number, grounded: boolean): number
 		return rootY
 	end
 	local diff = rootY - stillOriginY
-	if math.abs(diff) >= SETTINGS.StillSnap then
-		stillOriginY = rootY -- cambio grande: directo
-	elseif math.abs(diff) > SETTINGS.StillDeadBand then
-		stillOriginY = stillOriginY + diff * SETTINGS.StillSmooth -- cambio pequeno: suavizado
-	-- variacion por debajo de la banda muerta: la camara no se entera
+	local absDiff = math.abs(diff)
+	if absDiff <= SETTINGS.StillDeadBand then
+		-- variacion por debajo de la banda muerta: la camara no se entera
+		return stillOriginY
 	end
+	-- [S72 · PENDIENTES] Seguimiento PROPORCIONAL, sin salto. Antes habia dos tramos:
+	-- por debajo de StillSnap se seguia solo el 25 % del exceso y al llegar a 0.5 la
+	-- camara saltaba de golpe a la altura real. Bajando una pendiente corriendo la raiz
+	-- baja ~0.26 studs por frame: el retraso crecia hasta 0.5, saltaba, volvia a crecer...
+	-- (temblor). Ahora la parte que se sigue crece de forma continua desde la banda muerta
+	-- hasta StillSnap: un descenso constante da un retraso pequeno y estable, y un
+	-- escalon o teleport (>= StillSnap) sigue siendo directo.
+	local span = math.max(SETTINGS.StillSnap - SETTINGS.StillDeadBand, 0.01)
+	local follow = math.clamp((absDiff - SETTINGS.StillDeadBand) / span, 0, 1)
+	stillOriginY = stillOriginY + diff * follow
 	return stillOriginY
+end
+
+-- [S72 · PENDIENTES] suelo con histeresis para la camara quieta: el aire cuenta como aire
+-- solo si dura mas de StillAirGrace segundos.
+local stillAirSince: number? = nil
+local function isStillGrounded(midAir: boolean): boolean
+	local t = os.clock()
+	if not midAir then
+		stillAirSince = nil
+		return true
+	end
+	if stillAirSince == nil then
+		stillAirSince = t
+	end
+	return (t - stillAirSince) < SETTINGS.StillAirGrace
 end
 
 local lastCharacter = nil
@@ -579,7 +607,7 @@ RunService:BindToRenderStep("OM_V23_BobbleConfig", Enum.RenderPriority.Camera.Va
 				stillReportedChar = char
 				print("[OM-CAM] camara QUIETA para " .. char.Name .. " (v6 · S56: orbita en la raiz + altura estable)")
 			end
-			cameraOrigin = Vector3.new(origin.X, stillCameraHeight(origin.Y, not isMidAir), origin.Z)
+			cameraOrigin = Vector3.new(origin.X, stillCameraHeight(origin.Y, isStillGrounded(isMidAir)), origin.Z)
 		else
 			cameraOrigin = origin
 		end
@@ -687,6 +715,7 @@ end)
 player.CharacterAdded:Connect(function()
 	isOMActive = false
 	stillOriginY = nil -- [F8 · S56] nueva altura base en cada respawn
+	stillAirSince = nil -- [S72]
 	stillReportedChar = nil
 	inputRotation = Vector2.new(0, 0)
 	visualRotation = Vector2.new(0, 0)

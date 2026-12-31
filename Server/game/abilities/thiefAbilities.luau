@@ -11,6 +11,7 @@ local stunning = require(serverGameFolder:FindFirstChild("stunning"))
 local guiModule = require(serverGameFolder:FindFirstChild("gui"))
 local replication = require(serverGameFolder:FindFirstChild("replication"))
 local soundEffects = require(serverGameFolder:FindFirstChild("soundEffects"))
+local speedEffects = require(ServerScriptService:FindFirstChild("modules"):FindFirstChild("speedEffects")) -- [S72] speed ledger
 local helpers = require(script.Parent:WaitForChild("thiefHelpers"))
 
 -- [FIX SALLY/CAOSBLAST] Cooldowns enforcement en servidor + utilidades seguras
@@ -216,25 +217,10 @@ abilities["shieldShare"] = function(player, character, hrp, targetPos, extraArg)
 	shieldHealth.Parent = objetivoDisplay
 
 	-- Buff de velocidad momentáneo para las dos (espejo de sally.shieldShare)
+	-- [S72 · SPEED LEDGER] mismo multiplicador con caducidad que sally.shieldShare (mismo id:
+	-- si Sally y la ladrona comparten escudo a la vez no se apilan). La velocidad base no se toca.
 	local function buffVelocidad(targetP)
-		local tChar = targetP.Character
-		if not tChar or tChar:HasTag("SallyShieldBuff") then return end
-		tChar:AddTag("SallyShieldBuff")
-		guiModule.changePlayerStats(targetP, {
-			walkingSpeed = 26,
-			runningSpeed = 45
-		})
-		local buffId = tick()
-		tChar:SetAttribute("LatestSharedSpeedBuffId", buffId)
-		task.delay(2.5, function()
-			if targetP and targetP.Character and targetP.Character:GetAttribute("LatestSharedSpeedBuffId") == buffId then
-				targetP.Character:RemoveTag("SallyShieldBuff")
-				guiModule.changePlayerStats(targetP, {
-					walkingSpeed = 16,
-					runningSpeed = 30
-				})
-			end
-		end)
+		speedEffects.apply(targetP, "sallyShieldShare", { walk = 26 / 16, run = 45 / 30, duration = 2.5 })
 	end
 
 	buffVelocidad(player)

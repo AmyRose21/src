@@ -69,13 +69,22 @@ local function checkMovementAttributes(attributeNames, stats)
 	return canAct
 end
 
-local function setWalkSpeed(humanoid, speed)
+-- [S72 · SPEED LEDGER] speedKind: "run" when the value is the running speed, anything else = walking.
+	-- The server publishes the active speed boosts of the character as attributes
+	-- (SpeedScaleWalk / SpeedScaleRun, see Server/modules/speedEffects.luau); the
+	-- raw attributes of stats stay UNBOOSTED, so slows and restores of every
+	-- ability keep working on the real base and can no longer drift.
+	local function setWalkSpeed(humanoid, speed, speedKind)
 	if speed <= 0 then
 		humanoid.WalkSpeed = 0
 		return
 	end
 	local character = humanoid.Parent
 	local finalSpeed = speed
+	local scale = character and character:GetAttribute(speedKind == "run" and "SpeedScaleRun" or "SpeedScaleWalk")
+	if type(scale) == "number" and scale > 0 and scale < 10 then
+		finalSpeed = finalSpeed * scale
+	end
 	if character and (character:GetAttribute("DivaDoll") or character:GetAttribute("IsRougePrime")) then
 		if speed > 22 then
 			local isLMS = ReplicatedStorage:GetAttribute("LMSActive") == true
@@ -144,7 +153,7 @@ function movement.setRunningMechanic(humanoid, stats, displaySettings, contextAc
 			if inputState == Enum.UserInputState.Begin then
 				stats:SetAttribute("isRunning", true)
 				if stats:GetAttribute("canRun") == true and checkMovementAttributes(runBlockingAttributes, stats) == true and stats:GetAttribute("canMove") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true and humanoid:GetState() ~= Enum.HumanoidStateType.Climbing then
-					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"), "run")
 					return
 				end
 			elseif inputState == Enum.UserInputState.End then
@@ -213,7 +222,7 @@ function movement.setMovementAttributes(stats, display, humanoid, _)
 		if stats:GetAttribute(attributeName) == false then
 			if checkMovementAttributes(moveBlockingAttributes, stats) == true and stats:GetAttribute("canMove") == true then
 				if stats:GetAttribute("isRunning") == true then
-					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"), "run")
 				else
 					setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 				end
@@ -233,7 +242,7 @@ function movement.setMovementAttributes(stats, display, humanoid, _)
 			isClimbing = false
 			if checkMovementAttributes(moveBlockingAttributes, stats) == true and stats:GetAttribute("canMove") == true then
 				if stats:GetAttribute("canRun") == true and stats:GetAttribute("isRunning") == true then
-					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+					setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"), "run")
 				elseif stats:GetAttribute("isRunning") == false then
 					setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 				end
@@ -242,7 +251,7 @@ function movement.setMovementAttributes(stats, display, humanoid, _)
 	end)
 	runningSpeedChangedConnection = stats:GetAttributeChangedSignal("runningSpeed"):Connect(function()
 		if stats:GetAttribute("isRunning") == true and stats:GetAttribute("canMove") == true and stats:GetAttribute("canRun") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true then
-			setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+			setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"), "run")
 		end
 	end)
 	walkingSpeedChangedConnection = stats:GetAttributeChangedSignal("walkingSpeed"):Connect(function()
@@ -257,7 +266,7 @@ function movement.setMovementAttributes(stats, display, humanoid, _)
 		end
 		if stats:GetAttribute("canMove") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true then
 			if stats:GetAttribute("isRunning") == true and display:FindFirstChild("grabbing") == nil then
-				setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+				setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"), "run")
 			elseif stats:GetAttribute("isRunning") == false or display:FindFirstChild("grabbing") then
 				setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
 			end
@@ -287,7 +296,7 @@ function movement.setMovementAttributes(stats, display, humanoid, _)
 			end
 		elseif stats:GetAttribute("canRun") == true and checkMovementAttributes(moveBlockingAttributes, stats) == true then
 			if stats:GetAttribute("isRunning") == true then
-				setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"))
+				setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"), "run")
 				return
 			end
 			setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
@@ -303,6 +312,26 @@ function movement.setMovementAttributes(stats, display, humanoid, _)
 		checkExternalAttribute("isStunned")
 	end)
 	local character = humanoid.Parent
+	-- [S72 · SPEED LEDGER] when the server changes a boost (starts or expires) the real
+	-- WalkSpeed is written again with the new multiplier; the raw speed is untouched.
+	local function reapplySpeed()
+		if stats:GetAttribute("canMove") == false then
+			setWalkSpeed(humanoid, 0)
+			return
+		end
+		if checkMovementAttributes(moveBlockingAttributes, stats) == false then
+			return -- stunned / downed / dead: the freeze of that state stays
+		end
+		if isClimbing == true then
+			setWalkSpeed(humanoid, stats:GetAttribute("climbingSpeed"))
+		elseif stats:GetAttribute("isRunning") == true and stats:GetAttribute("canRun") == true and display:FindFirstChild("grabbing") == nil then
+			setWalkSpeed(humanoid, stats:GetAttribute("runningSpeed"), "run")
+		else
+			setWalkSpeed(humanoid, stats:GetAttribute("walkingSpeed"))
+		end
+	end
+	character:GetAttributeChangedSignal("SpeedScaleWalk"):Connect(reapplySpeed)
+	character:GetAttributeChangedSignal("SpeedScaleRun"):Connect(reapplySpeed)
 	local DEFAULT_WALK_SPEED = 10
 	local DEFAULT_RUN_SPEED = 30
 	local LERP_ALPHA = 0.1

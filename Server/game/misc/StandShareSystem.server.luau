@@ -286,7 +286,8 @@ RunService.Heartbeat:Connect(function()
 								exeHrp.Anchored = false
 							end
 						end)
-						sharedExeHistory[exePlayer] = {}
+						-- [S72 · GER · RETROCESO] el historial ya no se vacia tras el rebobinado (misma
+						-- causa del "no retrocede" de la ruta Prime: vease RequiemSystem.server.luau)
 					end
 				end
 

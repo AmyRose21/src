@@ -35,13 +35,30 @@ local shortcuts = {}
 function shortcuts.setShortcuts(character, collectionService, displayStats, highlightTemplate, tagTemplate, arrowTemplate, _,
 	tweenService, directionalTemplate, indicatorList)
 	local activeHighlightTween = nil
+	-- [S72] The indicators must never repaint the server's iframe glow ("ExeIframeHighlight",
+	-- Stunning.luau): it is outline-only now and keeps its gold / red colour. The indicator
+	-- highlight is the one named "highlight"; anything else that is not the iframe glow is
+	-- accepted as a fallback so the detectors keep working on characters without one.
+	local IFRAME_HIGHLIGHT_NAME = "ExeIframeHighlight"
+	local function indicatorHighlight(target)
+		local named = target:FindFirstChild("highlight")
+		if named and named:IsA("Highlight") then
+			return named
+		end
+		for _, child in ipairs(target:GetChildren()) do
+			if child:IsA("Highlight") and child.Name ~= IFRAME_HIGHLIGHT_NAME then
+				return child
+			end
+		end
+		return nil
+	end
 	local highlightTweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0)
 	function shortcuts.setHighlightColors(target, color, teamFilter)
 		-- team tag of each side: "team1", "team2" or nil
 		local localTeam = collectionService:HasTag(character, "team1") and "team1" or collectionService:HasTag(character, "team2") and "team2" or nil
 		local targetTeam = collectionService:HasTag(target, "team1") and "team1" or collectionService:HasTag(target, "team2") and "team2" or nil
-		if shortcuts.checkFunctionState(localTeam, targetTeam, teamFilter) == true and target:FindFirstChildOfClass("Highlight") then
-			local highlight = target:FindFirstChildOfClass("Highlight")
+		if shortcuts.checkFunctionState(localTeam, targetTeam, teamFilter) == true and indicatorHighlight(target) then
+			local highlight = indicatorHighlight(target)
 			highlight.OutlineColor = color
 			highlight.FillColor = color
 		end
@@ -49,8 +66,8 @@ function shortcuts.setShortcuts(character, collectionService, displayStats, high
 	function shortcuts.showHighlight(target, outlineTransparency, teamFilter)
 		local localTeam = collectionService:HasTag(character, "team1") and "team1" or collectionService:HasTag(character, "team2") and "team2" or nil
 		local targetTeam = collectionService:HasTag(target, "team1") and "team1" or collectionService:HasTag(target, "team2") and "team2" or nil
-		if shortcuts.checkFunctionState(localTeam, targetTeam, teamFilter) == true and target:FindFirstChildOfClass("Highlight") then
-			local highlight = target:FindFirstChildOfClass("Highlight")
+		if shortcuts.checkFunctionState(localTeam, targetTeam, teamFilter) == true and indicatorHighlight(target) then
+			local highlight = indicatorHighlight(target)
 			local fillTransparency = outlineTransparency
 			-- teammates keep an empty fill; everybody else gets at least 0.8
 			if targetTeam == localTeam and localTeam ~= nil then
@@ -68,12 +85,12 @@ function shortcuts.setShortcuts(character, collectionService, displayStats, high
 	function shortcuts.hideHighlight(target)
 		local localTeam = collectionService:HasTag(character, "team1") and "team1" or collectionService:HasTag(character, "team2") and "team2" or nil
 		local targetTeam = collectionService:HasTag(target, "team1") and "team1" or collectionService:HasTag(target, "team2") and "team2" or nil
-		if target:FindFirstChildOfClass("Highlight") then
+		if indicatorHighlight(target) then
 			if activeHighlightTween ~= nil then
 				activeHighlightTween:Cancel()
 				activeHighlightTween = nil
 			end
-			local highlight = target:FindFirstChildOfClass("Highlight")
+			local highlight = indicatorHighlight(target)
 			-- a teammate keeps the grey teammate outline
 			if localTeam == targetTeam and localTeam ~= nil then
 				highlight.OutlineColor = Color3.fromRGB(222, 222, 222)
@@ -87,13 +104,13 @@ function shortcuts.setShortcuts(character, collectionService, displayStats, high
 	end
 	function shortcuts.getHighlightColor(target)
 		local outlineColor = nil
-		if target:FindFirstChildOfClass("Highlight") then
-			outlineColor = target:FindFirstChildOfClass("Highlight").OutlineColor
+		if indicatorHighlight(target) then
+			outlineColor = indicatorHighlight(target).OutlineColor
 		end
 		return outlineColor
 	end
 	function shortcuts.createHighlight(target)
-		if target:FindFirstChildOfClass("Highlight") == nil then
+		if indicatorHighlight(target) == nil then
 			highlightTemplate:Clone().Parent = target
 		end
 	end

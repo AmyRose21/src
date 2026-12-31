@@ -153,7 +153,6 @@ local function executeReturnToZero(targetExePlayer: Player, manual: boolean?)
 	if not manual and last and now - last < RTZ_COOLDOWN then return end
 
 	local history = exeHistory[targetExePlayer]
-	if not history or #history == 0 then return end
 
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
@@ -163,7 +162,11 @@ local function executeReturnToZero(targetExePlayer: Player, manual: boolean?)
 	-- El dano reflejado se calcula ANTES de quitar los tags: el ataque que
 	-- estaba haciendo (spindash 20, agarre 25...) es lo que se le devuelve.
 	local reflectedDamage = StandPowers.counterDamage(char)
-	local oldestCFrame = history[#history]
+	-- [S72 · GER · RETROCESO] Sin historial (acaba de reaparecer o de salir de un aturdimiento
+	-- y ataca en menos de 0.1 s) no hay posicion anterior a la que volver, pero el contraataque
+	-- SIGUE: anclaje, aturdimiento y dano. Antes se abandonaba aqui sin mas y el atacante
+	-- quedaba en libertad.
+	local oldestCFrame = (history and #history > 0) and history[#history] or hrp.CFrame
 	hrp.Anchored = true -- Anclar instantáneamente
 
 	if humanoid then
@@ -232,7 +235,12 @@ local function executeReturnToZero(targetExePlayer: Player, manual: boolean?)
 		end
 	end)
 
-	exeHistory[targetExePlayer] = nil -- Eliminar por completo el registro para liberar memoria limpia
+	-- [S72 · GER · RETROCESO] El historial YA NO se borra despues de un rebobinado. Antes se
+	-- eliminaba por completo: el siguiente contraataque (o el disparo manual con H) contra el
+	-- mismo EXE solo encontraba los instantes posteriores al rebobinado anterior y lo mandaba
+	-- apenas unos studs atras, o a ningun sitio ("no hace el retroceso"). El historial esta
+	-- acotado a MAX_SNAPSHOTS (4.5 s) y se libera cuando el EXE se va; el bucle de S64 sigue
+	-- evitado por RTZ_COOLDOWN (un rebobinado por EXE cada 2.5 s) y por el stun de 6 s.
 end
 
 RunService.Heartbeat:Connect(function()

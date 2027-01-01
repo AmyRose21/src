@@ -529,11 +529,10 @@ function default.setTiltingSystem(playerCharacter, humanoidRootPart, collectionS
 end
 
 function default.SetJumpCooldown(playerHumanoid, humanoidRootPart, statsFolder)
-	-- [S75] Cooldown de salto de los SUPERVIVIENTES: 1.8 s -> 1.5 s (como en PursuitCore).
-	-- Es la espera tras aterrizar antes de volver a habilitar el estado Jumping.
-	-- Los EXE (tag "exe") conservan 1.8 s: el cambio se pidio solo para supervivientes.
+	-- [S75/S76] Cooldown de salto: 1.8 s -> 1.5 s (como en PursuitCore) para TODOS,
+	-- supervivientes y EXE (aclaracion de la duena en S76). Es la espera tras
+	-- aterrizar antes de volver a habilitar el estado Jumping.
 	local JUMP_COOLDOWN = 1.5
-	local EXE_JUMP_COOLDOWN = 1.8
 	local canJumpChangedConnection = nil
 	local childAddedConnection = nil
 	local isCooldownRunning = false
@@ -567,12 +566,8 @@ function default.SetJumpCooldown(playerHumanoid, humanoidRootPart, statsFolder)
 			isWaitingForLanding = true
 			local char = playerHumanoid.Parent
 			local keepJumpActive = false
-			local cs = game:GetService("CollectionService")
-			local jumpCooldown = JUMP_COOLDOWN
-			if char and cs:HasTag(char, "exe") then
-				jumpCooldown = EXE_JUMP_COOLDOWN
-			end
 			if char then
+				local cs = game:GetService("CollectionService")
 				if cs:HasTag(char, "rouge") or cs:HasTag(char, "eggman") or cs:HasTag(char, "cream")
 					or cs:HasTag(char, "tails") or cs:HasTag(char, "shadow") or cs:HasTag(char, "sonic")
 					or cs:HasTag(char, "sally") or cs:HasTag(char, "sallytrue") or cs:HasTag(char, "sallyspect") or cs:HasTag(char, "vanilla") or cs:HasTag(char, "fiona") then
@@ -586,7 +581,7 @@ function default.SetJumpCooldown(playerHumanoid, humanoidRootPart, statsFolder)
 				if isCooldownRunning == false then
 					isCooldownRunning = true
 					if keepJumpActive then playerHumanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false) end
-					task.wait(jumpCooldown)
+					task.wait(JUMP_COOLDOWN)
 					if statsFolder:GetAttribute("canJump") == true then
 						playerHumanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
 					end
@@ -604,7 +599,7 @@ function default.SetJumpCooldown(playerHumanoid, humanoidRootPart, statsFolder)
 						if isCooldownRunning == false then
 							isCooldownRunning = true
 							if keepJumpActive then playerHumanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false) end
-							task.wait(jumpCooldown)
+							task.wait(JUMP_COOLDOWN)
 							if statsFolder:GetAttribute("canJump") == true then
 								playerHumanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
 							end
@@ -620,7 +615,7 @@ function default.SetJumpCooldown(playerHumanoid, humanoidRootPart, statsFolder)
 						if isCooldownRunning == false then
 							isCooldownRunning = true
 							if keepJumpActive then playerHumanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false) end
-							task.wait(jumpCooldown)
+							task.wait(JUMP_COOLDOWN)
 							if statsFolder:GetAttribute("canJump") == true then
 								playerHumanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
 							end

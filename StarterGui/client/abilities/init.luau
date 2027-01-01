@@ -648,7 +648,9 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				danteWingbeatCooldown = "wingbeat",
 				-- [THE KIT · S74]
 				thekitPistolCooldown = "pistol",
-				thekitChargeUpCooldown = "chargeUp"
+				thekitChargeUpCooldown = "chargeUp",
+				-- [THE KIT · S76]
+				thekitSaveCooldown = "save"
 			}
 			local playerDisplayFolder = displayPlayers:WaitForChild(localPlayer.Name)
 			local cooldownsFolder = playerDisplayFolder:WaitForChild("cooldowns")
@@ -864,6 +866,8 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 				-- customisation system (key L) fills them on top without further changes.
 				abilities.setupAbilitySlot("thekit", "Slot1", "pistol", "F", "ButtonR2", "thekitPistol")
 				abilities.setupAbilitySlot("thekit", "Slot2", "chargeUp", "Q", "ButtonB", "thekitChargeUp")
+				-- [THE KIT · S76] habilidad beta Save & Load (E = guardar el punto; ESPACIO al morir = cargar)
+				abilities.setupAbilitySlot("thekit", "Slot3", "save", "E", "ButtonX", "thekitSave")
 
 			elseif characterClass == "blaze" then
 				abilities.setupAbilitySlot("blaze", "Slot1", "fireTornado", "F", "ButtonR2", "blazeFireTornado")

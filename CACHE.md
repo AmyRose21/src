@@ -3,7 +3,15 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2027-01-01 (Session 75 — S75: THE KIT follow-up: the bug "cannot run" fixed (the
+> Last updated: 2027-01-01 (Session 76 — S76: THE KIT, nine owner points: bullets simulated by the CLIENT from
+> the gun (the server only validates fire + impact), bullets damage the killer (normal 1.6, charged 45 -> 25 by
+> distance), free aim where the camera looks (70 degrees pitch limit), real shiftlock only while firing with the OM
+> lock, retro animations (instant cuts, 0.4 s before the fall, footsteps) and a fall that never drops (sustained
+> loop), retro body turn, the beta ability Save & Load (E saves, SPACE on the death screen loads, 30 s cd), a death
+> explosion whose pieces all fly and roll (network ownership), the anti-ragdoll rewritten (no accidental trips, the
+> stun ragdoll untouched) and the 1.5 s jump cooldown for the killers too. 13 modified + 2 created files, 213 + 111 +
+> 160 checks. See §46.
+> Previous (Session 75 — S75: THE KIT follow-up: the bug "cannot run" fixed (the
 > generic animator needs idle/walk x3 and run x4 in dataStorage), the owner's animation ids, debug mode
 > ON and following The Kit, permanent +20 % speed through the speed ledger, the "sense" passive (red
 > outline of a hidden killer), double jump +20 % altitude, survivor jump cooldown 1.5 s, death explosion,
@@ -5517,3 +5525,88 @@ dataStorage `animations.thekit` (1503-1525) + boot shape check (1733-1751) · Th
 `setupSense` (320-456) · default.luau `JUMP_COOLDOWN` (535-536) · AmyMusicManager `MUSIC_CONFIG`
 dante / thekit (40-42) · DanteMovementDebug `MONITORED_TAGS` + helpers (96-118), `watchCharacter`
 (1340) · DanteDebug.server helpers (50-70), tag hooks (465).
+
+---
+
+## 46. SESSION 76 (2027-01-01) — S76: THE KIT · CLIENT BULLETS WITH DAMAGE · AIM ANYWHERE · REAL SHIFTLOCK WHILE FIRING · RETRO ANIMATIONS · SAVE & LOAD (BETA) · ANTI-RAGDOLL FIX · JUMP 1.5 s FOR KILLERS TOO
+
+### 46.1 Owner request (one message, 8 points)
+1. The 1.5 s jump cooldown is for the killer too (S75 had kept 1.8 s for EXEs).
+2. The `fall` animation does not play on the spring (trampoline), "and I think when Kit is falling too".
+3. The animations do not have PursuitCore's retro style any more — keep it for The Kit.
+4. With the OM shiftlock on, it becomes a REAL shiftlock only while Kit is firing.
+5. Kit shoots diagonally / in front / downwards wherever the camera looks, except near the camera's pitch
+   limits (no bullet there); the bullets now DAMAGE the killer; the charged bullet deals 25 to 45 depending
+   on the distance travelled.
+6. Death explosion: the pieces must fly off noticeably and ALL of them must roll on the floor.
+7. The shots must always leave The Kit's body ON THE CLIENT; the server only validates whether he fired
+   (the original script says so) — fix the hitbox desync while walking.
+8. New beta ability "Save & Load": create the "save file"; on death the text must be "presiona espacio para
+   continuar"; "no puedes volver a intentarlo" only when no save is detected; on death Kit returns to the
+   save point, the save is consumed and the ability goes on a 30 s cooldown.
+9. Fix the anti-ragdoll (characters trip into ragdoll when they should not); do NOT touch the game's
+   intentional stun ragdoll.
+
+### 46.2 Base
+`origin/main` at `b84ceaf` (= S75 applied by the owner), fetched again before packaging. No pull was needed.
+
+### 46.3 How each point works (tunables in brackets)
+| # | What was done | Where |
+|---|---|---|
+| 1 | `default.luau`: the EXE exception (`EXE_JUMP_COOLDOWN = 1.8`) removed; the three waits use `JUMP_COOLDOWN = 1.5` for everyone. | `default.luau` (535) |
+| 2 + 3 | Animator regenerated with the retro rules of the rig's original `Animate`: instant cuts between stop / walk / run / jump / fall (`FADE_IN = 0`, other states `BASE_FADE = 0.15`), 0.4 s after a jump before the fall (`JUMP_MIN_TIME`), footsteps on every `KeyframeReached` of walk / run / crawl from `HumanoidRootPart.FeetAttach`. FALL FIX: the sustained base states (idle / walk / run / fall / crawl / downed / stunned / grabbed) are forced `Looped = true` and re-played by the per-frame net if their track stops — the re-uploaded `Kit_Fall` asset had lost its loop mark, so a single 0.5 s pass ended and the body dropped to the default pose while still in the air (that is the "spring" and "falling" case). | `TheKitAnimator.client.luau` (114-150, 784), generator `scripts/gen_thekit_animator_s76.py` |
+| 3 (body) | Retro TURN, port of `KitPassivesClient`: `Humanoid.AutoRotate = false` and on every change of `MoveDirection` the root snaps with `CFrame.lookAt` (the TD camera already turned the body, but smoothed). Skipped while the game owns the body (tags ragdolled / grabbed / stunned / downed / dead / pickups / pushed) and while the Pistol aims. | `TheKitPassives.client.luau` `setupRetroRotation` (189) |
+| 4 | While F is held and the mouse is locked (`UserInputService.MouseBehavior == LockCenter`, i.e. the OM lock is on — on touch it is always on), the Pistol turns the body to the camera's yaw every frame and sets the attribute `TheKitAiming`; the OM camera stops turning the body towards the move direction while that attribute is set. Releasing F clears it. | `pistol.luau` `setAiming` / `rotateToCamera` (138-164), `Camara de OM.client.luau` (688) |
+| 5 | Aim direction = `workspace.CurrentCamera.CFrame.LookVector`; no shot when the pitch is beyond `AIM_MAX_PITCH_DEG = 70` (the OM camera clamps at 78). The bullet is born at the rig's `Weapon` (+1.5 studs ahead) and converges with the camera's aim point (first wall or 120 studs). DAMAGE: normal bullet `stunning.ApplyDamage(victim, "TheKitPistol")` = 1.6 (the TD convention 1 x 1.6); charged bullet = stun 2 s + `{ key = "TheKitChargedShot", value = n }`, n linear from 45 at 20 studs or less to 25 at 150 studs or more. | `pistol.luau` `shoot` (174), `thekit.luau` `applyHit` / `chargedDamageFor` (381-418) |
+| 6 | Every joint type is destroyed (`JointInstance`, `WeldConstraint`, `RigidConstraint`, `BallSocketConstraint`, `HingeConstraint`); each piece gets `SetNetworkOwner(nil)` BEFORE its impulse (parts around a player are simulated by that player's client, which overwrote the server's velocity — that is why only one piece moved); outward 18-36 + up 22-42 studs/s, spin +-10 rad/s on the three axes, visible pieces collide (`Default` group) so they all roll. Reference: `LocalEffectsModule/DebrisThrower.luau` of the dump (the dump has no Kit-specific gib routine). | `thekit.luau` `explodeKitRig` (608-698) |
+| 7 | The server no longer simulates the projectile. Protocol: client `thekitFire(direction)` (validation: alive, not charging, 0.17 s rate limit) opens a shot; the client's pellet (`TheKitPellet`, 120 steps/s, 300 / 150 studs/s) scans `GetPartBoundsInRadius(pos, 5)` over the `collision` / `blockHitbox` parts of models tagged exe / decoy and sends `thekitHit(model, position)` once; the server validates it (open shot < 3 s, target exe / decoy, hitbox within 5 + 6 studs at ANY depth, impact within 60 degrees of the fired direction, line of sight to the shooter, 0.05 s hit rate limit) and applies the effect once per shot. Other players draw the bullet from the gun of the rig THEY see through `thekitShotVisual(shooterCharacter, origin, direction, charged)`. The remote throttle of the dispatcher exempts `thekitHit` (point-blank the report travels in the same frame as the shot and was dropped). | `TheKitPellet.luau`, `pistol.luau` `findHitAt` / `reportHit` (114-171), `thekit.luau` `fire` / `hit` (435-520), `abilities/init.luau` (616, 714), `TheKitPassives.client.luau` `setupShotVisuals` (566) |
+| 8 | Save & Load (the dump only describes it; implemented as an in-round checkpoint). Key E / ButtonX (Slot3 "save", icon provisional `thekitSave`). E = `thekitSave`: the server stores the root's CFrame and creates the "file": a neon yellow sphere `TheKitSavePoint` (anchored, intangible, `PointLight` + billboard "SAVE"); attribute `TheKitSaveReady = true` (the slot icon lights up). Saving again MOVES the save (one per player). Death with a save (inside a round): the body does not explode, `TheKitLoadPending = true` + `TheKitLoadUntil` (server clock deadline); the death screen replaces its "You cannot retry" line with `PRESIONA ESPACIO PARA CONTINUAR` + countdown; SPACE / ButtonA / touching the screen sends `thekitLoad`: the root goes back to the saved CFrame, the health bar returns to `maxHealth`, which makes the REAL `downed.server` revive him (`handlePlayerRevived`: tag alive, root unanchored, the TD revival bonus = i-frames + speed for every revived player), the death marks are cleared, the spectator screen is hidden if it had appeared, the save is consumed and `thekitSaveCooldown` = 30 s starts. No key within `LOAD_WINDOW = 5 s` (shorter than the TD's 6 s spectator delay): real death (Die sound + explosion) and the screen returns to the normal text. The round loop counts a waiting Kit as a survivor (the round does not end while he can still continue). Saves are cleared on round start, on a new body, on leave; outside a round (no `in-game` tag) there is no save and no wait (Studio bypass). | `thekit.luau` `save` / `load` / `onKitDeath` (787-905), `save.luau`, `thekit/init.luau`, `abilities/init.luau` (653, 870), `dataStorage.luau` (938), `CharacterLoadoutGUI.client.luau` (421, 573), `rounds.luau` (363), `TheKitPassives.client.luau` `applyDeathMode` / `showDeathGui` / `requestLoad` (363-560) |
+| 9 | Anti-ragdoll rewritten: while the game does not ask for forced physics (tags ragdolled / Pickup / grabbed / trophyGrabbed / SilverGrabbed / chokeGrabbed / pushed) the states `FallingDown` and `Ragdoll` are DISABLED (nobody can trip) and re-disabled if another script turns them on; a `StateChanged` connection + the Heartbeat loop recover any forced fall through the only legal exit (`ChangeState(GettingUp)`, never `Running`), zero the angular velocity, keep the gyro (9e9, 0, 9e9), clear `PlatformStand` / `Sit` and re-enable Motor6Ds. With one of those tags the trip states come back and the gyro lets go: the stun ragdoll works exactly as before. | `Anti-Ragdoll.client.luau` (43-141) |
+
+### 46.4 Files — 13 modified + 2 created (all in the S76 zip with CACHE.md, LEARNING.md and the guide)
+Modified: `Client/Camara de OM.client.luau`, `Server/game/abilities/init.luau`, `Server/game/abilities/thekit.luau`,
+`Server/game/rounds.luau`, `StarterGui/client/Anti-Ragdoll.client.luau`, `StarterGui/client/CharacterLoadoutGUI.client.luau`,
+`StarterGui/client/TheKitAnimator.client.luau`, `StarterGui/client/TheKitPassives.client.luau`,
+`StarterGui/client/abilities/abilityBasics/thekit/init.luau`, `StarterGui/client/abilities/abilityBasics/thekit/pistol.luau`,
+`StarterGui/client/abilities/init.luau`, `StarterGui/client/dataStorage.luau`, `StarterGui/client/default.luau`.
+Created: `StarterGui/client/TheKitPellet.luau` (ModuleScript), `StarterGui/client/abilities/abilityBasics/thekit/save.luau` (ModuleScript).
+
+### 46.5 Message map of The Kit (remote "abilities")
+CLIENT -> SERVER: `thekitFire(direction)` · `thekitHit(model, position)` · `thekitChargeUp()` · `thekitJumpSound(kind)` ·
+`thekitSave()` · `thekitLoad()`.
+SERVER -> CLIENT: `thekitChargeState(state)` (owner) · `thekitShotVisual(shooterCharacter, origin, direction, charged)` (everyone else).
+Character attributes set by the server: `TheKitDeathHandled`, `TheKitExploded`, `TheKitSaveReady`, `TheKitLoadPending`,
+`TheKitLoadUntil`; by the client: `TheKitAiming` (the Pistol while firing with the lock).
+Cooldowns: `thekitPistolCooldown`, `thekitChargeUpCooldown`, `thekitSaveCooldown` (30 s after a load).
+
+### 46.6 Assumptions (stated, easy to change)
+- Key of Save = E / ButtonX (Dante uses E for Slot1, the TD convention for Slot3 is free here).
+- Normal bullet = 1.6 damage (the TD base convention). Charged: 45 near (<= 20 studs) -> 25 far (>= 150).
+- Pitch limit for shooting = 70 degrees (camera limit 78).
+- Load window = 5 s, load restores the FULL bar, the TD revival bonus (i-frames + speed) applies on load.
+- The save marker is visible to everyone (survivors and killer); make it owner-only if wanted.
+- The death text is in Spanish (`PRESIONA ESPACIO PARA CONTINUAR`, the owner's words); constant `CONTINUE_TEXT`.
+- Icon of the save slot is provisional (reuses `creamHeal`'s id) — replace `abilityIcons.thekitSave`.
+
+### 46.7 Verification (rule 6)
+`scripts/harness/harness.py`: `thekit_s74.luau` 213/213 (groups D and E rewritten for the client-bullet protocol),
+`thekit_s75.luau` 111/111 (group N: EXE now 1.5 s), NEW `thekit_s76.luau` 160/160 (Q Save & Load against the REAL
+`downed.server.luau` — death, wait, load, revive, cooldown, timeout, spectator; R round loop slice; S dispatcher
+throttle; T death screen text / SPACE / ButtonA / touch / remote bullets; U retro turn; V fall sustained with a
+non-looped asset, spring case, 0.4 s jump rule, cuts and footsteps; W anti-ragdoll; X OM camera slice; Y pellet).
+Total 484 checks, 0 failed. `luau-compile` OK on the 15 files; `analyze.py` adds no finding.
+Bugs the bench caught: the client never sent its hit report; the server looked for the hitbox only as a direct
+child (TD dummies keep it inside the torso / root); a damage key registered before its constant existed; the hit
+report dropped by the remote throttle; a broken pellet module would have killed the whole passives script.
+
+### 46.8 Line index (S76 markers)
+thekit.luau BUILD (101), `HIT_*` / `LOS_GRACE` (127-133), `DAMAGE_*` (135-146), `SAVE_*` / `LOAD_WINDOW` (150-160),
+`EXPLODE_*` (168-173), `applyHit` (418), `fire` (435), `hit` (477), `explodeKitRig` (608, network owner 662),
+`realDeath` (772), `onKitDeath` (787), `save` (821), `load` (853) · abilities/init.luau handlers (613-629),
+throttle exemption (714) · rounds.luau `kitWaiting` (363) · TheKitPellet `spawn` (55) · TheKitPassives `CONTINUE_TEXT`
+(89), `setupRetroRotation` (189), `applyDeathMode` (363), `showDeathGui` (421), `setupShotVisuals` (566) ·
+Anti-Ragdoll `setTripStatesEnabled` / `recoverIfTripped` (63-83) · TheKitAnimator `JUMP_MIN_TIME` (114),
+`SUSTAINED_BASE` (132), `STEP_STATES` (144), `playRigFootstep` (784) · default.luau `JUMP_COOLDOWN` (535) ·
+pistol.luau `AIM_MAX_PITCH_DEG` (58), `findHitAt` (114), `rotateToCamera` (147), `shoot` (178) · abilities/init.luau
+slot 3 (870), `COOLDOWN_TO_ABILITY` (653) · dataStorage `thekitSave` (938) · CharacterLoadoutGUI (421, 571) ·
+Camara de OM `kitAimingLocked` (688).

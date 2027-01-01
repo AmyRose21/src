@@ -80,7 +80,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S75"
+local BUILD = "S76"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[THEKIT-ANIMATOR]"
 
@@ -109,11 +109,42 @@ local DEFAULT_IDS = {
 -- pantalla desde que empieza el salto (el estado Jumping del engine dura
 -- ~0.3s con JumpPower 60, pero un salto corto soltando la tecla dura menos
 -- y la animacion se cortaba antes de verse).
-local JUMP_MIN_TIME = 0.3
+-- [S76 · RETRO] El Animate original del rig deja pasar 0.4 s tras el salto antes de
+-- mostrar la caida (onJumping pone n4 = 0.4 y onFreeFall solo reproduce "fall" si n4 <= 0).
+local JUMP_MIN_TIME = 0.4
 -- [S50] Fundido de entrada por estado (el resto usa 0.15s). El salto entra
 -- rapido como en el animator del juego (whenJumping usa 0.05).
+-- [S76 · RETRO] El Animate original del rig cambia de animacion SIN fundido
+-- (playAnimation(nombre, 0, ...)): corte seco entre parada / caminar / correr / salto /
+-- caida. Es parte del estilo de PursuitCore. Los demas estados conservan un fundido corto.
+local BASE_FADE = 0.15
 local FADE_IN = {
-        jump = 0.05,
+        jump = 0,
+        idle = 0,
+        walk = 0,
+        run = 0,
+        fall = 0,
+}
+-- [S76 · CAIDA / MUELLE] Estados base SOSTENIDOS: se aferran con el bucle del motor aunque
+-- el asset re-subido haya perdido su marca de bucle (una caida de un solo pase terminaba y
+-- el cuerpo volvia a la pose por defecto todavia en el aire), y la red por frame los vuelve
+-- a lanzar si se paran. Salto y muerte son de un solo pase: no entran.
+local SUSTAINED_BASE = {
+        idle = true,
+        walk = true,
+        run = true,
+        fall = true,
+        crawl = true,
+        downed = true,
+        stunned = true,
+        grabbed = true,
+}
+-- [S76 · RETRO] Pasos del Animate original: en cada keyframe de una animacion de movimiento
+-- suena uno de los sonidos del attachment "FeetAttach" de la raiz del rig (si lo trae).
+local STEP_STATES = {
+        walk = true,
+        run = true,
+        crawl = true,
 }
 
 -- [S74] Estados de HABILIDAD / PASIVA de The Kit: los piden los modulos
@@ -750,6 +781,23 @@ end
 
 -- [S55] ESTADO BASE: locomocion / vida. Ya no mira el override (la capa de
 -- habilidad suena encima); la base siempre sigue al estado fisico del proxy.
+local function playRigFootstep(session)
+        local root = session.rig:FindFirstChild("HumanoidRootPart")
+        local attach = root and root:FindFirstChild("FeetAttach")
+        if not attach then
+                return
+        end
+        local sounds = {}
+        for _, child in ipairs(attach:GetChildren()) do
+                if child:IsA("Sound") then
+                        table.insert(sounds, child)
+                end
+        end
+        if #sounds > 0 then
+                sounds[math.random(1, #sounds)]:Play()
+        end
+end
+
 local function setBaseState(session, stateName: string)
         if session.baseState == stateName then
                 return
@@ -764,11 +812,21 @@ local function setBaseState(session, stateName: string)
                 stopOverlay(session)
         end
         if session.baseTrack and session.baseTrack ~= newTrack then
-                session.baseTrack:Stop(0.15)
+                session.baseTrack:Stop(FADE_IN[stateName] or BASE_FADE)
         end
         -- [S50] fundido de entrada por estado (el salto entra en 0.05s)
+        if STEP_STATES[stateName] and not session.stepConns[newTrack] then
+                session.stepConns[newTrack] = newTrack.KeyframeReached:Connect(function()
+                        playRigFootstep(session)
+                end)
+                table.insert(session.attrConns, session.stepConns[newTrack])
+        end
+        -- [S76] sostenido = nunca se cae aunque el asset no traiga bucle
+        if SUSTAINED_BASE[stateName] and not newTrack.Looped then
+                newTrack.Looped = true
+        end
         if session.baseTrack ~= newTrack then
-                newTrack:Play(FADE_IN[stateName] or 0.15)
+                newTrack:Play(FADE_IN[stateName] or BASE_FADE)
         end
         session.baseTrack = newTrack
         session.baseState = stateName
@@ -985,6 +1043,13 @@ RunService.Heartbeat:Connect(function(deltaTime)
                         if ABILITY_POSE_FREEZE[session.override or ""] then
                                 pcall(function() session.overrideTrack:AdjustSpeed(0) end)
                         end
+                end
+
+                -- [S76] red por frame de la BASE sostenida (parada / caminar / correr / caida...):
+                -- si su pista se para (asset sin bucle) se vuelve a lanzar sin fundido
+                if session.baseTrack and SUSTAINED_BASE[session.baseState or ""]
+                        and not session.baseTrack.IsPlaying then
+                        session.baseTrack:Play(0)
                 end
 
                 session.accumulator += deltaTime
@@ -1228,6 +1293,7 @@ local function startSession(rig: Model, label: string)
                 alive = true,
                 accumulator = 0,
                 tickCount = 0,
+                stepConns = {}, -- [S76] pasos por keyframe de las pistas de movimiento
                 dataStorageSeen = false,
                 dataStorageAttempts = 0,
                 ready = false,

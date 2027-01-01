@@ -356,7 +356,12 @@ local function beginMatchLoop()
                                         totalInGame += 1
                                         
                                         -- Verificación absoluta: Revisa la vida en displayPlayers además del tag
-                                        local isAlive = not c:HasTag("dead")
+                                        -- [S76 · THE KIT "SAVE & LOAD"] The Kit muerto con un save queda unos segundos a la
+                                        -- espera de ESPACIO (habilidad beta); la marca TheKitLoadPending la pone el servidor
+                                        -- (abilities/thekit.luau). Mientras dure, cuenta como superviviente: la ronda no termina
+                                        -- por un "muerto" que todavia puede continuar desde su punto de guardado.
+                                        local kitWaiting = c:GetAttribute("TheKitLoadPending") == true
+                                        local isAlive = not c:HasTag("dead") or kitWaiting
                                         local disp = displayPlayers:FindFirstChild(p.Name)
                                         if disp then
                                                 local hp = disp:FindFirstChild("health")
@@ -366,14 +371,14 @@ local function beginMatchLoop()
                                                 -- etiqueta de muerta y NO termina la ronda. La marca la pone
                                                 -- el servidor (StandPowers) mientras dura el tiempo borrado.
                                                 if hp and blood and hp.Value <= 0 and blood.Value <= 0
-                                                        and disp:GetAttribute("KCPhantom") ~= true then
+                                                        and disp:GetAttribute("KCPhantom") ~= true and not kitWaiting then
                                                         isAlive = false
                                                         if not c:HasTag("dead") then c:AddTag("dead") end
                                                 end
                                         end
 
                                         if c:HasTag("exe") and isAlive then hasExe = true end
-                                        if c:HasTag("alive") and isAlive then hasSurvivor = true end
+                                        if (c:HasTag("alive") or kitWaiting) and isAlive then hasSurvivor = true end
                                         
                                         if gamemodeValue.Value == "teamVsTeam" then
                                                 if c:HasTag("alive") then

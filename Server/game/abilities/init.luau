@@ -608,15 +608,26 @@ playSpringSound = function(player, springPad, _)
 	end,
 
 	-- The Kit (PursuitCore port · S74 · Server/game/abilities/thekit.luau)
-	-- (el proyectil lo simula el servidor como el FastCast del original)
+	-- [S76] la bala la simula el CLIENTE: thekitFire solo valida el disparo y thekitHit
+	-- valida el impacto (el servidor ya no simula el proyectil como el FastCast del original)
 	thekitFire = function(player, direction, _)
 		if theKitOk and theKitModule then theKitModule.fire(player, direction) end
+	end,
+	thekitHit = function(player, target, position)
+		if theKitOk and theKitModule then theKitModule.hit(player, target, position) end
 	end,
 	thekitChargeUp = function(player, _, _)
 		if theKitOk and theKitModule then theKitModule.chargeUp(player) end
 	end,
 	thekitJumpSound = function(player, kind, _)
 		if theKitOk and theKitModule then theKitModule.jumpSound(player, kind) end
+	end,
+	-- [S76 · THE KIT] Beta Save & Load: guardar el punto (E) y cargarlo con ESPACIO al morir
+	thekitSave = function(player, _, _)
+		if theKitOk and theKitModule then theKitModule.save(player) end
+	end,
+	thekitLoad = function(player, _, _)
+		if theKitOk and theKitModule then theKitModule.load(player) end
 	end,
 }
 
@@ -694,8 +705,20 @@ abilitiesRemote.OnServerEvent:Connect(function(player, ...)
 
         local ahora = tick()
         local abilityName, actionType = ...
-        local impactMessage = NEVER_THROTTLED_ABILITIES[abilityName] ~= nil
-                and NEVER_THROTTLED_ABILITIES[abilityName][actionType] == true
+        -- [S76 · THE KIT] El aviso de impacto de la Pistola (thekitHit) viaja justo DETRAS de su
+        -- disparo (a bocajarro la bala toca al EXE en el mismo frame): el throttle de 0.03 s lo
+        -- tiraba y el tiro a quemarropa no hacia nada. Pasa siempre; thekit.hit lo limita aparte.
+        -- (con ifs separados: el `or` de Luau no garantiza evaluar su segunda parte solo si hace
+        --  falta, y NEVER_THROTTLED_ABILITIES[abilityName] es nil para casi todas las habilidades)
+        local impactMessage = false
+        if abilityName == "thekitHit" then
+                impactMessage = true
+        else
+                local neverThrottled = NEVER_THROTTLED_ABILITIES[abilityName]
+                if neverThrottled ~= nil then
+                        impactMessage = neverThrottled[actionType] == true
+                end
+        end
         if not impactMessage and ultimoAbilityFire[player.UserId] and (ahora - ultimoAbilityFire[player.UserId]) < 0.03 then
                 return
         end

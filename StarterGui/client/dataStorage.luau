@@ -932,7 +932,10 @@ local dataTable = {
                 -- thekit (port PursuitCore · S74): iconos ORIGINALES de su juego (Stats.Icon de cada
                 -- movimiento). Si no se ven (asset privado), sube los tuyos y cambia la id.
                 thekitPistol = 103358458453990,
-                thekitChargeUp = 140710221632095
+                thekitChargeUp = 140710221632095,
+                -- [S76 · SAVE & LOAD] icono PROVISIONAL de la habilidad beta (PursuitCore no lo trae):
+                -- se reutiliza el de creamHeal. Cambia aqui el id cuando tengas el icono propio.
+                thekitSave = 121571036902187
                 
                 
         }, 

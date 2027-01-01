@@ -682,7 +682,11 @@ RunService:BindToRenderStep("OM_V23_BobbleConfig", Enum.RenderPriority.Camera.Va
 	if stats and stats:GetAttribute("canMove") == false then
 		canMove = false
 	end
-	if canMove and not globalIsAiming and not isUnstableAction and not isStunned and not isDowned and not isDead and not isGrabbed then
+	-- [S76 · THE KIT] "shiftlock real solo al disparar": con el bloqueo de la OM activo, mientras
+	-- The Kit dispara su cuerpo mira hacia donde apunta la camara (lo gira su Pistola, atributo
+	-- TheKitAiming) y la camara no lo vuelve a girar hacia la direccion de movimiento.
+	local kitAimingLocked = isLocked and char:GetAttribute("TheKitAiming") == true
+	if canMove and not globalIsAiming and not kitAimingLocked and not isUnstableAction and not isStunned and not isDowned and not isDead and not isGrabbed then
 		if hum.MoveDirection.Magnitude > 0 then
 			root.CFrame = root.CFrame:Lerp(CFrame.new(root.Position, root.Position + hum.MoveDirection), 0.18)
 		end

@@ -389,7 +389,7 @@ local ALLOWED_SKILLS_PER_CHARACTER = {
 	-- ranuras (eleccion de la duena: editala aqui). Sus 2 nativas no entran al pool.
 	dante = {"punch", "block", "speedBoost"},
 	-- [THE KIT · S74] Habilidades del pool que The Kit puede equipar en sus ranuras
-	-- (eleccion por defecto: editala aqui). Sus 2 nativas no entran al pool.
+	-- (eleccion por defecto: editala aqui). Sus 3 nativas no entran al pool.
 	thekit = {"punch", "block", "speedBoost"}
 }
 
@@ -417,8 +417,8 @@ local NATIVE_SKILLS_MAP = {
     lilac = {"boost", "homingAttack"},
 	-- [DANTE PARTE 2 · S54]
 	dante = {"quickSwing", "wingbeat"},
-	-- [THE KIT · S74]
-	thekit = {"pistol", "chargeUp"}
+	-- [THE KIT · S74 · S76] save = habilidad beta Save & Load
+	thekit = {"pistol", "chargeUp", "save"}
 }
 
 local CHARACTER_SLOTS_CONFIG = {
@@ -568,7 +568,9 @@ local CHARACTER_SLOTS_CONFIG = {
 	-- [THE KIT · S74] Port de PursuitCore: Pistola [F] (mantener) + Cargar Disparo [Q]
 	thekit = {
 		{ name = "Pistola [F]", slotKey = "Slot1" },
-		{ name = "Cargar Disparo [Q]", slotKey = "Slot2" }
+		{ name = "Cargar Disparo [Q]", slotKey = "Slot2" },
+		-- [S76] habilidad beta Save & Load
+		{ name = "Guardar Punto [E]", slotKey = "Slot3" }
 	}
 }
 

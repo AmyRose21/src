@@ -3,7 +3,13 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2026-12-31 (Session 73 — six owner tasks: lighter afterimages, debug monitors off
+> Last updated: 2027-01-01 (Session 76 — S76: The Kit: client bullets with server validation and damage,
+> free aim, real shiftlock while firing, retro animations + retro turn, a fall that never drops, the beta
+> Save & Load on top of the real TD death flow, a death explosion with network ownership, the anti-ragdoll
+> rewritten. Lessons: network ownership of parts near a player; validate-don't-trust protocols and their three
+> traps; the TD death flow's only revive door and its two traps; Luau `and` / `or` evaluation order; re-wiring
+> hazards; seven mock gaps. 484 checks. See the SESSION 76 section at the end.
+> Previous (2026-12-31, Session 73 — six owner tasks: lighter afterimages, debug monitors off
 > behind a constant, stun sound, blade glow, portrait lowered, Cream's new per-client effect tied to the
 > strong-phase tag. 457-check bench. Lessons: clone less instead of optimising writes; a switch is better
 > than a delete; tie a visual to the state that already replicates; the mock must copy Roblox semantics
@@ -2281,3 +2287,72 @@
 - **Process.** The owner pushed the S74 zip while this session started; the recovery was the S73
   recipe (compare every file with `origin/main`, `stash -u`, `--ff-only`, drop). The sandbox had
   been recycled (the Luau CLI was gone): reinstall 0.680 into `/tmp/luau` before any compile.
+
+## SESSION 76 — S76 (2027-01-01): The Kit — client bullets with server validation · damage · Save & Load on the TD death flow · anti-ragdoll · a fall that never drops
+
+- **Win — network ownership explains "only one piece rolls".** The explosion gave every piece a velocity on the
+  server, but parts that sit next to a player are simulated by THAT player's client: the server's velocity write was
+  overwritten on the next frame. `part:SetNetworkOwner(nil)` BEFORE the impulse (in a `pcall`: it errors on
+  anchored parts) fixed it. Rule: whenever the server launches something that rests near a player, take ownership
+  first. The dump's `LocalEffectsModule/DebrisThrower.luau` gave the velocity ranges (x/z in [-f, f], y in
+  [0.8f, 1.3f], spin +-10); the dump has NO Kit-specific gib routine, so that is the reference to quote.
+- **Win — "shots must leave the client's body" done as a protocol, not as trust.** The server stopped simulating
+  the projectile: `thekitFire(direction)` only opens a shot (rate, state); the client's pellet reports
+  `thekitHit(model, position)` once; the server validates (open shot < 3 s, target tagged exe/decoy, hitbox within
+  radius of the reported point, impact within 60 degrees of the fired direction, line of sight) and applies the effect
+  once per shot. Three details that only the bench caught: (1) the client function that found the target RETURNED the
+  model but nobody sent the message — a green-looking function that did nothing; (2) the server looked the hitbox
+  up as a DIRECT child of the model, while TD dummies keep `collision` inside the torso / root and morphs put it
+  under the rig — look it up at any depth; (3) the dispatcher's 0.03 s remote throttle dropped the hit report sent
+  in the same frame as the shot (point-blank) — exempt that action and rate-limit it inside the handler instead.
+- **Error — a constant used before its `local`.** `stunning.DAMAGE_VALUES[DAMAGE_NORMAL_KEY] = ...` sat above
+  `local DAMAGE_NORMAL_KEY`, so the key was a nil global (table index nil at load). The bench loads the real
+  module, so it cannot survive; humans reading a diff can miss it. Keep registrations below the constants block.
+- **Error — rate limit stamped before validation.** The first hit reports (invalid ones) consumed the 0.05 s hit
+  rate limit, so the valid report right behind them was rejected. Stamp after the cheap checks, before the
+  expensive ones (raycast, descendant scan).
+- **TD death flow facts (verified by running the REAL `downed.server.luau` in the harness).** The Kit is never
+  revive-eligible (Fragile), so health 0 goes straight to `handlePlayerDeath` (state DEAD, tag `dead`,
+  `forceGroundAndFreeze`, spectator after 6 s). A revive from DEAD exists through ONE door only: the health bar
+  going above 0 -> `handlePlayerRevived` (tag `alive`, root unanchored, the TD revival bonus = `iframes` tag +
+  speed for 10 s). Two traps for any "come back" ability: `forceGroundAndFreeze` keeps polling for up to 7 s and
+  anchors the root when it finds ground, so an early revive can be re-anchored (guard: unanchor while the window
+  lasts); the spectator screen appears at 6 s, so a "press SPACE to continue" window must end before (5 s). Also
+  `rounds.luao`... `rounds.luau` ends the round when nobody has `alive` and health > 0: a waiting-to-load player
+  must count as a survivor (same pattern as the King Crimson phantom).
+- **Win — a death screen that changes its text safely.** The original `KitDeath` GUI is cloned as is; the line
+  to change is found by its words ("retry" / "cannot" / "can't"), its original text stored as an attribute, and
+  restored when the wait ends. Replication order is not guaranteed (the health bar can arrive before the
+  "waiting" attribute), so the screen applies the mode on show AND on the attribute change. Touch / mouse get an
+  invisible full-screen `TextButton` (no SPACE on phones); gamepad gets ButtonA.
+- **Win — the fall that never drops.** The re-uploaded `Kit_Fall` asset lost its loop mark: one 0.5 s pass and
+  the body fell back to the default pose while still in the air (the "spring" and "falling" reports were the same
+  bug). Do not trust asset metadata: sustained base states are forced `Looped = true` and a per-frame net replays
+  a track that stopped. One-shot states (jump, die, overlays) are excluded.
+- **Win — retro look = timing, not assets.** The rig's original `Animate` cuts instantly (`playAnimation(name, 0)`),
+  waits 0.4 s after a jump before the fall (`n4 = 0.4`), and plays a footstep sound on every keyframe from
+  `FeetAttach`. Those three rules, re-implemented in the external animator plus the `lookAt` snap of the original
+  passives, restored the PursuitCore feel without touching the owner's animations.
+- **Luau reminder — `and` / `or` do not promise an evaluation order.** `X ~= nil and X[k]` and `a == "x" or X[m][n]`
+  can index the nil table. When a lookup feeds a second lookup, write explicit locals and `if`s (the dispatcher's
+  exemption now does). And when a test slice errors on a variable, check that the slice STARTS where that local
+  is declared: `ultimoAbilityFire` sat above my slice start and produced a false alarm that cost a rewrite.
+- **Re-wiring hazard.** Ability modules are wired again for every character; `BindToRenderStep` with a fixed name
+  would error the second time. A plain `RenderStepped:Connect` that returns early when idle is enough. Likewise a
+  `require` at the top level of a passives script must be protected: a broken helper module must not take the
+  double jump, the sense, the death screen and the turn down with it.
+- **Harness lessons (mock fixed in 7 places).** `local x = f()` keeps only the FIRST return value (use
+  `table.pack`). `H.flush` stops when no thread waits, so it does not advance the clock for event-driven code:
+  use `H.pump` for pure time gaps. After `H.reset()` the globals `workspace` and `H.world` are stale: re-fetch
+  with `game:GetService("Workspace")`. Mock gaps fixed: ValueBase `Changed` carries the NEW VALUE (Instance.Changed
+  carries the property name — `downed.server` relies on the former); `BindableEvent.Event` must be the same signal
+  `Fire` uses; `CFrame.new(pos, lookAt)`; the mock indexes children by name when parented, so a renamed instance
+  is not found by `FindFirstChild` (walk `GetChildren`). Mock quirks to remember: `FireServer` delivers the LOCAL
+  player as first argument (never pass one); `CFrame.Angles` uses another sign convention (build camera poses with
+  `CFrame.lookAt`); `CharacterAdded` is never fired by the mock (fire it); `Players.LocalPlayer` must exist for
+  client-side scripts; `isStudio` is true by default (flip `SPB.world.flags.isStudio` to test the live rules).
+- **Process.** The owner pushed S75 while the session started: same recipe as before (compare with `origin/main`,
+  `--ff-only`). The Luau CLI had been recycled again: reinstall 0.680 into `/tmp/luau`. `luau-compile` without
+  `--binary` prints the whole bytecode on success: always redirect to /dev/null and test the exit code.
+- **Verification.** Three benches on the real sources: 213 + 111 + 160 = 484 checks, 0 failed; compile OK on the 15
+  files; the analyzer adds no finding against the base versions.

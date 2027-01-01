@@ -1,9 +1,11 @@
 --[[
-    📖 DICCIONARIO NIVEL 3: THE KIT (port PursuitCore · SESION 74 · S76: Save & Load)
+    📖 DICCIONARIO NIVEL 3: THE KIT (port PursuitCore · SESION 74 · S76: Save & Load · S77)
 
     Configura los botones, los cooldowns y conecta los 2 movimientos de The Kit
     (Nivel 4: pistol.luau / chargeUp.luau) y, desde S76, su habilidad beta
-    Save & Load (save.luau, Slot3, tecla E). Se llama desde el router
+    Save & Load (save.luau, Slot3, tecla E). [S77] la Pistola se activa y se dispara
+    tambien con el click izquierdo (doble bind de abilities/init.luau); el guardado
+    cuesta 1 s de enfriamiento y solo se mueve cada 5 s. Se llama desde el router
     (abilityBasics/init.luau) con una rama propia ANTES de la linea
     torso:WaitForChild("torso"): The Kit es un rig-proxy de PursuitCore (hijo
     "TheKitRig") y NO trae las carpetas de los dummies del TD (arm1/arm2/head/torso).
@@ -53,7 +55,7 @@ thekit.setTheKitVariables = function(abilitiesGui, displayPlayers, character, st
         local cooldownPairs = {
                 { "pistol", "thekitPistolCooldown" },
                 { "chargeUp", "thekitChargeUpCooldown" },
-                { "save", "thekitSaveCooldown" } -- [S76] 30 s despues de CARGAR el save
+                { "save", "thekitSaveCooldown" } -- [S77] 1 s despues de cada GUARDADO (cargar ya no tiene enfriamiento)
         }
 
         local localPlayer = game:GetService("Players").LocalPlayer

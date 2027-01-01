@@ -80,7 +80,7 @@ local Players = game:GetService("Players")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
 
-local BUILD = "S76"
+local BUILD = "S77"
 local EXT_BUILD = BUILD .. "-ext"
 local PREFIX = "[THEKIT-ANIMATOR]"
 
@@ -871,6 +871,17 @@ local function computeState(session): string
                         return "crawl"
                 end
                 return "downed"
+        end
+
+        -- [S77 · STUN RAGDOLL / AGARRE DE KOLOSSOS] The Kit no tiene animacion de aturdido
+        -- ni de agarre propia: cuando el juego lo tira al suelo (tag "ragdolled": cualquier
+        -- stun, el rebote del bloqueo de Kolossos) o lo sujetan (KitLimpGrab), el cuerpo va
+        -- con la pose de derribado (el rig va entero, soldado a la raiz: no hay extremidades sueltas)
+        if character:HasTag("ragdolled") or character:HasTag("KitLimpGrab") then
+                if session.tracks.downed then
+                        return "downed"
+                end
+                return "idle"
         end
 
         -- stun y agarre con animacion propia si existe

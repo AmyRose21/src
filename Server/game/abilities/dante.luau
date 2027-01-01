@@ -467,6 +467,26 @@ end
 -- como NUMERO en el 5o argumento de ApplyStun: la cadena evasion -> escudo ->
 -- vida temporal -> vida es la del juego. Devuelve true si el golpe entro.
 local function stunTarget(character, targetModel, targetHrp, stunTime, origin, damage)
+	-- [S77 · BLOQUEO DE KOLOSSOS] Los movimientos de Dante SI se pueden bloquear: Kolossos
+	-- pierde su bloqueo y Dante rebota: 1.5 s aturdido (con la regla de PursuitCore, al suelo)
+	-- y empujado hacia atras (el mismo patron del drop dash de Sonic sobre el atacante).
+	if targetModel:HasTag("blocking") then
+		targetModel:RemoveTag("blocking")
+		local away = flatUnit(targetHrp.Position, origin)
+		if away.Magnitude < 0.01 then
+			away = Vector3.zAxis
+		end
+		local attacker = Players:GetPlayerFromCharacter(character)
+		if attacker then
+			soundEffects.playSound(attacker, "blocked")
+			stunning.ApplyStun(attacker, 1.5, targetModel, {
+				vector = away * 55 + Vector3.new(0, 15, 0),
+				duration = 0.5,
+				power = Vector3.new(20000, 20000, 20000),
+			})
+		end
+		return false
+	end
 	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
 	local dir = flatUnit(origin, targetHrp.Position)
 	if dir.Magnitude < 0.01 then

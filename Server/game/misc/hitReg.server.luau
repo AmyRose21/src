@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local ServerStorage = game:GetService("ServerStorage")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService") -- [S77] balanceo de The Kit colgado del agarre de Kolossos
 
 local settingsDisplay = ReplicatedStorage:WaitForChild("settingsDisplay")
 local assetFolder = ServerStorage:FindFirstChild("assets")
@@ -271,8 +272,16 @@ local function initiateGrab(attackerPlayer: Player, targetPlayer: Player, attack
 		local folderTorso = targetChar:FindFirstChild("torso")
 		targetNeck = folderTorso and folderTorso:FindFirstChild("neck")
 	end
+	-- [S77 · PERSONAJES DE PURSUITCORE] The Kit y Dante son un avatar proxy con el rig
+	-- soldado a la raiz: no traen ni "Torso.Neck" ni la carpeta "torso". Sin este respaldo
+	-- Kolossos no podia agarrarlos (el agarre se cancelaba en silencio). Se le sujeta por la raiz.
+	local limpGrab = targetChar:HasTag("thekit") -- [S77] The Kit cuelga como muñeco de trapo (sin animacion de agarre propia)
+	if not targetNeck and (limpGrab or targetChar:HasTag("dante")) then
+		targetNeck = targetChar.PrimaryPart
+	end
 
 	if not (torso and grabPart and targetNeck) then return end
+	if typeof(targetNeck) ~= "Instance" or not targetNeck:IsA("BasePart") then return end
 
 	if not attackerChar:HasTag("canGrabPunch") then attackerChar:AddTag("canGrabPunch") end
 
@@ -293,7 +302,12 @@ local function initiateGrab(attackerPlayer: Player, targetPlayer: Player, attack
 	grabMotor.Name = targetPlayer.Name
 	grabMotor.Part0 = grabPart
 	grabMotor.Part1 = targetNeck
-	if targetChar:HasTag("eggman") then
+	if limpGrab then
+		-- [S77] muñeco de trapo: la raiz sujeta donde va el cuello de los demas, con la marca
+		-- que hace al animator mostrar la pose de derribado en vez de la de agarre generica
+		targetChar:AddTag("KitLimpGrab")
+		grabMotor.C0 = CFrame.new(0, 0.4, 0)
+	elseif targetChar:HasTag("eggman") then
 		grabMotor.C0 = CFrame.new(0, -4, -4) * CFrame.Angles(-math.rad(-80), math.rad(180), math.rad(180))
 	else
 		grabMotor.C0 = CFrame.new(0, 0, 0)
@@ -305,9 +319,25 @@ local function initiateGrab(attackerPlayer: Player, targetPlayer: Player, attack
 	Debris:AddItem(grabbedVal, 999)
 
 	local isGrabbing = true
+	local baseC0 = grabMotor.C0
+	local swayConnection = nil
+	if limpGrab then
+		-- [S77] balanceo del cuerpo colgado: cuanto mas se mueve Kolossos, mas se mece
+		local elapsed = 0
+		swayConnection = RunService.Heartbeat:Connect(function(deltaTime)
+			if not isGrabbing or not grabMotor.Parent or not grabPart.Parent then return end
+			elapsed += deltaTime
+			local speed = Vector3.new(grabPart.AssemblyLinearVelocity.X, 0, grabPart.AssemblyLinearVelocity.Z).Magnitude
+			local amplitude = math.clamp(speed / 30, 0, 1) * math.rad(12)
+			local sway = math.sin(elapsed * 5.5) * amplitude
+			grabMotor.C0 = baseC0 * CFrame.Angles(math.sin(elapsed * 3.1) * amplitude * 0.5, 0, sway)
+		end)
+	end
 	local function cleanupGrab()
 		if not isGrabbing then return end
 		isGrabbing = false
+		if swayConnection then swayConnection:Disconnect(); swayConnection = nil end
+		if limpGrab and targetChar.Parent then targetChar:RemoveTag("KitLimpGrab") end
 		if attackerChar.Parent then attackerChar:RemoveTag("grabbing"); attackerChar:RemoveTag("canGrabPunch") end
 		if targetChar.Parent then targetChar:RemoveTag("grabbed") end
 		if grabbingVal.Parent then grabbingVal:Destroy() end

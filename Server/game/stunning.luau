@@ -603,6 +603,56 @@ function stun.MirrorDecoyDamage(decoyModel: Model, damageAmount: number): number
 end
 
 -- Internal helpers
+
+-- [S77 · PURSUITCORE "STUN RAGDOLL"] The characters that come from PursuitCore (The Kit,
+-- Dante) have NO stunned animation: there, being stunned IS falling limp. Here every
+-- stun that lands on one of them goes through the TD's own stun ragdoll (tag "ragdolled",
+-- PlatformStand, the body topples: the same knockdown of stun.Ragdoll) for as long as
+-- the stun lasts. Only those two characters: everyone else keeps the standing stun.
+local function isPursuitCoreCharacter(character: Model): boolean
+	return character:HasTag("thekit") or character:HasTag("dante")
+end
+
+local function beginPursuitCoreRagdoll(character: Model, knockbackDuration: number?)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not hrp then
+		return
+	end
+	local function tumble()
+		if character.Parent and character:HasTag("ragdolled") then
+			hrp.AssemblyAngularVelocity = Vector3.new(math.random(-15, 15), 0, math.random(-15, 15))
+		end
+	end
+	-- (the stun itself may already have dropped the body: then only the push matters here)
+	if not character:HasTag("ragdolled") then
+		if gerShieldBlocks(character, nil, "Ragdoll") then -- [S64] escudo de GER
+			return
+		end
+		character:AddTag("ragdolled")
+		humanoid.PlatformStand = true
+		humanoid.AutoRotate = false
+		tumble()
+	end
+	if knockbackDuration and knockbackDuration > 0 then
+		-- el empujon lleva su AlignOrientation (cuerpo derecho mientras dura): al
+		-- soltarse, el cuerpo vuelca del todo
+		task.delay(knockbackDuration + 0.05, tumble)
+	end
+end
+
+local function endPursuitCoreRagdoll(character: Model)
+	if not character:HasTag("ragdolled") then
+		return
+	end
+	character:RemoveTag("ragdolled")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Parent then
+		humanoid.PlatformStand = false
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
 local function cancelActiveAbilities(character: Model)
 	for _, tag in ipairs(ABILITY_TAGS_TO_CANCEL) do
 		if character:HasTag(tag) then
@@ -666,12 +716,22 @@ local function applyStunEffectsToCharacter(character: Model, playerInstance: Pla
 		hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
 		hrp.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
 	end
+
+	-- [S77] PursuitCore: stun = ragdoll (see beginPursuitCoreRagdoll)
+	if isPursuitCoreCharacter(character) then
+		beginPursuitCoreRagdoll(character, nil)
+	end
 end
 
 local function removeStunEffectsFromCharacter(character: Model, playerInstance: Player): ()
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if not humanoid then 
 		return 
+	end
+
+	-- [S77] PursuitCore: the limp body ends with the stun (before AutoRotate comes back)
+	if isPursuitCoreCharacter(character) then
+		endPursuitCoreRagdoll(character)
 	end
 
 	if character:HasTag(STUN_TAG) then
@@ -966,6 +1026,9 @@ function stun.ApplyStun(
 		applyStunEffectsToCharacter(character, playerToStun)
 		if knockbackInfo and knockbackInfo.vector and knockbackInfo.duration and knockbackInfo.duration > 0 then
 			applyServerSideKnockback(character, knockbackInfo.vector, knockbackInfo.power, knockbackInfo.duration)
+			if isPursuitCoreCharacter(character) then
+				beginPursuitCoreRagdoll(character, knockbackInfo.duration)
+			end
 		end
 		return true
 	end
@@ -1003,6 +1066,9 @@ function stun.ApplyStun(
 
 	if knockbackInfo and knockbackInfo.vector and knockbackInfo.duration and knockbackInfo.duration > 0 then
 		applyServerSideKnockback(character, knockbackInfo.vector, knockbackInfo.power, knockbackInfo.duration, knockbackInfo.bypassTween)
+		if isPursuitCoreCharacter(character) then
+			beginPursuitCoreRagdoll(character, knockbackInfo.duration) -- [S77] topples once the push is over
+		end
 	end
 
 	local stunnedCharacter = playerToStun.Character

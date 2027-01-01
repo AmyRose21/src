@@ -56,7 +56,7 @@ local ACTIVE_ICON_TIME = 0.35  -- tiempo que el icono queda "active" tras un dis
 
 -- [S76] constantes de la punteria
 local AIM_MAX_PITCH_DEG = 70   -- mas inclinado que esto (camara casi del todo arriba/abajo): no dispara
-local HIT_RADIUS = 5           -- original: hitboxmodule.createRadius(pos, 5, Terminators)
+local HIT_RADIUS = 7.5         -- original: hitboxmodule.createRadius(pos, 5, Terminators); [S77] area de impacto +50 %
 local AIM_POINT_DISTANCE = 120 -- studs del punto de la camara al que apunta el arma (pared si la hay antes)
 local MUZZLE_AHEAD = 1.5       -- studs que la bala adelanta al arma al nacer (no atraviesa el brazo)
 local HITBOX_PARTS = { collision = true, blockHitbox = true }

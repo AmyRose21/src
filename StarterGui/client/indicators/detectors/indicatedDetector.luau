@@ -11,6 +11,9 @@
     attribute are never indicated (hand-written addition). When another character
     receives "canIndicate" and the LOCAL character has the "DivaDoll" attribute, a
     warning message and a heartbeat sound are shown (hand-written addition).
+    [S77] Targets carrying the "KitUntrackable" tag (The Kit, 4 s after loading his
+    save) are not indicated either, and an indicator already drawn on them is removed
+    until the tag goes away.
 
     The local character's own highlight follows its "invisible" tag. Note that part
     of the hand-written "invisible" handling calls shortcuts.hideTarget, a function
@@ -55,7 +58,10 @@ return {
 				local playerEntryChildRemovedConnectionRegister = nil
 				local aliveRemovedConnectionRegister = nil
 				local canIndicateRemovedConnectionRegister = nil
-				if playerEntry:FindFirstChild("hallucinations") == nil and not collectionService:HasTag(character, "blinded") then
+				local untrackableAddedConnectionRegister = nil -- [S77 · THE KIT] 4 s tras revivir no se le rastrea
+				local untrackableRemovedConnectionRegister = nil
+				if playerEntry:FindFirstChild("hallucinations") == nil and not collectionService:HasTag(character, "blinded")
+					and not collectionService:HasTag(target, "KitUntrackable") then
 					shortcuts.setHighlightColors(target, indicatedColor, true)
 					shortcuts.showHighlight(target, 0, true)
 					shortcuts.createDirectionalIndicator(target, indicatedColor, nil, true)
@@ -72,7 +78,8 @@ return {
 					if instance == character
 						and collectionService:HasTag(target, "alive")
 						and collectionService:HasTag(character, "canIndicate")
-						and playerEntry:FindFirstChild("hallucinations") == nil then
+						and playerEntry:FindFirstChild("hallucinations") == nil
+							and not collectionService:HasTag(target, "KitUntrackable") then
 
 						shortcuts.setHighlightColors(target, indicatedColor, true)
 						shortcuts.showHighlight(target, 0, true)
@@ -84,7 +91,31 @@ return {
 					if removedChild.Name == "hallucinations"
 						and collectionService:HasTag(target, "alive")
 						and collectionService:HasTag(character, "canIndicate")
-						and not collectionService:HasTag(character, "blinded") then
+						and not collectionService:HasTag(character, "blinded")
+							and not collectionService:HasTag(target, "KitUntrackable") then
+
+						shortcuts.setHighlightColors(target, indicatedColor, true)
+						shortcuts.showHighlight(target, 0, true)
+						shortcuts.createDirectionalIndicator(target, indicatedColor, nil, true)
+						shortcuts.createArrowTag(target, indicatedColor, true)
+					end
+				end)
+				-- [S77 · THE KIT "ANTI-CAMPEO"] Mientras el objetivo lleve la marca KitUntrackable (4 s tras
+				-- cargar su save) el asesino no puede rastrearlo: el indicador global le quita el contorno,
+				-- la flecha y la etiqueta, y se los devuelve cuando la marca se va (si sigue activo).
+				untrackableAddedConnectionRegister = collectionService:GetInstanceAddedSignal("KitUntrackable"):Connect(function(instance)
+					if instance == target and shortcuts.getHighlightColor(target) == indicatedColor then
+						shortcuts.hideHighlight(target)
+						shortcuts.removeSpecificDirectionalIndicator(target)
+						shortcuts.removeArrowTag(target)
+					end
+				end)
+				untrackableRemovedConnectionRegister = collectionService:GetInstanceRemovedSignal("KitUntrackable"):Connect(function(instance)
+					if instance == target
+						and collectionService:HasTag(target, "alive")
+						and collectionService:HasTag(character, "canIndicate")
+						and not collectionService:HasTag(character, "blinded")
+						and playerEntry:FindFirstChild("hallucinations") == nil then
 
 						shortcuts.setHighlightColors(target, indicatedColor, true)
 						shortcuts.showHighlight(target, 0, true)
@@ -98,6 +129,7 @@ return {
 					local blindedAddedConnection, blindedRemovedConnection, playerEntryChildRemovedConnection, aliveRemovedConnection,
 						canIndicateRemovedConnection = blindedAddedConnectionRegister, blindedRemovedConnectionRegister,
 						playerEntryChildRemovedConnectionRegister, aliveRemovedConnectionRegister, canIndicateRemovedConnectionRegister
+						local untrackableAddedConnection, untrackableRemovedConnection = untrackableAddedConnectionRegister, untrackableRemovedConnectionRegister
 					aliveRemovedConnection = collectionService:GetInstanceRemovedSignal("alive"):Connect(function(instance)
 						if instance == target then
 							disconnectConnections({
@@ -105,7 +137,9 @@ return {
 								blindedAddedConnection,
 								blindedRemovedConnection,
 								playerEntryChildRemovedConnection,
-								canIndicateRemovedConnection
+								canIndicateRemovedConnection,
+								untrackableAddedConnection,
+								untrackableRemovedConnection
 							})
 							if shortcuts.getHighlightColor(target) == indicatedColor then
 								shortcuts.hideHighlight(instance)
@@ -121,7 +155,9 @@ return {
 								blindedAddedConnection,
 								blindedRemovedConnection,
 								playerEntryChildRemovedConnection,
-								canIndicateRemovedConnection
+								canIndicateRemovedConnection,
+								untrackableAddedConnection,
+								untrackableRemovedConnection
 							})
 						end
 					end)

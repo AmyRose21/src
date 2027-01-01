@@ -864,7 +864,8 @@ function abilities.setAbilities(currentCamera, localPlayer, character, humanoidR
 			elseif characterClass == "thekit" then
 				-- [THE KIT · S74] keys of the original (F = Pistol, held; Q = Charge Up). Native slots: the
 				-- customisation system (key L) fills them on top without further changes.
-				abilities.setupAbilitySlot("thekit", "Slot1", "pistol", "F", "ButtonR2", "thekitPistol")
+				-- [S77] dual bind: mantener el CLICK IZQUIERDO tambien dispara la Pistola (mismo boton: mantener = disparar)
+				abilities.setupAbilitySlot("thekit", "Slot1", "pistol", "F", "ButtonR2", "thekitPistol", true)
 				abilities.setupAbilitySlot("thekit", "Slot2", "chargeUp", "Q", "ButtonB", "thekitChargeUp")
 				-- [THE KIT · S76] habilidad beta Save & Load (E = guardar el punto; ESPACIO al morir = cargar)
 				abilities.setupAbilitySlot("thekit", "Slot3", "save", "E", "ButtonX", "thekitSave")

@@ -1049,7 +1049,9 @@ function DecoyAI.run(decoyClone: Model, ownerPlayer: Player, ownerHealthRef: Num
 	local function pickRandomPreyRoot(): BasePart?
 		local valid = {}
 		for _, survivor in ipairs(CollectionService:GetTagged("alive")) do
-			if not survivor:HasTag("exe") and not survivor:HasTag("dead") then
+			-- [S77 · NERF DEL CLON] The Kit queda exento de la persecucion del señuelo de
+			-- Sonic.exe: no es presa ni para este sorteo (pedido de la dueña)
+			if not survivor:HasTag("exe") and not survivor:HasTag("dead") and not survivor:HasTag("thekit") then
 				local sRoot = survivor:FindFirstChild("HumanoidRootPart")
 				if sRoot and sRoot:IsA("BasePart") then
 					table.insert(valid, sRoot)
@@ -1374,7 +1376,9 @@ function DecoyAI.run(decoyClone: Model, ownerPlayer: Player, ownerHealthRef: Num
 			local targetSeenNow = false
 			table.clear(sensedNow)
 			for _, survivor in ipairs(CollectionService:GetTagged("alive")) do
-				if not survivor:HasTag("exe") and not survivor:HasTag("dead") then
+				-- [S77 · NERF DEL CLON] The Kit no es perseguido por el señuelo de Sonic.exe:
+				-- el clon persigue a todos los demas y a el lo ignora del todo
+				if not survivor:HasTag("exe") and not survivor:HasTag("dead") and not survivor:HasTag("thekit") then
 					local sRoot = survivor:FindFirstChild("HumanoidRootPart")
 					if sRoot then
 						local sPos = sRoot.Position

@@ -69,7 +69,7 @@ local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
-local BUILD = "S76"
+local BUILD = "S77"
 local PREFIX = "[THEKIT-PASSIVES]"
 local RIG_CHILD = "TheKitRig"
 local TAG = "thekit"
@@ -418,8 +418,12 @@ local function applyDeathMode(mode, character)
 	end
 end
 
-local function showDeathGui(rig, character)
-	local source = findKitDeath(rig)
+-- source: la pantalla KitDeath suelta (la copia guardada por setupDeathGui) o, como
+-- antes, el rig que la contiene
+local function showDeathGui(source, character)
+	if source and not source:IsA("ScreenGui") then
+		source = findKitDeath(source)
+	end
 	if not source then
 		return
 	end
@@ -502,10 +506,15 @@ local function showDeathGui(rig, character)
 end
 
 local function setupDeathGui(rig, character)
-	if not findKitDeath(rig) then
+	local template = findKitDeath(rig)
+	if not template then
 		warn(PREFIX .. " el rig no trae KitPassivesClient.KitDeath: no se mostrara la pantalla 'GAME OVER' propia de The Kit.")
 		return
 	end
+	-- [S77] El servidor retira el rig del personaje en el mismo instante en que la vida
+	-- llega a 0 (la explosion son copias de sus piezas): se guarda una copia suelta de la
+	-- pantalla para poder mostrarla aunque el rig ya no este cuando llegue la noticia
+	template = template:Clone()
 	local displayPlayers = ReplicatedStorage:FindFirstChild("displayPlayers")
 	if not displayPlayers then
 		return
@@ -529,7 +538,7 @@ local function setupDeathGui(rig, character)
 			if not character.Parent or character ~= LocalPlayer.Character or not character:HasTag(TAG) then
 				return
 			end
-			showDeathGui(rig, character)
+			showDeathGui(template, character)
 		end)
 	end
 	local displayFolder = displayPlayers:FindFirstChild(LocalPlayer.Name)

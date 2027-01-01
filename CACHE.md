@@ -3,14 +3,27 @@
 > PURPOSE: Master AI cache of the repo. Read this FIRST every session to know
 > what every file does and where things go (Golden Rules 4 & 5). Written in
 > English (user request). ALWAYS include this file in the delivery zip.
-> Last updated: 2027-01-01 (Session 76 — S76: THE KIT, nine owner points: bullets simulated by the CLIENT from
+> Last updated: 2027-01-01 (Session 77 — S77: THE KIT, eleven owner points: the death ALWAYS explodes
+> (also with a save) and the real body waits HIDDEN for 10 s ("PRESIONA ESPACIO PARA CONTINUAR"); on continuing the
+> corpse of the previous body stays on the ground 6 s; the Pistol is also activated and fired with the LEFT CLICK
+> (dual bind); impact area of every shot +50 % (hit radius 5 -> 7.5 studs, client and server); Save & Load reworked:
+> the save lasts for ever until he dies, casting costs 1 s and the save can only be moved every 5 s, loading costs
+> nothing; in LMS only 3 loads, then the ability is blocked with the X (Sally's method, player attribute
+> `TheKitSaveExhausted`); on revive 2.5 s i-frames + 30 % speed (the TD's 10 s bonus is undone) and the anti-camp:
+> 4 s untrackable (tag `KitUntrackable`, the killer's indicator drops him) + stun 2 s / knockback 45 to every killer
+> within 30 studs of the star; PursuitCore STUN RAGDOLL (The Kit and Dante fall limp on every stun, tag `ragdolled`,
+> the animator shows the downed pose); Kolossos blocks Dante's moves and Kit's charged shot (attacker stunned 1.5 s and
+> pushed back) but never the pistol shots; Kolossos can now GRAB the proxy characters (The Kit hangs limp, tag
+> `KitLimpGrab`, the hold sways); the Sonic.exe decoy never hunts The Kit. 5 more files touched (stunning, hitReg,
+> decoyAI, dante, indicatedDetector) on top of the S76 set; 213 + 112 + 190 + 161 checks. See §47.
+> Previous (Session 76 — S76: THE KIT, nine owner points: bullets simulated by the CLIENT from
 > the gun (the server only validates fire + impact), bullets damage the killer (normal 1.6, charged 45 -> 25 by
 > distance), free aim where the camera looks (70 degrees pitch limit), real shiftlock only while firing with the OM
 > lock, retro animations (instant cuts, 0.4 s before the fall, footsteps) and a fall that never drops (sustained
 > loop), retro body turn, the beta ability Save & Load (E saves, SPACE on the death screen loads, 30 s cd), a death
 > explosion whose pieces all fly and roll (network ownership), the anti-ragdoll rewritten (no accidental trips, the
 > stun ragdoll untouched) and the 1.5 s jump cooldown for the killers too. 13 modified + 2 created files, 213 + 111 +
-> 160 checks. See §46.
+> 160 checks. See §46. (Its Save & Load rules were replaced by S77 — see §47.)
 > Previous (Session 75 — S75: THE KIT follow-up: the bug "cannot run" fixed (the
 > generic animator needs idle/walk x3 and run x4 in dataStorage), the owner's animation ids, debug mode
 > ON and following The Kit, permanent +20 % speed through the speed ledger, the "sense" passive (red
@@ -5610,3 +5623,92 @@ Anti-Ragdoll `setTripStatesEnabled` / `recoverIfTripped` (63-83) · TheKitAnimat
 pistol.luau `AIM_MAX_PITCH_DEG` (58), `findHitAt` (114), `rotateToCamera` (147), `shoot` (178) · abilities/init.luau
 slot 3 (870), `COOLDOWN_TO_ABILITY` (653) · dataStorage `thekitSave` (938) · CharacterLoadoutGUI (421, 571) ·
 Camara de OM `kitAimingLocked` (688).
+
+## 47. SESSION 77 (2027-01-01) — S77: THE KIT · ALWAYS-EXPLODING DEATH + 10 s CONTINUE · LEFT-CLICK PISTOL · AREA +50 % · SAVE & LOAD REWORKED (1 s / 5 s / FOR EVER, 3 LOADS IN LMS WITH THE X) · REVIVE: 2.5 s I-FRAMES + 30 % SPEED · ANTI-CAMP · PURSUITCORE STUN RAGDOLL · KOLOSSOS BLOCKS / GRABS · THE DECOY IGNORES THE KIT
+
+### 47.1 Owner request (one message, 11 points)
+1. The explosion happens ALWAYS when health reaches 0 (the death must look convincing), and Kit gets **10 s** to press continue.
+2. On continue Kit appears at the save, but his **previous corpse stays** for the indicated time before disappearing.
+3. The pistol can be **activated with left click and fired by the same button** (hold = fire).
+4. Pistol shots and the charged bullet get an **impact area +50 %**.
+5. LMS: when The Kit is left alone his save is limited to **3 saves**; once exhausted the ability stays disabled with the **X** ("like Sally's shield-share when she is alone: that same blocking method").
+6. **I-frames and +30 % speed for 2.5 s after reviving.**
+7. Anti-camping: for **4 s after reviving Kit cannot be tracked** by the killer; a killer camping the star is **stunned and pushed back** on revive ("like Metal Sonic's explosion but shorter").
+8. A save lasts **indefinitely until Kit dies**; casting costs a **1 s cooldown**; each activation only **moves** the save and he must **wait 5 s per use** to move it.
+9. **Kolossos grab protection**: if Kolossos grabs Kit he goes **limp** ("muneco de trapo"; Kit has no grab animation). PursuitCore's **stun ragdoll replaces the ordinary stun** for PursuitCore characters only (The Kit, Dante) — e.g. being blocked by Kolossos sends them into stun ragdoll.
+10. Kolossos can **block Dante's moves and Kit's charged shot, but NOT the pistol shots**.
+11. **Nerf Sonic.exe's clone**: it never chases The Kit (everyone else yes; The Kit is exempt).
+
+### 47.2 Base
+`origin/main` at `b84ceaf` (= S75 applied by the owner; S76 has NOT been applied by the owner yet, so the S77 zip carries every file that differs from `origin/main`, i.e. the S76 + S77 changes together). Fetched again before packaging: unchanged.
+
+### 47.3 How each point works (tunables in brackets)
+| # | What was done | Where |
+|---|---|---|
+| 1 | Death with a save no longer "waits without exploding": `onKitDeath` ALWAYS releases the charge and spawns the debris model (`spawnDebris`: one loose copy per visible piece, `TheKitDebris`), then, with a save, HIDES the real rig (`hideRig`: transparency 1 on every BasePart / Decal, restored by `showRig`) and opens the wait [`LOAD_WINDOW = 10`]. While the wait lasts the spectator screen the TD shows 6 s after a death is hidden every 0.25 s. No key within 10 s: the wait closes, the save is cleared, the real rig is destroyed and the spectator screen is shown (a real death). | thekit.luau `spawnDebris` (668), `hideRig` / `showRig` (859 / 874), `beginLoadWait` (890), `onKitDeath` (932) |
+| 2 | The corpse IS the debris of point 1: it is never removed by continuing (`Debris:AddItem(debris, ` [`EXPLODE_LIFETIME = 6`] `)`), so after pressing SPACE the star's Kit is back while the old body is still on the ground where it died. | thekit.luau `EXPLODE_LIFETIME` (199) |
+| 3 | The pistol slot is created with the framework's dual bind: `setupAbilitySlot("thekit", "Slot1", "pistol", "F", "ButtonR2", "thekitPistol", true)` -> mouse `Button1Down` = Begin (activate + start firing), `Button1Up` = End. Key F keeps working. | StarterGui/client/abilities/init.luau (867), loadout label `Pistola [F / Click]` |
+| 4 | Hit radius of the bullet 5 -> 7.5 studs on both sides: the client's pellet scans `GetPartBoundsInRadius(position, 7.5)` and the server accepts an impact up to `7.5 + 6` studs from the nearest `collision` / `blockHitbox` of the target. | pistol.luau `HIT_RADIUS` (59), thekit.luau `HIT_RADIUS` (127) |
+| 5 | Loads are counted while `ReplicatedStorage.LMSActive == true` (`LMS_MAX_LOADS = 3`, reset by a new round / a new body). On the third load the server sets the PLAYER attribute `TheKitSaveExhausted` (`setSaveExhausted`: also drops any save) and `thekit.save` / `thekit.load` return false. The client (`save.luau`) watches that attribute and applies the framework's own block: child `disabled` visible + attribute `enabled = false` on both save buttons (PC and mobile) — the same marks Sally's shield share uses. | thekit.luau `LMS_MAX_LOADS` (165), `setSaveExhausted` (850), `load` (1032); save.luau `setBlocked` / `refreshBlocked` (47-63) |
+| 6 | `thekit.load` captures the base `walkingSpeed` / `runningSpeed` BEFORE the revive, then (the TD's `downed.server` revives him when the health bar goes above 0) undoes the TD's revival bonus at once with `gui.changePlayerStats(base)` and shortens its i-frames: the tag `iframes` is removed after [`REVIVE_IFRAME_TIME = 2.5`] instead of 10 s. The speed is an entry of the REAL speed ledger: `speedEffects.apply(player, "thekitRevive", { walk = 1.3, run = 1.3, duration = 2.5 })`, multiplied on top of the +20 % passive (`thekitPassive`). | thekit.luau `REVIVE_*` (181-184), `load` steps 0 and 4 |
+| 7 | On load the character gets the tag [`UNTRACKABLE_TAG = "KitUntrackable"`] for [`UNTRACKABLE_TIME = 4`] s; `indicatedDetector.luau` (the killer's global indicator) does not indicate a target carrying it and removes outline + radar arrow + arrow tag at once when the tag appears, restoring them when it goes away. Then `repelCampers`: every EXE player within [`CAMP_RADIUS = 30`] studs of the star is stunned [`CAMP_STUN = 2`] s with knockback [`CAMP_KNOCKBACK = 45`] away from the star (Metal Sonic: 6 s / 65 / radius 50), plus the explosion sound. | thekit.luau `repelCampers` (1000), `load` step 5; indicatedDetector.luau (61-125) |
+| 8 | `thekit.save`: alive, not frozen, not exhausted, no `thekitSaveCooldown` and at least [`SAVE_MOVE_GAP = 5`] s since the last placement; it replaces the single save and creates the cooldown [`SAVE_COOLDOWN = 1`] s. The save is only cleared by a death without continue, by the LMS exhaustion and by a new round / body. Loading creates NO cooldown any more. | thekit.luau `save` (964), `resetSaveState` (1216) |
+| 9 | `stunning.luau`: `applyStunEffectsToCharacter` ends with `beginPursuitCoreRagdoll` for characters tagged `thekit` or `dante` (tag `ragdolled`, `Humanoid.PlatformStand = true`, random angular velocity so the body topples); the two knockback paths of `ApplyStun` call it again with the push duration so the body topples once the push (and its upright `AlignOrientation`) ends; `removeStunEffectsFromCharacter` calls `endPursuitCoreRagdoll` (tag off, `PlatformStand = false`, `ChangeState(GettingUp)`). Everyone else keeps the standing stun. The animator shows the DOWNED pose while the character has `ragdolled` or `KitLimpGrab`. `ApplyDamage` (a push without a stun) never starts it — nothing would end it. | stunning.luau (607-654, hooks 720-735, 1028-1031, 1067-1071); TheKitAnimator (876-882) |
+| 9 (grab) | `hitReg.server.luau` `initiateGrab`: The Kit and Dante are proxy avatars without `Torso.Neck` or a `torso` folder, so Kolossos could never grab them. Now the root (`PrimaryPart`) is used when the target is one of them. For The Kit only: tag `KitLimpGrab` (downed pose instead of the generic grab pose), the hold sits at neck height (`C0 = CFrame.new(0, 0.4, 0)`) and sways on `Heartbeat` (up to 12 degrees, scaled by how fast Kolossos moves). `cleanupGrab` disconnects the sway and removes the tag. | hitReg.server.luau (275-284, 305-309, 322-335, 336-353) |
+| 10 | Charged bullet: `stunTarget` checks `targetModel:HasTag("blocking")` first -> Kolossos loses his block, sound `blocked`, and The Kit is stunned [`BLOCK_STUN = 1.5`] s with knockback away * 55 + 15 up for 0.5 s (Sonic's blocked drop dash); the shot is spent. Normal bullets keep going to `ApplyDamage` (no block logic there): they damage a blocking Kolossos and do not spend his block. Dante: the same check at the top of his `stunTarget` (both of his moves go through it). The blocked attacker falls into the stun ragdoll of point 9. | thekit.luau `stunTarget` (373-400); dante.luau `stunTarget` (469-488) |
+| 11 | `decoyAI.luau`: the random prey draw and the main sensing loop skip every `alive` character tagged `thekit`. The dodge loop only reacts to sensed survivors, so The Kit is never a threat either. He can still be hit by contact — he is simply never targeted. | decoyAI.luau (1051-1056, 1378-1381) |
+
+### 47.4 Files — 5 more modified on top of the S76 set (18 modified + 2 created in the S77 zip, with CACHE.md, LEARNING.md and the guide)
+New in S77: `Server/game/stunning.luau`, `Server/game/misc/hitReg.server.luau`, `Server/game/abilities/decoyAI.luau`,
+`Server/game/abilities/dante.luau`, `StarterGui/client/indicators/detectors/indicatedDetector.luau`.
+Changed again (already in S76): `Server/game/abilities/thekit.luau` (BUILD "S77"), `Server/game/abilities/init.luau`,
+`StarterGui/client/TheKitAnimator.client.luau` (regenerated: `scripts/gen_thekit_animator_s77.py` after the S76 step),
+`TheKitPassives.client.luau` (BUILD "S77": the death screen keeps a detached copy of its template because the server
+now removes the rig at the end of the wait), `abilities/abilityBasics/thekit/init.luau`, `.../thekit/pistol.luau`,
+`.../thekit/save.luau`, `StarterGui/client/abilities/init.luau`, `CharacterLoadoutGUI.client.luau`.
+Untouched since S76: `Client/Camara de OM.client.luau`, `Server/game/rounds.luau`, `StarterGui/client/Anti-Ragdoll.client.luau`,
+`TheKitPellet.luau`, `default.luau`, `dataStorage.luau`.
+
+### 47.5 Message map (S77 additions)
+Character attributes set by the server: + `TheKitSaveExhausted` is a PLAYER attribute (replicated to the client for the X).
+Tags added by the server: `KitUntrackable` (4 s after a load), `KitLimpGrab` (while Kolossos holds The Kit), `ragdolled`
+(every stun of a PursuitCore character). Cooldowns: `thekitSaveCooldown` is now 1 s per SAVE (loading: none).
+
+### 47.6 Assumptions (stated, easy to change)
+- "3 saves" in LMS is counted as 3 LOADS while `LMSActive` is true (a save that is never used is not spent); the counter restarts every round / new body. Outside LMS loads are unlimited.
+- Corpse lifetime = `EXPLODE_LIFETIME` 6 s, counted from the death (not from the moment SPACE is pressed).
+- "Impact area +50 %" = hit radius 5 -> 7.5 studs on the client and on the server's validation; one target per shot as before.
+- Anti-camp: radius 30, stun 2 s, knockback 45 (Metal Sonic: 50 / 6 s / 65). It hits every killer player near the star, whatever character they play.
+- The blocked attacker (Kit or Dante) is stunned 1.5 s and pushed back like Sonic's blocked drop dash.
+- Kit's limp grab is approximated: the proxy avatar is held rigidly by its root with a swaying hold and the downed pose (the rig cannot flop limb by limb). Dante is simply grabbable now (he has his own grab animation).
+- The decoy can still hurt The Kit by contact; it just never chooses him as prey.
+- LMS exhaustion stays until the round ends (or a new body), even if someone else comes back to life meanwhile.
+
+### 47.7 Verification (rule 6)
+`scripts/harness/harness.py`: `thekit_s74.luau` 213/213, `thekit_s75.luau` 112/112, `thekit_s76.luau` 190/190 (group Q
+rewritten for the S77 rules against the REAL `downed.server.luau` and the REAL speed ledger: 1 s / 5 s / indefinite save,
+always-exploding death with the hidden body, corpse kept after continuing, 10 s window with the spectator screen hidden,
+revive effects 2.5 s on top of the passive, anti-camp, timeout, LMS limit of 3 with the player attribute, round reset,
+unlimited outside LMS) and NEW `thekit_s77.luau` 161/161 (A stun ragdoll slice of the real `stunning.luau`; B Kolossos
+block on the charged shot + Dante's `stunTarget` slice + pistol shots through; C hit radius 12 in / 14 out; D grab slice of
+the real `hitReg.server.luau`: limp tag, hold by the root, sway, damage, cleanup, Dante, ordinary character unchanged;
+E decoy prey draw never picks The Kit; F the killer's indicator drops and restores an untrackable Kit; G the X on the
+exhausted save, the dual bind wiring, the animator's downed pose; H the death screen without the rig and the 10 s countdown).
+Total 676 checks, 0 failed. `luau-compile` OK on the 19 code files; `analyze.py`: same globals and no new finding in every
+touched file against the base versions.
+Bugs the bench caught: the "topple after the push" of the stun ragdoll was never scheduled (the stun had already tagged the
+body, and the function returned early); the passives' death screen was still looking for its template inside the rig the
+server had just removed; cloned joints in the debris would have dragged the hidden body; the Die sound played twice.
+
+### 47.8 Line index (S77 markers)
+thekit.luau BUILD (107), `HIT_RADIUS` (127), `SAVE_COOLDOWN` / `SAVE_MOVE_GAP` / `LMS_MAX_LOADS` / `EXHAUSTED_ATTR`
+(163-166), `LOAD_WINDOW` (169), `REVIVE_*` (181-184), `UNTRACKABLE_*` (185-186), `CAMP_*` (187-191), `BLOCK_*` (194-195),
+`EXPLODE_LIFETIME` (199), `DEBRIS_SKIP` (207), `stunTarget` block (373-400), `spawnDebris` (668), `setSpectateVisible`
+(779), `setSaveExhausted` (850), `hideRig` / `showRig` (859 / 874), `beginLoadWait` (890), `onKitDeath` (932), `save` (964),
+`repelCampers` (1000), `load` (1032), `resetSaveState` (1216), `watchNewBody` (1232) · stunning.luau PursuitCore helpers
+(607-654), hooks (720-735, 1028-1031, 1067-1071) · hitReg.server.luau `RunService` (6), neck fallback (275-284), limp
+hold (305-309), sway (322-335), cleanup (336-353) · decoyAI.luau (1051-1056, 1378-1381) · dante.luau `stunTarget` block
+(469-488) · indicatedDetector.luau (14-16, 61-125) · save.luau header (9-18), `EXHAUSTED_ATTR` (34), `setBlocked` (47-63)
+· pistol.luau `HIT_RADIUS` (59) · abilities/init.luau dual bind (867-871) · TheKitAnimator `BUILD` (83), downed pose
+(876-882) · TheKitPassives `BUILD` (72), `showDeathGui` (423), template copy (514-517) · CharacterLoadoutGUI (570) ·
+thekit/init.luau header (2-8), cooldown pair (58).

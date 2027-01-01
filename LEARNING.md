@@ -3,7 +3,16 @@
 > PURPOSE: Persistent memory of lessons, mistakes, wins and repo knowledge so
 > every future session starts smarter (Golden Rule 5b). ALWAYS include this
 > file in the delivery zip. Written in English (user request).
-> Last updated: 2027-01-01 (Session 76 — S76: The Kit: client bullets with server validation and damage,
+> Last updated: 2027-01-01 (Session 77 — S77: The Kit: the death always explodes and the real body waits
+> hidden for a 10 s continue (corpse kept), the pistol on left click too, impact area +50 %, Save & Load reworked
+> (1 s cast, 5 s to move, for ever until death, 3 loads in LMS then the X like Sally's shield share), revive with
+> 2.5 s i-frames + 30 % speed on the real speed ledger, anti-camp (4 s untrackable + stun / knockback of the campers),
+> the PursuitCore stun ragdoll, Kolossos blocking the charged shot and Dante's moves (never the pistol) and grabbing
+> the proxy characters (Kit limp), the decoy ignoring The Kit. Lessons: extend a window past an existing timer and
+> own its effect; replace a revival bonus instead of fighting it; a guard that is right for the first call and wrong
+> for the second; never hook a ragdoll into a path without an end; five small harness traps. 676 checks. See the
+> SESSION 77 section at the end.
+> Previous (2027-01-01, Session 76 — S76: The Kit: client bullets with server validation and damage,
 > free aim, real shiftlock while firing, retro animations + retro turn, a fall that never drops, the beta
 > Save & Load on top of the real TD death flow, a death explosion with network ownership, the anti-ragdoll
 > rewritten. Lessons: network ownership of parts near a player; validate-don't-trust protocols and their three
@@ -2356,3 +2365,69 @@
   `--binary` prints the whole bytecode on success: always redirect to /dev/null and test the exit code.
 - **Verification.** Three benches on the real sources: 213 + 111 + 160 = 484 checks, 0 failed; compile OK on the 15
   files; the analyzer adds no finding against the base versions.
+
+## SESSION 77 — S77 (2027-01-01): The Kit — always-exploding death with a 10 s continue · left-click pistol · area +50 % · Save & Load reworked (1 s / 5 s / for ever, 3 loads in LMS with the X) · revive effects + anti-camp · PursuitCore stun ragdoll · Kolossos blocks and grabs · the decoy ignores The Kit
+
+- **Win — a convincing death and a second chance without fighting the TD death flow.** The body now ALWAYS explodes
+  (the debris model of S76), but when a save exists the real rig is not removed: it is hidden (transparency 1, values
+  kept per part) and stays attached to the dead character while the wait lasts. Continuing is still the one revive
+  door of `downed.server` (health bar above 0 -> `handlePlayerRevived`), so the proxy, the tags and the round logic
+  never leave the TD's own state machine. The corpse is simply the debris: nothing removes it when the player
+  continues, so it lies there until its own `Debris` lifetime ends. No key within 10 s: the rig is destroyed then
+  (the real death), the save is cleared and the spectator screen is shown.
+- **Win — a 10 s window that is longer than the TD's 6 s spectator timer.** The timer only checks the player state
+  (DEAD) and shows the screen; the kit module polls every 0.25 s while the wait lasts and hides it again. On the
+  timeout it shows the screen itself. Rule: when you extend a window past an existing timer, own the timer's effect
+  for the whole window instead of assuming it will not fire.
+- **Win — replace the TD revival bonus, do not fight it.** `applyRevivalBonus` (10 s `iframes`, +10 walk speed)
+  runs inside the revive. The kit captures the base speeds BEFORE touching the health bar, reverts the stats with
+  `gui.changePlayerStats(base)` right after, removes the `iframes` tag after 2.5 s, and adds its own +30 % as an
+  entry of the real speed ledger (`speedEffects.apply`, id `thekitRevive`) so it multiplies on top of the +20 %
+  passive instead of overwriting it. The TD's own delayed revert (base speeds at 10 s) is harmless.
+- **Win — "the X like Sally's shield share" = the framework's own two marks.** The server sets a PLAYER attribute
+  (`TheKitSaveExhausted`, replicated for free), the client shows the button's `disabled` child and sets
+  `enabled = false` on both (PC + mobile) buttons, re-read on the attribute signal and in `cancelSave`. Study how
+  the existing block is done before inventing a new one: here it was two lines of framework convention.
+- **Error caught by the bench — the ragdoll that never toppled after a push.** `beginPursuitCoreRagdoll` returned
+  early when the body was already tagged `ragdolled`. But `applyStunEffectsToCharacter` tags the body BEFORE
+  `ApplyStun` pushes it, so the "topple once the push ends" call (the only reason the duration was passed) never
+  ran. Rule: a guard that is right for the first call is wrong for the second one with new information — split
+  "already down" from "nothing new to do".
+- **Win — stun = ragdoll, only for two characters, without touching the other stuns.** The Kit and Dante have no
+  stunned animation; in PursuitCore being stunned IS falling limp. A tiny classifier (`thekit` or `dante` tag)
+  at the end of the stun's effect applier, at the start of its remover and after the two knockback calls gives
+  them the TD's own knockdown (tag `ragdolled`, `PlatformStand`, a tumble) for exactly the stun's lifetime. Never
+  hook it into `ApplyDamage`: that is a push without a stun, so nothing would ever end the limp body. The
+  anti-ragdoll client already skips a `ragdolled` character (S76), and the animator plays the downed pose for the
+  tag, so no new state was needed anywhere else.
+- **Win — Kolossos could not grab the proxy characters at all.** `initiateGrab` needs a neck: `Torso.Neck` or
+  `torso.neck`. PursuitCore characters are an invisible proxy with the rig welded to the root — neither exists,
+  and the grab cancelled in silence. Fallback to the root (`PrimaryPart`) for those two tags only. "Rag doll" for
+  The Kit = hold at neck height + a `Heartbeat` sway scaled by Kolossos's speed + a tag (`KitLimpGrab`) that the
+  animator maps to the downed pose; everything is undone in `cleanupGrab`. The proxy cannot flop limb by limb.
+- **Win — block rules per attack, in the attack's own code.** The TD's blocked-hit convention lives in each attack
+  (Sonic's drop dash): spend the `blocking` tag, play `blocked`, stun the ATTACKER 1.5 s with a knockback away.
+  Copying that at the top of the charged bullet's `stunTarget` and of Dante's `stunTarget` blocks exactly those;
+  the pistol path goes to `ApplyDamage`, which has no block logic, so it is "not blockable" by simply not adding
+  anything. The blocked PursuitCore attacker now falls into the stun ragdoll automatically.
+- **Win — a nerf that is two conditions.** The decoy picks prey in two loops over `GetTagged("alive")` (random draw
+  and sensing); both skip the `thekit` tag. The third loop (dodge) only reacts to survivors the sensing loop saw,
+  so it needed nothing — check who fills the table before adding a third condition.
+- **Harness lessons (cheap ones this time).** (1) A slice loaded with `loadstring` keeps the BUILT-IN `typeof`, so a
+  mock instance is a "table": the harness renames `typeof(` to `typeof_mock(` for real scripts — do the same gsub
+  for slices. (2) The mock `CFrame` has no `Rotation` property (nil compares equal to nil): measure a tilt through
+  `UpVector` against `Vector3.new(0, 1, 0)` (`Vector3.yAxis` does not exist either). (3) `os.clock()` restarts at
+  0 after `H.reset()`: code guarded by "now - last < cooldown" with `last = 0` returns early during the first
+  second of a test — pump past it (in the game the server's clock is far ahead). (4) Instrumentation printed from
+  inside a slice goes to the mock's captured output, not to stdout: pass the real `print` (`_G.print`) as a
+  parameter. (5) Write the expected values from the timeline, not from the intention: three "failures" were the
+  test reading the i-frames after pumping 6.5 s, the corpse at 4.9 s of its 6 s, and the grab damage after one
+  tick too many. Print the virtual clock around a suspicious check before touching the code.
+- **Rule re-confirmed — the first bench run of a reworked feature is mostly test plumbing.** Two `gui` mocks (one for
+  the module, one for the real `downed.server`) hid the TD's calls from the test; `GRAB_COOLDOWN` at virtual time
+  0; a `blocking` tag left on the target for the next cycle; a `TheKitLoadPending` attribute not cleared before
+  the "no save" death. None was a product bug. The product bugs were three: the topple-after-push guard, the death
+  screen looking for its template inside the rig the server had just removed, and the Die sound playing twice.
+- **Process — deliver every file that differs from `origin/main`, not only the ones of this session.** The owner
+  had not applied S76 yet; the S77 zip therefore carries the S76 + S77 sets together (20 code files) and the guide
+  says so. Golden rule 2 ("only modified / created files") is about the REPO, not about the session.

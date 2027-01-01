@@ -45,11 +45,14 @@
 --                                               distancia recorrida ({key, value} de stunning)
 --   (nuevo en S76, pedido de la duena)       -> la bala NORMAL tambien hace dano:
 --                                               stunning.ApplyDamage(victima, "TheKitPistol") = 1.6
---   Beta Save & Load (habilidad beta)        -> [S76] thekit.save / thekit.load de este modulo:
---                                               E guarda un punto (marca amarilla en el mapa);
---                                               al morir con save, la pantalla de muerte pide
---                                               ESPACIO: vuelve al punto, vida al maximo, el save
---                                               se consume y la habilidad queda 30 s en cd
+--   Beta Save & Load (habilidad beta)        -> [S76/S77] thekit.save / thekit.load de este modulo:
+--                                               E guarda un punto (marca amarilla en el mapa; dura
+--                                               hasta morir, moverlo cuesta 1 s de cd y 5 s de
+--                                               espera); al morir (siempre explota) la pantalla
+--                                               pide ESPACIO 10 s: vuelve al punto con la vida al
+--                                               maximo, i-frames y +30 % de velocidad 2.5 s, 4 s
+--                                               sin ser rastreado y empujon al asesino campeador;
+--                                               solo en LMS hay 3 cargas y luego la X
 --   Highlight blanco de 0.175 s              -> igual, PERO solo si la victima no lleva ya un
 --                                               Highlight (el dorado/rojo de i-frames del EXE,
 --                                               S59, es informacion de juego y manda)
@@ -96,9 +99,12 @@ local displayPlayers = ReplicatedStorage:FindFirstChild("displayPlayers")
 -- // MODULOS TD //
 local stunning = require(serverGameFolder:FindFirstChild("stunning"))
 local cooldowns = require(modules:FindFirstChild("cooldowns"))
+local guiModule = require(serverGameFolder:FindFirstChild("gui")) -- [S77] velocidad base tras el revive
+local soundEffects = require(serverGameFolder:FindFirstChild("soundEffects")) -- [S77] sonido del empujon anti-campeo
+local speedEffects = require(modules:FindFirstChild("speedEffects")) -- [S77] +30 % de velocidad al revivir
 local abilitiesRemote = ReplicatedStorage:WaitForChild("remotes"):WaitForChild("abilities")
 
-local BUILD = "S76"
+local BUILD = "S77"
 
 -- // CONSTANTES (del dump; edita aqui para ajustar) //
 local PISTOL_CD = "thekitPistolCooldown"
@@ -118,7 +124,7 @@ local FIRE_INTERVAL = 0.2        -- original: task.wait(0.2) entre disparos
 local FIRE_MIN_GAP = 0.17        -- limite del servidor (0.2 - margen de red)
 local SPEED_NORMAL = 300         -- original: v4 = 300
 local SPEED_CHARGED = 150        -- original: v4 = 150 con la carga
-local HIT_RADIUS = 5             -- original: hitboxmodule.createRadius(p11.Position, 5, ...)
+local HIT_RADIUS = 7.5           -- original: hitboxmodule.createRadius(p11.Position, 5, ...); [S77] +50 % de area
 local MAX_RANGE = 400            -- alcance maximo del disparo (studs)
 -- [S76 · BALAS DESDE EL CUERPO DEL CLIENTE] La bala la dibuja y la sigue el CLIENTE
 -- (pistol.luau): nace del arma del rig que el jugador ve y, al pisar una hitbox de EXE,
@@ -147,30 +153,58 @@ local KNOCK_DURATION = 1
 local COOLDOWN_DELAY = 0.5       -- original: todo cooldown del Terminator <= 0.5 pasa a 0.5
 local FLASH_TIME = 0.175         -- original: Highlight blanco
 -- [S76 · SAVE & LOAD (habilidad beta)] E: guarda un punto. Si The Kit muere con un save,
--- la pantalla de muerte pide ESPACIO: vuelve al punto guardado con la vida al maximo, el
--- save se consume y la habilidad entra en enfriamiento (30 s). Sin save: muerte normal.
+-- la pantalla de muerte pide ESPACIO: vuelve al punto guardado con la vida al maximo y
+-- el save se consume. Sin save: muerte normal.
+-- [S77 · reglas nuevas de la duena] El save dura indefinidamente hasta morir. Lanzar la
+-- habilidad cuesta 1 s de enfriamiento; volver a MOVER el save exige esperar 5 s desde el
+-- ultimo guardado. Al cargar ya no hay enfriamiento de 30 s. Cuando The Kit queda solo
+-- (LMS) solo puede cargar 3 veces: agotadas, la habilidad queda bloqueada (X en el icono).
 local SAVE_CD = "thekitSaveCooldown"
-local SAVE_COOLDOWN = 30
--- La ventana es MAS CORTA que el retardo de espectador del TD (downed.server: 6 s): si no
--- pulsa, la muerte se vuelve real (explosion) y el espectador sale como en cualquier muerte.
-local LOAD_WINDOW = 5            -- s tras morir con save para pulsar ESPACIO (despues: muerte real)
-local SAVE_MIN_GAP = 0.25        -- s minimo entre dos guardados (limite del servidor)
+local SAVE_COOLDOWN = 1          -- s de enfriamiento del icono tras cada guardado
+local SAVE_MOVE_GAP = 5          -- s minimo entre dos guardados (mover el save)
+local LMS_MAX_LOADS = 3          -- cargas permitidas mientras The Kit este solo (LMS)
+local EXHAUSTED_ATTR = "TheKitSaveExhausted" -- atributo del JUGADOR: habilidad agotada (X)
+-- [S77] 10 s para pulsar ESPACIO. El espectador del TD sale a los 6 s: mientras dure la
+-- espera se mantiene oculto (abajo) y se muestra si la muerte acaba siendo real.
+local LOAD_WINDOW = 10           -- s tras morir con save para pulsar ESPACIO (despues: muerte real)
 local DEATH_FREEZE_WINDOW = 7.5  -- s: hasta cuando la muerte del TD puede anclar todavia la raiz
 local KIT_MAX_HEALTH = 15        -- ficha de PursuitCore (Health = 15), respaldo si la barra no trae maxHealth
 local SAVE_MARKER_NAME = "TheKitSavePoint"
 local SAVE_PENDING_ATTR = "TheKitLoadPending"
 local SAVE_DEADLINE_ATTR = "TheKitLoadUntil" -- workspace:GetServerTimeNow() en el que caduca la espera
 local SAVE_READY_ATTR = "TheKitSaveReady"
+-- [S77 · AL REVIVIR] i-frames y +30 % de velocidad durante 2.5 s (sustituye al bonus de
+-- revive del TD, que da 10 s y otra velocidad). Ademas, anti-campeo: 4 s sin poder ser
+-- rastreado por el asesino (el indicador de Kolossos / Tails Doll no lo marca) y, si un
+-- asesino esta campeando la estrella, sale despedido: aturdimiento y empuje hacia atras
+-- como la autodestruccion de Metal Sonic (6 s, empuje 65, radio 50) pero mas corto.
+local REVIVE_SPEED_ID = "thekitRevive"
+local REVIVE_SPEED_MULT = 1.3    -- +30 %
+local REVIVE_SPEED_TIME = 2.5    -- s
+local REVIVE_IFRAME_TIME = 2.5   -- s (tag "iframes" del TD)
+local UNTRACKABLE_TAG = "KitUntrackable"
+local UNTRACKABLE_TIME = 4       -- s
+local CAMP_RADIUS = 30           -- studs desde el punto guardado: un asesino mas cerca esta campeando
+local CAMP_STUN = 2              -- s de aturdimiento al asesino campeador (Metal: 6)
+local CAMP_KNOCKBACK = 45        -- empuje hacia atras (Metal: 65)
+local CAMP_KNOCK_DURATION = 1    -- s
+local CAMP_KNOCK_POWER = Vector3.new(25000, 0, 25000)
+-- [S77 · BLOQUEO DE KOLOSSOS] La bala CARGADA se puede bloquear (las de la pistola no):
+-- Kolossos pierde su bloqueo y The Kit rebota aturdido (el patron del drop dash de Sonic).
+local BLOCK_STUN = 1.5           -- s
+local BLOCK_KNOCKBACK = 55
 -- [S75 · MUERTE] En PursuitCore, al morir, el cuerpo de The Kit sale despedido en
--- pedazos. Aqui: se sueltan las juntas del rig, los restos salen volando, rebotan
--- en el suelo y desaparecen solos.
-local EXPLODE_LIFETIME = 6            -- segundos antes de que los restos desaparezcan
+-- pedazos. Aqui: copias sueltas de las piezas visibles del rig salen volando, rebotan
+-- en el suelo y desaparecen solas. [S77] Pasa SIEMPRE al llegar a 0 de vida.
+local EXPLODE_LIFETIME = 6            -- segundos antes de que los restos (el cadaver) desaparezcan
 -- Numeros de referencia: LocalEffectsModule/DebrisThrower del dump (x/z entre -f y f,
 -- y entre 0.8f y 1.3f, giro +-10 rad/s). f = 26: se nota, sin salir disparadas.
 local EXPLODE_OUTWARD = { 18, 36 }    -- velocidad hacia fuera (studs/s, min / max)
 local EXPLODE_UP = { 22, 42 }         -- velocidad hacia arriba (studs/s, min / max)
 local EXPLODE_SPIN = 10               -- velocidad angular (rad/s, +- este valor) en cada eje
 local EXPLODE_DEBRIS_NAME = "TheKitDebris"
+-- piezas del rig que nunca entran en la explosion (invisibles o con malla a escala 0)
+local DEBRIS_SKIP = { ChargeShot = true, collision = true, blockHitbox = true, Hurtbox = true }
 
 -- Cooldowns de los EXE del TD (Server/game/abilities/others.luau). En PursuitCore
 -- TODOS los cooldowns del Terminator son NumberValues persistentes (0 = listo) y
@@ -340,6 +374,28 @@ local function stunTarget(character, targetModel, pelletPosition, damageValue)
 	local targetHrp = targetModel:FindFirstChild("HumanoidRootPart")
 	local targetHum = targetModel:FindFirstChildOfClass("Humanoid")
 	if not targetHrp or not targetHrp:IsA("BasePart") or not targetHum or targetHum.Health <= 0 then
+		return false
+	end
+	-- [S77 · BLOQUEO DE KOLOSSOS] La bala CARGADA si se bloquea (las de la pistola no):
+	-- Kolossos pierde su bloqueo y The Kit rebota: 1.5 s aturdido (con la nueva regla de
+	-- PursuitCore, al suelo) y empujado hacia atras (el patron del drop dash de Sonic).
+	if targetModel:HasTag("blocking") then
+		targetModel:RemoveTag("blocking")
+		local away = flatUnit(targetHrp.Position, character:GetPivot().Position)
+		if away.Magnitude < 0.01 then
+			away = Vector3.zAxis
+		end
+		local kitPlayer = Players:GetPlayerFromCharacter(character)
+		pcall(function()
+			soundEffects.playSound(kitPlayer or character, "blocked")
+		end)
+		if kitPlayer then
+			stunning.ApplyStun(kitPlayer, BLOCK_STUN, targetModel, {
+				vector = away * BLOCK_KNOCKBACK + Vector3.new(0, 15, 0),
+				duration = 0.5,
+				power = Vector3.new(20000, 20000, 20000),
+			})
+		end
 		return false
 	end
 	local dir = flatUnit(pelletPosition, targetHrp.Position)
@@ -597,101 +653,109 @@ function thekit.chargeUp(player)
 end
 
 -- [S75 · MUERTE] En PursuitCore, al morir, el cuerpo de The Kit sale despedido en
--- pedazos (pasiva FRAGILE: 15 HP, muere de un golpe). Aqui lo hace explodeKitRig;
--- el momento lo decide onKitDeath (mas abajo: con save espera ESPACIO, sin save explota).
+-- pedazos (pasiva FRAGILE: 15 HP, muere de un golpe).
+-- [S77] La explosion sale SIEMPRE que la vida llega a 0 (con save incluido: la muerte
+-- tiene que verse convincente). Lo que cambia con un save es lo que pasa despues: el
+-- cuerpo REAL queda oculto a la espera de ESPACIO (vuelve a verse al cargar), mientras
+-- los restos de la explosion (el "cadaver") siguen en el suelo hasta desaparecer.
 -- Reparto aleatorio en un rango { min, max }
 local function randomBetween(range)
 	return range[1] + math.random() * (range[2] - range[1])
 end
 
--- [S75] Explota el rig de The Kit: una sola vez por personaje. Devuelve true si exploto.
-local function explodeKitRig(character)
-	if character:GetAttribute("TheKitExploded") then
-		return false
-	end
+-- La explosion: una copia suelta de cada pieza VISIBLE del rig. El rig en si no se toca
+-- (devuelve el modelo de restos y cuantas piezas son).
+local function spawnDebris(character)
 	local rig = getRig(character)
 	if not rig then
-		return false
+		return nil, 0
 	end
 	character:SetAttribute("TheKitExploded", true)
 	local rigRoot = rig:FindFirstChild("HumanoidRootPart")
-	local center = rigRoot and rigRoot:IsA("BasePart") and rigRoot.Position or nil
+	local center = rigRoot and rigRoot:IsA("BasePart") and rigRoot.Position or character:GetPivot().Position
 
-	-- 1) piezas sueltas: fuera TODAS las juntas del rig (Motor6D, Weld, Snap, Glue...),
-	--    las rigidas (WeldConstraint / RigidConstraint) y la soldadura al avatar invisible
-	for _, descendant in ipairs(rig:GetDescendants()) do
-		if descendant:IsA("JointInstance") or descendant:IsA("WeldConstraint")
-			or descendant:IsA("RigidConstraint") or descendant:IsA("BallSocketConstraint")
-			or descendant:IsA("HingeConstraint") then
-			descendant:Destroy()
-		end
-	end
-	-- la hitbox del personaje ya no sirve y seria un bloque invisible volando
-	local hitbox = rig:FindFirstChild("collision")
-	if hitbox then
-		hitbox:Destroy()
-	end
-	-- el Humanoid del rig ya no debe mandar sobre nada (fuerza colisiones y estados cada frame)
-	local rigHumanoid = rig:FindFirstChildOfClass("Humanoid")
-	if rigHumanoid then
-		rigHumanoid:Destroy()
-	end
-
-	-- 2) los restos viven sueltos en el Workspace: no desaparecen cuando el juego
-	--    recoge el personaje muerto
-	rig.Name = EXPLODE_DEBRIS_NAME
-	rig.Parent = workspace
-
-	-- 3) fisica: cada pieza sale despedida desde el centro del cuerpo
+	local debris = Instance.new("Model")
+	debris.Name = EXPLODE_DEBRIS_NAME
+	local pieces = {}
 	for _, part in ipairs(rig:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.Anchored = false
-			part.CanQuery = false
-			part.CanTouch = false
-			part.Massless = false
-			local visible = part.Transparency < 0.9
-			part.CanCollide = visible -- las piezas invisibles atraviesan todo
-			if visible then
+		if part:IsA("BasePart") and part.Transparency < 0.9 and not DEBRIS_SKIP[part.Name] then
+			local wasArchivable = part.Archivable
+			part.Archivable = true
+			local clone = part:Clone()
+			part.Archivable = wasArchivable
+			if clone then
+				-- dentro de la copia no queda ni scripts, ni piezas que no deben verse, ni
+				-- juntas: una junta clonada apuntaria a las piezas ORIGINALES del cuerpo y
+				-- arrastraria los restos con el cuerpo real (que sigue oculto si hay save)
+				for _, child in ipairs(clone:GetDescendants()) do
+					if child:IsA("LuaSourceContainer") or child:IsA("JointInstance") or child:IsA("Constraint")
+						or child:IsA("WeldConstraint") or DEBRIS_SKIP[child.Name] then
+						child:Destroy()
+					end
+				end
+				clone.Anchored = false
+				clone.CanCollide = true -- las piezas visibles rebotan y ruedan
+				clone.CanQuery = false
+				clone.CanTouch = false
+				clone.Massless = false
 				pcall(function()
-					part.CollisionGroup = "Default" -- rebotan en el suelo (el grupo fantasma no choca con nada)
+					clone.CollisionGroup = "Default" -- el grupo fantasma del cuerpo no choca con nada
 				end)
-			end
-			-- [S76 · FIX] Las piezas que rodean a un jugador las simula SU cliente (propiedad
-			-- de red automatica): la velocidad que les escribia el servidor se pisaba al
-			-- instante y solo alguna pieza suelta llegaba a moverse. Ahora cada pieza pasa a
-			-- ser del servidor (SetNetworkOwner(nil)) ANTES de recibir el impulso: vuelan
-			-- para todos y todas ruedan por el suelo.
-			pcall(function()
-				part:SetNetworkOwner(nil)
-			end)
-			if center then
-				local offset = part.Position - center
-				local flat = Vector3.new(offset.X, 0, offset.Z)
-				if flat.Magnitude < 0.1 then
-					flat = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5)
-				end
-				if flat.Magnitude < 0.01 then
-					flat = Vector3.xAxis
-				end
-				local velocity = flat.Unit * randomBetween(EXPLODE_OUTWARD) + Vector3.new(0, randomBetween(EXPLODE_UP), 0)
-				part.AssemblyLinearVelocity = velocity
-				part.AssemblyAngularVelocity = Vector3.new(
-					(math.random() * 2 - 1) * EXPLODE_SPIN,
-					(math.random() * 2 - 1) * EXPLODE_SPIN,
-					(math.random() * 2 - 1) * EXPLODE_SPIN
-				)
+				clone.Parent = debris
+				table.insert(pieces, clone)
 			end
 		end
 	end
-	Debris:AddItem(rig, EXPLODE_LIFETIME)
-	return true
+	if #pieces == 0 then
+		debris:Destroy()
+		return nil, 0
+	end
+	-- el sonido Die vive en la raiz del rig (invisible): una copia en los restos para que
+	-- suene aunque el cuerpo real se retire en el mismo instante
+	local die = rig:FindFirstChild("Die", true)
+	if die and die:IsA("Sound") then
+		local dieCopy = die:Clone()
+		dieCopy.Parent = pieces[1]
+		dieCopy:Play()
+		Debris:AddItem(dieCopy, 4)
+	end
+	debris.Parent = workspace
+
+	-- fisica: cada pieza sale despedida desde el centro del cuerpo. [S76 · FIX] Las piezas
+	-- que rodean a un jugador las simula SU cliente: la velocidad que les escribia el
+	-- servidor se pisaba al instante. Cada pieza pasa a ser del servidor ANTES del impulso.
+	for _, part in ipairs(pieces) do
+		pcall(function()
+			part:SetNetworkOwner(nil)
+		end)
+		local offset = part.Position - center
+		local flat = Vector3.new(offset.X, 0, offset.Z)
+		if flat.Magnitude < 0.1 then
+			flat = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5)
+		end
+		if flat.Magnitude < 0.01 then
+			flat = Vector3.xAxis
+		end
+		local velocity = flat.Unit * randomBetween(EXPLODE_OUTWARD) + Vector3.new(0, randomBetween(EXPLODE_UP), 0)
+		part.AssemblyLinearVelocity = velocity
+		part.AssemblyAngularVelocity = Vector3.new(
+			(math.random() * 2 - 1) * EXPLODE_SPIN,
+			(math.random() * 2 - 1) * EXPLODE_SPIN,
+			(math.random() * 2 - 1) * EXPLODE_SPIN
+		)
+	end
+	Debris:AddItem(debris, EXPLODE_LIFETIME)
+	return debris, #pieces
 end
 
--- // SAVE & LOAD (habilidad beta, S76) //
+-- // SAVE & LOAD (habilidad beta, S76 / S77) //
 -- Un save por jugador y como maximo uno por vida: { cframe, marker, pending, pendingAt, token }.
 -- El "archivo" es la marca amarilla que queda en el mapa (TheKitSavePoint).
 local saves = {} -- [Player] = save
 local lastSaveAt = {} -- [Player] = os.clock()
+local saveExhausted = {} -- [Player] = true: LMS agotado (3 cargas), la habilidad queda bloqueada
+local lmsLoads = {} -- [Player] = cargas hechas estando solo
+local hiddenBodies = {} -- [Player] = { [instancia del rig] = transparencia original }
 local globalFolder = ServerScriptService:FindFirstChild("global")
 local signalsFolder = globalFolder and globalFolder:FindFirstChild("signals")
 local roundStarted = signalsFolder and signalsFolder:FindFirstChild("roundStarted")
@@ -706,6 +770,20 @@ local function serverNow()
 		end
 	end
 	return os.clock() -- respaldo (solo fuera de Roblox: banco de pruebas)
+end
+
+local function isLastManStanding()
+	return ReplicatedStorage:GetAttribute("LMSActive") == true
+end
+
+local function setSpectateVisible(player, visible)
+	local playerGui = player.PlayerGui
+	local mainGui = playerGui and playerGui:FindFirstChild("gui")
+	local hud = mainGui and mainGui:FindFirstChild("hud")
+	local spectate = hud and hud:FindFirstChild("spectate")
+	if spectate then
+		spectate.Visible = visible
+	end
 end
 
 -- El "archivo de guardado": una esfera amarilla neon con luz y el rótulo SAVE.
@@ -768,56 +846,121 @@ local function clearSave(player)
 	end
 end
 
--- Muerte real: suena "Die" y el cuerpo explota (una sola vez por personaje)
-local function realDeath(player, character)
-	playRigSound(character, "Die") -- antes de soltar el rig: el sonido vive en su raiz
-	local exploded = explodeKitRig(character)
-	print(string.format("[THEKIT-ABILITIES-SV] %s %s The Kit ha muerto: carga soltada, sonido Die%s.", BUILD,
-		player.Name, exploded and ", cuerpo explotado en pedazos" or ""))
+-- Habilidad agotada (LMS): la bloquea en el servidor y avisa al cliente (la X del icono)
+local function setSaveExhausted(player, exhausted)
+	saveExhausted[player] = exhausted and true or nil
+	player:SetAttribute(EXHAUSTED_ATTR, exhausted and true or nil)
+	if exhausted then
+		clearSave(player) -- sin mas cargas, el save que tuviera ya no sirve
+	end
 end
 
--- Muerte de The Kit: suelta la carga (el original la suelta al llegar a 0 de vida).
--- La vigilancia cuelga de la barra del jugador (displayPlayers.<nombre>.health,
--- creada por el morph en su primera seleccion y reutilizada en las rondas
--- siguientes), asi cubre todas las rondas sin depender de respawns; el tag
--- "thekit" se comprueba en el momento de la muerte.
--- [S76 · SAVE & LOAD] Si muere CON save (dentro de la partida), el cuerpo NO explota:
--- queda a la espera de ESPACIO durante LOAD_WINDOW segundos (atributo TheKitLoadPending,
--- TheKitLoadUntil = fecha limite en el reloj del servidor). Si no pulsa, muerte real.
+-- [S77] Cuerpo real oculto mientras espera ESPACIO (la explosion fue de sus copias)
+local function hideRig(player, character)
+	local rig = getRig(character)
+	if not rig then
+		return
+	end
+	local saved = {}
+	for _, instance in ipairs(rig:GetDescendants()) do
+		if instance:IsA("BasePart") or instance:IsA("Decal") then
+			saved[instance] = instance.Transparency
+			instance.Transparency = 1
+		end
+	end
+	hiddenBodies[player] = saved
+end
+
+local function showRig(player)
+	local saved = hiddenBodies[player]
+	hiddenBodies[player] = nil
+	if not saved then
+		return
+	end
+	for instance, transparency in pairs(saved) do
+		if instance.Parent then
+			instance.Transparency = transparency
+		end
+	end
+end
+
+-- Muerte con save: el cuerpo real espera ESPACIO oculto; el espectador del TD (sale a los
+-- 6 s) se mantiene escondido mientras dure la espera. Al agotarse el plazo la muerte es
+-- real: el cuerpo se retira, el espectador sale y los restos siguen hasta desaparecer.
+local function beginLoadWait(player, character, save)
+	save.pending = true
+	save.pendingAt = os.clock()
+	save.token += 1
+	local token = save.token
+	character:SetAttribute(SAVE_DEADLINE_ATTR, serverNow() + LOAD_WINDOW)
+	character:SetAttribute(SAVE_PENDING_ATTR, true)
+	hideRig(player, character)
+	task.spawn(function()
+		while saves[player] == save and save.pending do
+			setSpectateVisible(player, false)
+			task.wait(0.25)
+		end
+	end)
+	task.delay(LOAD_WINDOW, function()
+		if saves[player] ~= save or not save.pending or save.token ~= token then
+			return -- cargo, o el save ya no existe (nueva ronda, salida...)
+		end
+		save.pending = false
+		character:SetAttribute(SAVE_PENDING_ATTR, nil)
+		character:SetAttribute(SAVE_DEADLINE_ATTR, nil)
+		print(string.format("[THEKIT-ABILITIES-SV] %s %s no pulso ESPACIO: la muerte de The Kit pasa a ser real.", BUILD, player.Name))
+		clearSave(player) -- el save se pierde
+		hiddenBodies[player] = nil
+		local rig = character.Parent and getRig(character)
+		if rig then
+			rig:Destroy() -- el cuerpo real se retira; los restos (el cadaver) siguen su vida
+		end
+		if character.Parent and character:HasTag("dead") then
+			setSpectateVisible(player, true) -- el espectador, como en cualquier muerte
+		end
+	end)
+end
+
+-- Muerte de The Kit: suelta la carga (el original la suelta al llegar a 0 de vida),
+-- suena "Die" y el cuerpo explota SIEMPRE. La vigilancia cuelga de la barra del jugador
+-- (displayPlayers.<nombre>.health, creada por el morph en su primera seleccion y
+-- reutilizada en las rondas siguientes), asi cubre todas las rondas sin depender de
+-- respawns; el tag "thekit" se comprueba en el momento de la muerte.
+-- [S76 · SAVE & LOAD / S77] Si muere CON save (dentro de la partida), espera ESPACIO
+-- durante LOAD_WINDOW segundos (atributo TheKitLoadPending, TheKitLoadUntil = fecha
+-- limite en el reloj del servidor). Si no pulsa, muerte real.
 local function onKitDeath(player, character)
 	if character:GetAttribute("TheKitDeathHandled") then
 		return
 	end
 	character:SetAttribute("TheKitDeathHandled", true)
 	releaseCharge(player, character)
+	-- el "Die" suena desde una copia dentro de los restos (el cuerpo real se retira o se
+	-- oculta en este mismo instante); si no hubo restos, desde el propio rig
+	local debris, pieces = spawnDebris(character)
+	if not debris then
+		playRigSound(character, "Die")
+	end
 	local save = saves[player]
 	if save and not save.pending and (character:HasTag("in-game") or isStudio) then
-		save.pending = true
-		save.pendingAt = os.clock()
-		save.token += 1
-		local token = save.token
-		character:SetAttribute(SAVE_DEADLINE_ATTR, serverNow() + LOAD_WINDOW)
-		character:SetAttribute(SAVE_PENDING_ATTR, true)
-		print(string.format("[THEKIT-ABILITIES-SV] %s %s The Kit ha muerto con un save: espera ESPACIO durante %d s (despues, muerte real).",
-			BUILD, player.Name, LOAD_WINDOW))
-		task.delay(LOAD_WINDOW, function()
-			if saves[player] ~= save or not save.pending or save.token ~= token then
-				return -- cargo, o el save ya no existe (nueva ronda, salida...)
-			end
-			save.pending = false
-			character:SetAttribute(SAVE_PENDING_ATTR, nil)
-			character:SetAttribute(SAVE_DEADLINE_ATTR, nil)
-			print(string.format("[THEKIT-ABILITIES-SV] %s %s no pulso ESPACIO: la muerte de The Kit pasa a ser real.", BUILD, player.Name))
-			clearSave(player) -- el save se pierde
-			realDeath(player, character)
-		end)
+		print(string.format("[THEKIT-ABILITIES-SV] %s %s The Kit ha muerto con un save (%d piezas): espera ESPACIO durante %d s (despues, muerte real).",
+			BUILD, player.Name, pieces, LOAD_WINDOW))
+		beginLoadWait(player, character, save)
 		return
 	end
-	realDeath(player, character)
+	-- muerte real: el cuerpo se retira (los restos siguen hasta desaparecer)
+	hiddenBodies[player] = nil
+	local rig = character.Parent and getRig(character)
+	if rig then
+		rig:Destroy()
+	end
+	print(string.format("[THEKIT-ABILITIES-SV] %s %s The Kit ha muerto: carga soltada, sonido Die%s.", BUILD,
+		player.Name, debris and string.format(", cuerpo explotado en %d pedazos", pieces) or ""))
 end
 
--- CLIENTE -> thekitSave(): guardar el punto (E). Vivo, sin bloqueo, sin enfriamiento
--- y dentro de la partida. Volver a guardar MUEVE el save (solo hay uno).
+-- CLIENTE -> thekitSave(): guardar el punto (E). Vivo, sin bloqueo, dentro de la partida y
+-- con la habilidad sin agotar. Volver a guardar MUEVE el save (solo hay uno): cuesta 1 s
+-- de enfriamiento y solo se puede cada 5 s.
 function thekit.save(player)
 	local character, hrp = getKitCharacter(player)
 	if not character or not hrp or isFrozen(character) then
@@ -826,12 +969,15 @@ function thekit.save(player)
 	if not (character:HasTag("in-game") or isStudio) then
 		return false
 	end
+	if saveExhausted[player] or player:GetAttribute(EXHAUSTED_ATTR) == true then
+		return false -- LMS agotado
+	end
 	if cooldowns.isOnCooldown(player, SAVE_CD) then
-		return false
+		return false -- los 1 s del icono
 	end
 	local now = os.clock()
-	if lastSaveAt[player] and now - lastSaveAt[player] < SAVE_MIN_GAP then
-		return false
+	if lastSaveAt[player] and now - lastSaveAt[player] < SAVE_MOVE_GAP then
+		return false -- para mover el save hay que esperar 5 s desde el ultimo guardado
 	end
 	lastSaveAt[player] = now
 	clearSave(player)
@@ -843,9 +989,42 @@ function thekit.save(player)
 		pendingAt = 0,
 		token = 0,
 	}
+	cooldowns.createCooldown(player, SAVE_CD, SAVE_COOLDOWN)
 	character:SetAttribute(SAVE_READY_ATTR, true)
 	print(string.format("[THEKIT-ABILITIES-SV] %s %s ha guardado su punto de carga (SAVE).", BUILD, player.Name))
 	return true
+end
+
+-- [S77 · ANTI-CAMPEO] Un asesino campeando la estrella (a CAMP_RADIUS o menos del punto)
+-- sale despedido al cargar: aturdimiento corto y empuje hacia atras.
+local function repelCampers(player, character, position)
+	local repelled = 0
+	for _, other in ipairs(Players:GetPlayers()) do
+		local otherCharacter = other.Character
+		if otherCharacter and otherCharacter.Parent and otherCharacter:HasTag("exe") then
+			local otherHrp = otherCharacter:FindFirstChild("HumanoidRootPart")
+			if otherHrp and otherHrp:IsA("BasePart") and (otherHrp.Position - position).Magnitude <= CAMP_RADIUS then
+				local away = flatUnit(position, otherHrp.Position)
+				if away.Magnitude < 0.01 then
+					away = Vector3.zAxis
+				end
+				local applied = stunning.ApplyStun(other, CAMP_STUN, character, {
+					vector = away * CAMP_KNOCKBACK,
+					duration = CAMP_KNOCK_DURATION,
+					power = CAMP_KNOCK_POWER,
+				})
+				if applied == true then
+					repelled += 1
+				end
+			end
+		end
+	end
+	if repelled > 0 then
+		pcall(function()
+			soundEffects.playSound(player, "explosion")
+		end)
+	end
+	return repelled
 end
 
 -- CLIENTE -> thekitLoad(): ESPACIO en la pantalla de muerte con save. Solo entra si hay
@@ -864,9 +1043,24 @@ function thekit.load(player)
 	if not hrp or not hrp:IsA("BasePart") or not humanoid then
 		return false
 	end
+	-- [S77] solo en LMS hay limite: 3 cargas, y la habilidad queda bloqueada
+	local loadsLeft = nil
+	if isLastManStanding() then
+		lmsLoads[player] = (lmsLoads[player] or 0) + 1
+		loadsLeft = LMS_MAX_LOADS - lmsLoads[player]
+		if loadsLeft <= 0 then
+			setSaveExhausted(player, true)
+		end
+	end
 	save.pending = false
 	save.token += 1 -- la espera programada ya no dispara la muerte real
 	local pendingAt = save.pendingAt
+	local position = save.cframe.Position
+
+	-- 0) la velocidad base del jugador ANTES del revive (el bonus del TD la cambia)
+	local stats = player.PlayerGui and player.PlayerGui:FindFirstChild("stats")
+	local baseWalk = stats and stats:GetAttribute("walkingSpeed")
+	local baseRun = stats and stats:GetAttribute("runningSpeed")
 
 	-- 1) de vuelta al punto guardado (misma pose: altura y giro con los que se guardo)
 	hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
@@ -874,8 +1068,7 @@ function thekit.load(player)
 	hrp.CFrame = save.cframe
 
 	-- 2) vida al maximo en la barra del TD: downed.server ve salud > 0 con estado
-	--    "dead" y lo revive el solo (handlePlayerRevived: tag alive, raiz desanclada,
-	--    i-frames y bonus de velocidad de todo el que revive en el TD)
+	--    "dead" y lo revive el solo (handlePlayerRevived: tag alive, raiz desanclada...)
 	local playerDisplay = displayPlayers:FindFirstChild(player.Name)
 	local health = playerDisplay and playerDisplay:FindFirstChild("health")
 	if health and health:IsA("NumberValue") then
@@ -886,28 +1079,49 @@ function thekit.load(player)
 		end
 		health.Value = maxHealth
 	end
-	-- el Humanoid del proxy solo murió si algo bajo su propia vida (caida al vacio, fin de ronda):
-	-- se le devuelve para que vuelva a poder moverse
+	-- el Humanoid del proxy solo murio si algo bajo su propia vida (caida al vacio, fin de
+	-- ronda): se le devuelve para que vuelva a poder moverse
 	if humanoid.Health <= 0 then
 		humanoid.RequiresNeck = false
 		humanoid.Health = humanoid.MaxHealth
 	end
 
-	-- 3) las marcas de muerte se retiran: puede volver a morir (y a cargar) en esta ronda
+	-- 3) el cuerpo real vuelve a verse (estaba oculto tras la explosion) y las marcas de
+	--    muerte se retiran: puede volver a morir (y a cargar) en esta ronda
+	showRig(player)
 	character:SetAttribute("TheKitDeathHandled", nil)
 	character:SetAttribute(SAVE_PENDING_ATTR, nil)
 	character:SetAttribute(SAVE_DEADLINE_ATTR, nil)
 
-	-- 4) la pantalla de espectador, si ya habia salido, se quita
-	local playerGui = player.PlayerGui
-	local mainGui = playerGui and playerGui:FindFirstChild("gui")
-	local hud = mainGui and mainGui:FindFirstChild("hud")
-	local spectate = hud and hud:FindFirstChild("spectate")
-	if spectate then
-		spectate.Visible = false
+	-- 4) [S77] AL REVIVIR: el bonus de revive del TD (10 s de i-frames y otra velocidad) se
+	--    sustituye por el de The Kit: i-frames y +30 % de velocidad durante 2.5 s. La
+	--    velocidad base se devuelve ya; el temporizador del TD la repondra igual dentro de 10 s.
+	if stats and type(baseWalk) == "number" and type(baseRun) == "number" then
+		pcall(function()
+			guiModule.changePlayerStats(player, { walkingSpeed = baseWalk, runningSpeed = baseRun })
+		end)
 	end
+	speedEffects.apply(player, REVIVE_SPEED_ID, { walk = REVIVE_SPEED_MULT, run = REVIVE_SPEED_MULT, duration = REVIVE_SPEED_TIME })
+	task.delay(REVIVE_IFRAME_TIME, function()
+		if character.Parent then
+			character:RemoveTag("iframes")
+		end
+	end)
 
-	-- 5) la muerte del TD (downed.server) sigue unos segundos intentando dejar el cuerpo en el
+	-- 5) [S77] ANTI-CAMPEO: 4 s sin poder ser rastreado y empujon al asesino que este
+	--    esperando junto a la estrella
+	character:AddTag(UNTRACKABLE_TAG)
+	task.delay(UNTRACKABLE_TIME, function()
+		if character.Parent then
+			character:RemoveTag(UNTRACKABLE_TAG)
+		end
+	end)
+	local repelled = repelCampers(player, character, position)
+
+	-- 6) la pantalla de espectador, si ya habia salido, se quita
+	setSpectateVisible(player, false)
+
+	-- 7) la muerte del TD (downed.server) sigue unos segundos intentando dejar el cuerpo en el
 	--    suelo y ANCLADO (forceGroundAndFreeze: hasta 7 s tras la muerte). Mientras dure esa
 	--    ventana, cualquier anclaje tardio sobre la raiz se deshace.
 	local guardUntil = pendingAt + DEATH_FREEZE_WINDOW
@@ -920,14 +1134,14 @@ function thekit.load(player)
 		end
 	end)
 
-	-- 6) el save se consume y la habilidad entra en enfriamiento
+	-- 8) el save se consume (sin enfriamiento: el siguiente punto se puede guardar enseguida)
 	clearSave(player)
-	cooldowns.createCooldown(player, SAVE_CD, SAVE_COOLDOWN)
-	print(string.format("[THEKIT-ABILITIES-SV] %s %s ha cargado su save: vuelve al punto guardado con la vida al maximo (save consumido, cd %d s).",
-		BUILD, player.Name, SAVE_COOLDOWN))
+	print(string.format("[THEKIT-ABILITIES-SV] %s %s ha cargado su save: vuelve al punto guardado con la vida al maximo (i-frames y +30 %% de velocidad %s s%s%s).",
+		BUILD, player.Name, REVIVE_SPEED_TIME,
+		loadsLeft and string.format("; cargas restantes en LMS %d", math.max(0, loadsLeft)) or "",
+		repelled > 0 and string.format("; %d asesino(s) campeando la estrella rechazado(s)", repelled) or ""))
 	return true
 end
-
 -- El tag "dead" del TD tambien dispara la muerte (cobertura cuando la salud del
 -- panel todavia no ha llegado a 0: muertes por ejecucion, etc.)
 local function watchDeadTag(instance)
@@ -997,17 +1211,27 @@ for _, child in ipairs(displayPlayers:GetChildren()) do
 	watchDisplayFolder(child)
 end
 
--- Un save nunca cruza de ronda ni de cuerpo: nueva ronda o personaje nuevo, se borra
+-- Un save nunca cruza de ronda ni de cuerpo: nueva ronda o personaje nuevo, se borra (y
+-- con el se reinician el limite de cargas del LMS y la X de la habilidad)
+local function resetSaveState(player)
+	clearSave(player)
+	hiddenBodies[player] = nil
+	lastSaveAt[player] = nil
+	lmsLoads[player] = nil
+	if player.Parent then
+		setSaveExhausted(player, false)
+	end
+end
 if roundStarted then
 	roundStarted.Event:Connect(function()
-		for player in pairs(saves) do
-			clearSave(player)
+		for _, player in ipairs(Players:GetPlayers()) do
+			resetSaveState(player)
 		end
 	end)
 end
 local function watchNewBody(player)
 	player.CharacterAdded:Connect(function()
-		clearSave(player) -- cuerpo nuevo = la vida del save ya termino
+		resetSaveState(player) -- cuerpo nuevo = la vida del save ya termino
 	end)
 end
 Players.PlayerAdded:Connect(watchNewBody)
@@ -1017,11 +1241,10 @@ end
 
 -- // LIMPIEZA //
 Players.PlayerRemoving:Connect(function(player)
-	clearSave(player)
+	resetSaveState(player)
 	state[player] = nil
 	lastJumpSound[player] = nil
-	lastSaveAt[player] = nil
 end)
 
-print("[THEKIT-ABILITIES-SV] " .. BUILD .. " Modulo de habilidades de The Kit (Pistol [F] " .. FIRE_INTERVAL .. " s entre disparos, velocidad " .. SPEED_NORMAL .. " / " .. SPEED_CHARGED .. " cargado, bala del cliente con dano " .. DAMAGE_NORMAL .. " / cargada " .. DAMAGE_CHARGED_NEAR .. "-" .. DAMAGE_CHARGED_FAR .. "; Charge Up [Q] " .. CHARGE_TIME .. " s, cd " .. COOLDOWNS.CHARGE_FIRED .. " / cancel " .. COOLDOWNS.CHARGE_CANCEL .. ", stun " .. STUN_DURATION .. " s; cooldowns del EXE a " .. COOLDOWN_DELAY .. " s por impacto; Save & Load [E]: " .. LOAD_WINDOW .. " s para pulsar ESPACIO, cd " .. SAVE_COOLDOWN .. " s) cargado en ServerScriptService > game > abilities > thekit.")
+print("[THEKIT-ABILITIES-SV] " .. BUILD .. " Modulo de habilidades de The Kit (Pistol [F] " .. FIRE_INTERVAL .. " s entre disparos, velocidad " .. SPEED_NORMAL .. " / " .. SPEED_CHARGED .. " cargado, bala del cliente con dano " .. DAMAGE_NORMAL .. " / cargada " .. DAMAGE_CHARGED_NEAR .. "-" .. DAMAGE_CHARGED_FAR .. " y radio " .. HIT_RADIUS .. "; Charge Up [Q] " .. CHARGE_TIME .. " s, cd " .. COOLDOWNS.CHARGE_FIRED .. " / cancel " .. COOLDOWNS.CHARGE_CANCEL .. ", stun " .. STUN_DURATION .. " s; cooldowns del EXE a " .. COOLDOWN_DELAY .. " s por impacto; Save & Load [E]: " .. LOAD_WINDOW .. " s para pulsar ESPACIO, cd " .. SAVE_COOLDOWN .. " s por guardado, " .. LMS_MAX_LOADS .. " cargas en LMS) cargado en ServerScriptService > game > abilities > thekit.")
 return thekit

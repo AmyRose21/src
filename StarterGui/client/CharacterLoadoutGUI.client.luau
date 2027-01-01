@@ -567,7 +567,7 @@ local CHARACTER_SLOTS_CONFIG = {
 	},
 	-- [THE KIT · S74] Port de PursuitCore: Pistola [F] (mantener) + Cargar Disparo [Q]
 	thekit = {
-		{ name = "Pistola [F]", slotKey = "Slot1" },
+		{ name = "Pistola [F / Click]", slotKey = "Slot1" }, -- [S77] tambien con el click izquierdo
 		{ name = "Cargar Disparo [Q]", slotKey = "Slot2" },
 		-- [S76] habilidad beta Save & Load
 		{ name = "Guardar Punto [E]", slotKey = "Slot3" }
